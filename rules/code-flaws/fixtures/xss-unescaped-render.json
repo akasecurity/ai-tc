@@ -24,5 +24,21 @@
     "text": "{{ user_content | safe }}",
     "shouldMatch": false,
     "filePath": "src/example.go"
+  },
+  {
+    "label": "Rails raw helper",
+    "text": "<%= raw(user_comment) %>",
+    "shouldMatch": true
+  },
+  {
+    "label": "the word raw before a parenthesis",
+    "text": "keep the raw (unmasked) findings",
+    "shouldMatch": false
+  },
+  {
+    "label": "a raw member call",
+    "text": "query = sql.raw(user_input)",
+    "filePath": "app/models/report.rb",
+    "shouldMatch": false
   }
 ]

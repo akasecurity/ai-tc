@@ -18,5 +18,15 @@
     "label": "exec with hardcoded string",
     "text": "exec('import os; os.getcwd()')",
     "shouldMatch": false
+  },
+  {
+    "label": "RegExp exec on a request body",
+    "text": "const m = PATTERN.exec(request.body);",
+    "shouldMatch": false
+  },
+  {
+    "label": "database exec of a query",
+    "text": "db.exec(query);",
+    "shouldMatch": false
   }
 ]

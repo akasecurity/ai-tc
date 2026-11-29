@@ -50,6 +50,7 @@ export default async function ExceptionDetailPage({ params }: { params: Promise<
           the keyed valueFingerprint must never reach the browser. */}
       <ExceptionDetailClient
         exception={toExceptionDescriptor(exception)}
+        hits={db().exceptedHits.listForException(exception.id)}
         // A relative label — and the lifecycle state that decides whether the
         // revoke form renders at all — must be calculated against the exact
         // same instant during SSR and hydration; otherwise crossing a boundary

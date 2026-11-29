@@ -888,6 +888,65 @@ describe('aka exception approve — from the blocked-detections ledger', () => {
 });
 
 describe('aka exception show', () => {
+  it('lists the hits a grant excepted, which the store does not count as findings', async () => {
+    await runException(
+      [
+        'add',
+        '--home',
+        home,
+        '--rule',
+        RULE_ID,
+        '--stdin',
+        '--permanent',
+        '--yes',
+        '--reason',
+        'mine',
+      ],
+      scriptedIo(`${VALUE}\n`),
+    );
+    const db = openLocalDatabase(dir);
+    let grant: DetectionException | undefined;
+    try {
+      db.policies.upsertCategoryAction('secret', 'block');
+      grant = (await db.exceptions.list())[0];
+      const gateway: DataGateway = {
+        ...gatewayOver(db, dir),
+        recordCapture: (record) => {
+          db.recordCapture(
+            record.event,
+            record.findings,
+            record.scopeKey,
+            record.vaulted,
+            record.excepted,
+          );
+          return Promise.resolve();
+        },
+      };
+      const runtime = createPluginRuntime(gateway, defaultWorkspaceSettings(), { dataDir: dir });
+      try {
+        const result = await runtime.capture({
+          kind: 'prompt',
+          sourceTool: 'claude-code',
+          text: `deploy with ${VALUE} now`,
+        });
+        expect(result.action).toBe('log');
+      } finally {
+        await runtime.close();
+      }
+      expect((await db.findings.healthSummary()).findings).toBe(0);
+    } finally {
+      db.close();
+    }
+    if (!grant) throw new Error('grant missing');
+
+    const io = scriptedIo();
+    await runException(['show', grant.id.slice(0, 6), '--home', home], io);
+    const out = io.output();
+    expect(out).toContain('Recent matches (not counted as findings)');
+    expect(out).toContain(grant.maskedValue);
+    expect(out).not.toContain(VALUE);
+  });
+
   it('prints the id, masked value, and key version — never a fingerprint fragment', async () => {
     await runException(
       ['add', '--home', home, '--rule', RULE_ID, '--stdin', '--for', '1h', '--reason', 'render'],

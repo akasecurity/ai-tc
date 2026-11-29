@@ -23,6 +23,7 @@ import type {
   AddExceptionInput,
   ApproveBlockedInput,
   BlockedDetection,
+  ExceptionConditions,
   GrantRevealInput,
   PointerDescriptor,
   PointerIdentity,
@@ -240,6 +241,18 @@ export async function approveBlocked(raw: ApproveBlockedInput): Promise<ActionRe
     };
   }
 
+  let conditions: ExceptionConditions | null = null;
+  if (input.where === 'blocked-repo') {
+    if (entry.repo === null) {
+      return {
+        ok: false,
+        error:
+          'That detection was not blocked inside a repository, so there is no repository to scope the grant to.',
+      };
+    }
+    conditions = { repo: entry.repo };
+  }
+
   return createGrant({
     ruleId: entry.ruleId,
     category: entry.category,
@@ -249,7 +262,7 @@ export async function approveBlocked(raw: ApproveBlockedInput): Promise<ActionRe
     ...scope,
     justification: reason,
     method,
-    conditions: null,
+    conditions,
     createdBy: resolveCreatedBy(),
     createdVia: 'web-approve',
   });
@@ -281,6 +294,8 @@ export async function addException(raw: AddExceptionInput): Promise<ActionResult
   const method = resolveMethod(input.method);
   if (method !== null && typeof method === 'object') return { ok: false, error: method.error };
   if (input.value === '') return { ok: false, error: 'No value supplied — nothing to except.' };
+  const repo = input.repo?.trim() ?? '';
+  const conditions: ExceptionConditions | null = repo === '' ? null : { repo };
   if (scope.scope === 'permanent' && input.confirmation !== input.value) {
     return { ok: false, error: 'Permanent grants require retyping the value exactly.' };
   }
@@ -345,7 +360,7 @@ export async function addException(raw: AddExceptionInput): Promise<ActionResult
     ...scope,
     justification: reason,
     method,
-    conditions: null,
+    conditions,
     createdBy: resolveCreatedBy(),
     createdVia: 'web-add',
   });

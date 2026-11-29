@@ -8,6 +8,7 @@ import * as z from 'zod';
 
 import { DetectionCategory } from './finding.ts';
 import { ConfirmedBy, DismissMethod } from './recommendation-action.ts';
+import type { Rule } from './rule.ts';
 
 // How long a grant lives. Stored for reporting only — evaluation reads the
 // derived state off expiresAt / maxUses / revokedAt, so a future scope (e.g.
@@ -34,6 +35,29 @@ export const ExceptionConditions = z
   })
   .strict();
 export type ExceptionConditions = z.infer<typeof ExceptionConditions>;
+
+/** Where a grant applies, for display: `anywhere`, or each narrowing it carries. */
+export function exceptionAppliesWhere(conditions: ExceptionConditions | null): string {
+  if (conditions === null) return 'anywhere';
+  const parts: string[] = [];
+  if (conditions.repo !== undefined) parts.push(`repo ${conditions.repo}`);
+  if (conditions.sourceTool !== undefined) parts.push(`tool ${conditions.sourceTool}`);
+  if (conditions.provider !== undefined) parts.push(`provider ${conditions.provider}`);
+  return parts.length === 0 ? 'anywhere' : `only in ${parts.join(', ')}`;
+}
+
+/**
+ * A keyword rule's match is the keyword itself (a label such as a field name),
+ * not the value written after it, so a grant on one stops that keyword being
+ * flagged wherever the grant applies.
+ */
+export function isKeywordRule(rule: Pick<Rule, 'matcher'>): boolean {
+  return rule.matcher.type === 'keyword';
+}
+
+/** Shown before a grant on a keyword rule is created. */
+export const KEYWORD_GRANT_NOTE =
+  'This rule matches a keyword (such as a field label), not the value written after it. The grant stops that keyword being flagged everywhere it applies — scope it to one repository to keep it narrow.';
 
 // What a grant authorizes. 'suppress' is today's semantics: the detection is
 // not hard-enforced (block/redact downgrades). 'reveal_to_model' is strictly

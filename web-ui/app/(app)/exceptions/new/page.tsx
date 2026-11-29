@@ -1,3 +1,4 @@
+import { isKeywordRule } from '@akasecurity/schema';
 import Link from 'next/link';
 
 import { db } from '../../../lib/db';
@@ -12,7 +13,7 @@ export default function NewExceptionPage() {
   // Rule options come from the installed snapshot (the scan authority) — the
   // same enabled rules the add action verifies against.
   const { rules } = db().installedPacks.installedRuleset();
-  const options = rules.map((r) => ({ id: r.id, name: r.name }));
+  const options = rules.map((r) => ({ id: r.id, name: r.name, keyword: isKeywordRule(r) }));
 
   return (
     <div className="p-6">

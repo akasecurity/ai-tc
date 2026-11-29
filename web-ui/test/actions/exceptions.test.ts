@@ -777,6 +777,84 @@ describe('addException — the reason as a label', () => {
   });
 });
 
+describe('scoping a grant to one repository', () => {
+  beforeEach(() => {
+    resetSingleton();
+  });
+
+  it('addException narrows the grant to the named repository, trimmed', async () => {
+    const res = await addException({
+      ruleId: RULE_ID,
+      value: VALUE,
+      scope: 'once',
+      reason: 'x',
+      repo: '  payments-api ',
+    });
+    expect(res.ok).toBe(true);
+    expect((await grants())[0]?.conditions).toEqual({ repo: 'payments-api' });
+  });
+
+  it('addException leaves a blank repository as no narrowing at all', async () => {
+    const res = await addException({
+      ruleId: RULE_ID,
+      value: VALUE,
+      scope: 'once',
+      reason: 'x',
+      repo: '  ',
+    });
+    expect(res.ok).toBe(true);
+    expect((await grants())[0]?.conditions).toBeNull();
+  });
+
+  it('approveBlocked with blocked-repo narrows to the repository the block was recorded in', async () => {
+    await seedBlocked(ledgerEntry({ repo: 'payments-api' }));
+    resetSingleton();
+    const res = await approveBlocked({
+      reference: REFERENCE,
+      scope: 'once',
+      reason: 'x',
+      where: 'blocked-repo',
+    });
+    expect(res.ok).toBe(true);
+    expect((await grants())[0]?.conditions).toEqual({ repo: 'payments-api' });
+  });
+
+  it('approveBlocked refuses blocked-repo for a block recorded outside any repository', async () => {
+    await seedBlocked(ledgerEntry({ repo: null }));
+    resetSingleton();
+    const res = await approveBlocked({
+      reference: REFERENCE,
+      scope: 'once',
+      reason: 'x',
+      where: 'blocked-repo',
+    });
+    expect(res.ok).toBe(false);
+    expect(await grants()).toHaveLength(0);
+  });
+
+  it('approveBlocked without where grants everywhere, as before', async () => {
+    await seedBlocked(ledgerEntry({ repo: 'payments-api' }));
+    resetSingleton();
+    expect((await approveBlocked({ reference: REFERENCE, scope: 'once', reason: 'x' })).ok).toBe(
+      true,
+    );
+    expect((await grants())[0]?.conditions).toBeNull();
+  });
+
+  it('approveBlocked refuses a where it does not know, writing nothing', async () => {
+    await seedBlocked(ledgerEntry({ repo: 'payments-api' }));
+    resetSingleton();
+    const res = await approveBlocked({
+      reference: REFERENCE,
+      scope: 'once',
+      reason: 'x',
+      where: 'everywhere-else' as never,
+    });
+    expect(res.ok).toBe(false);
+    expect(await grants()).toHaveLength(0);
+  });
+});
+
 describe('rotateKey — one string compare from invalidating every grant', () => {
   // A grant under the current key, created through the real add path, so the
   // "stops matching" assertions run against a grant a live detection would

@@ -33,6 +33,7 @@ export function ExceptionsClient({
   approvableBlocked,
   vaultFingerprints,
   renderedAt,
+  keywordRuleIds = [],
 }: {
   items: ExceptionDescriptor[];
   blocked: BlockedDetectionDescriptor[];
@@ -49,6 +50,8 @@ export function ExceptionsClient({
   vaultFingerprints: { stale: number; total: number };
   /** The instant the server rendered against. */
   renderedAt: number;
+  // Rules whose match is a keyword rather than a value; the approve dialog says so.
+  keywordRuleIds?: readonly string[];
 }) {
   // Navigation transition (the blocked-window filter, the audit toggle and row
   // navigation) — distinct from the write transition below, which tracks the
@@ -240,6 +243,7 @@ export function ExceptionsClient({
         onSubmit={submitApprove}
         busy={busy}
         error={error}
+        keywordRule={approving !== null && keywordRuleIds.includes(approving.ruleId)}
       />
 
       <RotateKeyDialog

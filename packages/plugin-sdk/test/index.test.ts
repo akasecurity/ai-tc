@@ -167,6 +167,7 @@ const PUBLIC_VALUE_EXPORTS = [
   'formatModelCost',
   'formatUsd',
   'gatePerKey',
+  'grantFingerprint',
   'hasApiEquivalent',
   'hasLocalStoreMaintenance',
   'hasPointer',

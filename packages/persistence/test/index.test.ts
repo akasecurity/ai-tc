@@ -127,6 +127,7 @@ const PUBLIC_VALUE_EXPORTS = [
   'forwardCredentialSightings',
   'freshAttachmentScope',
   'gitCommitId',
+  'grantFingerprint',
   'hashProjectKey',
   'historySyncStatePath',
   'holdsScopedFor',

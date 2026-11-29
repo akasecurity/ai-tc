@@ -9,7 +9,7 @@ import {
   createKeyProvider,
   dataDir,
   DuplicateActiveExceptionError,
-  fingerprintValue,
+  grantFingerprint,
   isCurrentKeyVersion,
   keysDir,
   loadOrCreateFingerprintKey,
@@ -333,7 +333,7 @@ export async function addException(raw: AddExceptionInput): Promise<ActionResult
     return { ok: false, error: keyAccessError(err) };
   }
   const grant = {
-    valueFingerprint: fingerprintValue(key, span),
+    valueFingerprint: grantFingerprint(key, rule.id, span),
     keyVersion: key.version,
     maskedValue: maskMatch(span),
   };

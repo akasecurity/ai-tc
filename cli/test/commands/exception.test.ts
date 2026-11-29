@@ -18,6 +18,7 @@ import {
   createPluginRuntime,
   dataDir,
   fingerprintValue,
+  grantFingerprint,
   loadOrCreateFingerprintKey,
   readFingerprintKey,
   registerBundledPacks,
@@ -1463,5 +1464,53 @@ describe('aka exception rotate-key — the cost it discloses before committing',
     // and this goes red rather than the copy quietly describing a window the
     // count no longer spans.
     expect(LEDGER_WINDOW_HOURS * 60 * 60 * 1000).toBe(BLOCKED_DETECTIONS_RETENTION_MS);
+  });
+});
+
+describe('aka exception — email grants cover every spelling', () => {
+  // Built from parts so no address sits in this file as a literal.
+  const AT = String.fromCharCode(64);
+  const LOWER = ['alice', AT, 'example.com'].join('');
+  const MIXED = ['Alice', AT, 'Example.COM'].join('');
+
+  it('add fingerprints the canonical form, whichever spelling was piped in', async () => {
+    await runException(
+      ['add', '--home', home, '--rule', 'core-pii/email', '--stdin', '--once', '--reason', 'r'],
+      scriptedIo(`${MIXED}\n`),
+    );
+    const key = loadOrCreateFingerprintKey(dir);
+    const db = openLocalDatabase(dir);
+    try {
+      const grant = (await db.exceptions.list())[0];
+      expect(grant?.valueFingerprint).toBe(grantFingerprint(key, 'core-pii/email', LOWER));
+    } finally {
+      db.close();
+    }
+  });
+
+  it('approve finds a ledger row by any spelling of the pasted value', async () => {
+    const key = loadOrCreateFingerprintKey(dir);
+    const db = openLocalDatabase(dir);
+    try {
+      await db.exceptions.recordBlocked({
+        reference: '9e4b10',
+        ruleId: 'core-pii/email',
+        category: 'pii',
+        valueFingerprint: grantFingerprint(key, 'core-pii/email', LOWER),
+        keyVersion: key.version,
+        maskedValue: maskMatch(LOWER),
+        sessionId: null,
+        repo: null,
+      });
+    } finally {
+      db.close();
+    }
+    await runException(['approve', MIXED, '--home', home, '--once', '--reason', 'r'], scriptedIo());
+    const after = openLocalDatabase(dir);
+    try {
+      expect((await after.exceptions.list())[0]?.ruleId).toBe('core-pii/email');
+    } finally {
+      after.close();
+    }
   });
 });

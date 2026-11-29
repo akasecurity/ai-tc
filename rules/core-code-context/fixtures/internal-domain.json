@@ -2,57 +2,68 @@
   {
     "label": ".internal domain",
     "text": "DB: db.internal.com",
-    "shouldMatch": true
+    "shouldMatch": true,
+    "eventKind": "response"
   },
   {
     "label": ".corp domain",
     "text": "VPN: vpn.corp.net",
-    "shouldMatch": true
+    "shouldMatch": true,
+    "eventKind": "response"
   },
   {
     "label": ".local hostname",
     "text": "NAS: nas.local",
-    "shouldMatch": true
+    "shouldMatch": true,
+    "eventKind": "response"
   },
   {
     "label": "public domain",
     "text": "example.com",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "response"
   },
   {
     "label": "not internal",
     "text": "github.com",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "response"
   },
   {
     "label": "adversarial long dotted run",
     "text": "a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "response"
   },
   {
     "label": "test file name",
     "text": "see packages/plugin-sdk/test/hook-output-shapes.test.ts",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "response"
   },
   {
     "label": "public .dev domain",
     "text": "docs live at web.dev and go.dev",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "response"
   },
   {
     "label": "internal host still matches beside a file name",
     "text": "curl http://ci-runner.lan/api from deploy.test.mjs",
-    "shouldMatch": true
+    "shouldMatch": true,
+    "eventKind": "response"
   },
   {
     "label": "file names whose extension no list names",
     "text": "edit db.internal.tf, api.test.env, app.private.sql, svc.local.ini and x.staging.xml",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "response"
   },
   {
     "label": "chained extensions after a keyword",
     "text": "update hook.test.ts.snap and types.test.d.ts",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "response"
   },
   {
     "label": "host under a further domain keeps matching",
@@ -63,21 +74,89 @@
         "start": 11,
         "end": 22
       }
-    ]
+    ],
+    "eventKind": "response"
   },
   {
     "label": "accepted loss: a keyword followed by exactly one more label reads as a file extension",
     "text": "ssh to myhost.corp.de, then tail logs.corp.archive on prod.test.aws",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "response"
   },
   {
     "label": "regex test call",
     "text": "if (ACCOUNT_ID_RE.test(value)) return;",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "response"
   },
   {
     "label": "method call with a space",
     "text": "const ok = isPrivate.test (path);",
+    "shouldMatch": false,
+    "eventKind": "response"
+  },
+  {
+    "label": "reserved .test name",
+    "text": "CONTROL_PLANE_URL=https://cp.example.test",
+    "shouldMatch": false
+  },
+  {
+    "label": "property access on a .test field",
+    "text": "if (delivery.test) return label;",
+    "shouldMatch": false
+  },
+  {
+    "label": "property access on a .private field",
+    "text": "const isPrivate = repo.private === true;",
+    "shouldMatch": false
+  },
+  {
+    "label": "Qatar country domain",
+    "text": "see https://news.qa/today",
+    "shouldMatch": false
+  },
+  {
+    "label": "keyword followed by a hyphen",
+    "text": "open host-status.test-d.ts and the staging-plan",
+    "shouldMatch": false
+  },
+  {
+    "label": "documentation example host",
+    "text": "placeholder: 'https://fleet.example.internal'",
+    "shouldMatch": false
+  },
+  {
+    "label": "Docker host alias",
+    "text": "URL=http://host.docker.internal:4790",
+    "shouldMatch": false
+  },
+  {
+    "label": "GCE metadata host",
+    "text": "GET http://metadata.google.internal/computeMetadata/v1",
+    "shouldMatch": false
+  },
+  {
+    "label": "internal host in a prompt",
+    "text": "the db is pg-main.corp on 5432",
+    "eventKind": "prompt",
+    "shouldMatch": true
+  },
+  {
+    "label": "internal host written into code",
+    "text": "const DB = 'postgres://db.internal.com/app';",
+    "eventKind": "code_change",
+    "shouldMatch": true
+  },
+  {
+    "label": "internal host in a tool call the agent wrote",
+    "text": "curl http://db.internal.com/health",
+    "eventKind": "tool_use",
+    "shouldMatch": false
+  },
+  {
+    "label": "internal host in a folder scan",
+    "text": "DB: db.internal.com",
+    "filePath": "config/app.yaml",
     "shouldMatch": false
   }
 ]

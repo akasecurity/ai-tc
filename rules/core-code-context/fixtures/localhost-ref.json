@@ -2,22 +2,26 @@
   {
     "label": "localhost",
     "text": "Server running on localhost:3000",
-    "shouldMatch": true
+    "shouldMatch": true,
+    "eventKind": "code_change"
   },
   {
     "label": "127.0.0.1",
     "text": "Connect to 127.0.0.1",
-    "shouldMatch": true
+    "shouldMatch": true,
+    "eventKind": "code_change"
   },
   {
     "label": "dev context",
     "text": "Use 0.0.0.0 for all interfaces",
-    "shouldMatch": true
+    "shouldMatch": true,
+    "eventKind": "code_change"
   },
   {
     "label": "IPv6 loopback in surrounding prose",
     "text": "Bind to ::1 port 8080",
-    "shouldMatch": true
+    "shouldMatch": true,
+    "eventKind": "code_change"
   },
   {
     "label": "IPv6 loopback, bracketed URL authority",
@@ -28,106 +32,145 @@
         "start": 8,
         "end": 11
       }
-    ]
+    ],
+    "eventKind": "code_change"
   },
   {
     "label": "IPv6 loopback as a config value",
     "text": "host=::1",
-    "shouldMatch": true
+    "shouldMatch": true,
+    "eventKind": "code_change"
   },
   {
     "label": "IPv6 loopback alone, against both string boundaries",
     "text": "::1",
-    "shouldMatch": true
+    "shouldMatch": true,
+    "eventKind": "code_change"
   },
   {
     "label": "not localhost",
     "text": "hostname: server.internal",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "private network CIDR, not the wildcard bind address",
     "text": "Allow ingress from 10.0.0.0/8 only",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "identifier containing the word, not a loopback reference",
     "text": "localhostname = socket.gethostname()",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "underscore-joined identifier, leading side",
     "text": "cache_localhost = get_client()",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "underscore-joined identifier, trailing side",
     "text": "localhost_url = config.read()",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "longer final octet, not the loopback address",
     "text": "Reachable at 127.0.0.10",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "scope-resolution token, not an IPv6 loopback",
     "text": "worker::1 started",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "bracketed scope-resolution token in a log line",
     "text": "[cache::1] evicted",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "minimal scope-resolution token",
     "text": "a::1",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "longer IPv6 group, not the loopback address",
     "text": "Bind to ::1234 in the pool",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "underscore-joined identifier around the loopback IPv4",
     "text": "proxy_127.0.0.1 = upstream",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "underscore-joined identifier around the wildcard address",
     "text": "0.0.0.0_default = true",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "compressed IPv6 continuing past ::1, not the loopback address",
     "text": "route via ::1:2:3:4",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "IPv4-compatible IPv6, not the loopback address",
     "text": "Legacy peer ::1.2.3.4 in the allowlist",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "IPv6 loopback ending a sentence",
     "text": "Reachable at ::1. Retry if that fails",
-    "shouldMatch": true
+    "shouldMatch": true,
+    "eventKind": "code_change"
   },
   {
     "label": "Python step slice, not a bracketed IPv6 authority",
     "text": "view = arr[::1]",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "step slice after an attribute access",
     "text": "df.iloc[::1]",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "step slice on an identifier ending in a digit",
     "text": "stack_2[::1] = frames",
+    "shouldMatch": false,
+    "eventKind": "code_change"
+  },
+  {
+    "label": "localhost in a tool call the agent wrote",
+    "text": "curl http://localhost:3000/health",
+    "eventKind": "tool_use",
+    "shouldMatch": false
+  },
+  {
+    "label": "localhost in server output",
+    "text": "Server listening at http://localhost:4001",
+    "eventKind": "response",
+    "shouldMatch": false
+  },
+  {
+    "label": "localhost in a folder scan",
+    "text": "BASE_URL=http://localhost:3000",
+    "filePath": ".env.example",
     "shouldMatch": false
   }
 ]

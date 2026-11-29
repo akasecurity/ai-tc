@@ -309,7 +309,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
   {
     packId: 'core-code-context',
     name: 'Code Context',
-    version: '0.2.3',
+    version: '0.2.4',
     rawRules: [
       coreCodeContextInternalIp,
       coreCodeContextLocalhostRef,

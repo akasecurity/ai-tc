@@ -150,6 +150,14 @@ describe('selecting rows on the blocked ledger', () => {
     expect(approvedSelected).toBe(1);
   });
 
+  it('unchecking a row takes it out of the selection', () => {
+    renderRoot(mounted.root, <Harness items={ROWS} />);
+    click(checkbox('Select blk-a'));
+    click(checkbox('Select blk-b'));
+    click(checkbox('Select blk-a'));
+    expect(lastSelection).toEqual(['blk-b']);
+  });
+
   it('select-all takes every approvable row and never an unapprovable one', () => {
     renderRoot(mounted.root, <Harness items={ROWS} />);
     click(checkbox('Select every approvable detection'));
@@ -180,6 +188,7 @@ describe('selecting rows on the blocked ledger', () => {
 describe('the bulk grant dialog', () => {
   const entries = [ROW_A, ROW_B];
   let submissions: BulkApproveSubmission[];
+  let openChanges: boolean[];
 
   function render(failures: BulkApproveFailure[] = []): void {
     renderRoot(
@@ -187,7 +196,9 @@ describe('the bulk grant dialog', () => {
       <BulkApproveExceptionsDialog
         entries={entries}
         open
-        onOpenChange={() => undefined}
+        onOpenChange={(next) => {
+          openChanges.push(next);
+        }}
         onSubmit={(s) => {
           submissions.push(s);
         }}
@@ -202,6 +213,7 @@ describe('the bulk grant dialog', () => {
 
   beforeEach(() => {
     submissions = [];
+    openChanges = [];
   });
 
   it('lists every selected value and names the count on the grant button', () => {
@@ -254,5 +266,16 @@ describe('the bulk grant dialog', () => {
     const items = [...document.querySelectorAll('[aria-label="Selected detections"] li')];
     expect(items[0]?.textContent).not.toContain('already exists');
     expect(items[1]?.textContent).toContain('already exists');
+  });
+
+  it('clears what was entered when cancelled', () => {
+    render();
+    click(button(/^1 hour$/));
+    type(reasonInput(), 'half typed');
+
+    click(button(/^Cancel$/));
+    expect(openChanges).toEqual([false]);
+    expect(reasonInput()?.value).toBe('');
+    expect(grantButton()?.disabled).toBe(true);
   });
 });

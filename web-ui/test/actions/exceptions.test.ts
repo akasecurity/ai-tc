@@ -1583,6 +1583,32 @@ describe('approveBlockedBatch — one set of terms over several ledger rows', ()
     expect(await grants()).toHaveLength(0);
   });
 
+  it('refuses the whole request with a message when the store cannot be read', async () => {
+    resetSingleton();
+    corruptTheStore();
+
+    const res = await expectNoRejection(() =>
+      approveBlockedBatch({ references: [REFERENCE, OTHER], scope: '1h', reason: 'x' }),
+    );
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/local store/i);
+    expect(res.granted).toEqual([]);
+  });
+
+  it('refuses the whole request with recovery guidance when the key file is corrupt', async () => {
+    writeFileSync(keyFile(), 'this is not a valid key file\n');
+    resetSingleton();
+
+    const res = await approveBlockedBatch({
+      references: [REFERENCE, OTHER],
+      scope: '1h',
+      reason: 'x',
+    });
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('exception.key');
+    expect(await grants()).toHaveLength(0);
+  });
+
   describe('terms that cannot be granted refuse the whole request, writing nothing', () => {
     it.each([
       ['a blank reason', { scope: '1h', reason: '   ' }, /reason is required/i],

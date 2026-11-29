@@ -71,17 +71,20 @@ export function BulkApproveExceptionsDialog({
   const count = entries.length;
   const noun = count === 1 ? 'detection' : 'detections';
 
+  const close = () => {
+    setScope(null);
+    setReason('');
+    setMethod(null);
+    setConfirmations({});
+    onOpenChange(false);
+  };
+
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) {
-          setScope(null);
-          setReason('');
-          setMethod(null);
-          setConfirmations({});
-        }
-        onOpenChange(next);
+        if (next) onOpenChange(true);
+        else close();
       }}
     >
       <DialogContent>
@@ -155,14 +158,7 @@ export function BulkApproveExceptionsDialog({
         </DialogBody>
 
         <DialogFooter>
-          <Button
-            variant="ghost"
-            tone="neutral"
-            size="sm"
-            onClick={() => {
-              onOpenChange(false);
-            }}
-          >
+          <Button variant="ghost" tone="neutral" size="sm" onClick={close}>
             Cancel
           </Button>
           <Button

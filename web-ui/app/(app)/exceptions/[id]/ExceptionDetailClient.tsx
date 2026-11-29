@@ -1,16 +1,18 @@
 'use client';
 
 import { ExceptionDetailView, useRenderClock } from '@akasecurity/dashboard-ui';
-import type { ExceptionDescriptor } from '@akasecurity/schema';
+import type { ExceptedHit, ExceptionDescriptor } from '@akasecurity/schema';
 import { useState, useTransition } from 'react';
 
 import { revokeException } from '../actions';
 
 export function ExceptionDetailClient({
   exception,
+  hits,
   renderedAt,
 }: {
   exception: ExceptionDescriptor;
+  hits?: readonly ExceptedHit[];
   /** The instant the server rendered against. */
   renderedAt: number;
 }) {
@@ -24,6 +26,7 @@ export function ExceptionDetailClient({
   return (
     <ExceptionDetailView
       exception={exception}
+      hits={hits}
       renderedAt={now}
       busy={busy}
       error={error}

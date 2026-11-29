@@ -6,6 +6,7 @@
 // value-free, rule-wide suppression is a policy change, not an exception.
 import * as z from 'zod';
 
+import type { Severity } from './finding.ts';
 import { DetectionCategory } from './finding.ts';
 import { ConfirmedBy, DismissMethod } from './recommendation-action.ts';
 import type { Rule } from './rule.ts';
@@ -175,6 +176,31 @@ export interface BlockedDetection {
   repo: string | null;
   blockedAt: string; // ISO timestamp
 }
+
+// A detection an exception grant let through. It is kept on record under the
+// grant, and never counted as a finding. Masked, like a finding: never the raw
+// value. Plain TS interface (read-projection precedent): it never crosses the
+// public API.
+export interface ExceptedHit {
+  id: string;
+  exceptionId: string;
+  // The capture the hit was detected in. Read back, it is the stored capture
+  // row's id.
+  eventId: string;
+  ruleId: string;
+  category: DetectionCategory;
+  severity: Severity;
+  span: { start: number; end: number };
+  maskedMatch: string;
+  line?: number;
+  col?: number;
+  // Set on a hit in a scanned file.
+  findingKey?: string;
+  detectedAt: string; // ISO timestamp
+}
+
+/** How many of a grant's newest hits the store keeps; the grant's use count covers the rest. */
+export const EXCEPTED_HITS_KEPT_PER_GRANT = 50;
 
 // Insert shape: the persistence repo stamps blocked_at at write time.
 export type BlockedDetectionInput = Omit<BlockedDetection, 'blockedAt'>;

@@ -1,5 +1,5 @@
 'use client';
-import type { ExceptionDescriptor } from '@akasecurity/schema';
+import type { ExceptedHit, ExceptionDescriptor } from '@akasecurity/schema';
 import { exceptionAppliesWhere } from '@akasecurity/schema';
 import { Button, Input } from '@akasecurity/ui-kit';
 import { useState } from 'react';
@@ -11,6 +11,8 @@ import { exceptionState, SCOPE_LABEL, VIA_LABEL } from './meta.ts';
 
 export interface ExceptionDetailViewProps {
   exception: ExceptionDescriptor;
+  /** The grant's newest excepted detections, newest first. */
+  hits?: readonly ExceptedHit[] | undefined;
   // Provided by the connected layer (a server action in the web-ui); omitted →
   // read-only detail. Only rendered while the grant is still active.
   onRevoke?: ((reason: string) => void) | undefined;
@@ -33,6 +35,7 @@ export interface ExceptionDetailViewProps {
 /** Full grant detail — the web twin of `aka exception show <id>`. */
 export function ExceptionDetailView({
   exception,
+  hits = [],
   onRevoke,
   busy,
   error,
@@ -94,6 +97,24 @@ export function ExceptionDetailView({
         <SectionLabel>Justification</SectionLabel>
         <p className="text-sm text-text-2">{exception.justification}</p>
       </div>
+
+      {hits.length > 0 && (
+        <div>
+          <SectionLabel>Recent matches</SectionLabel>
+          <p className="mb-2 text-xs text-text-3">
+            Detections this grant let through. They are kept here and not counted as findings.
+          </p>
+          <ul className="flex flex-col gap-1" data-testid="excepted-hits">
+            {hits.map((hit) => (
+              <li key={hit.id} className="flex items-center gap-3 text-xs text-text-2">
+                <span className="text-text-3">{relativeTime(hit.detectedAt, renderedAt)}</span>
+                <span className="font-mono">{hit.maskedMatch}</span>
+                {hit.line !== undefined && <span className="text-text-3">line {hit.line}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {exception.revokedAt !== null && (
         <div className="rounded-lg border border-sev-critical-fill bg-sev-critical-fill p-3">

@@ -6,6 +6,7 @@ import type {
   ActionTaken,
   DetectedFindingWithKey,
   EventMetadata,
+  ExceptedHit,
   ExceptionBundleEntry,
   Rule,
   SourceTool,
@@ -620,7 +621,7 @@ export function createPluginRuntime(
   // from a test while the flag itself ships at false.
   function actionForFinding(
     finding: MatchResult,
-    excepted?: ReadonlySet<MatchResult>,
+    excepted?: ReadonlyMap<MatchResult, string>,
     rewritable = true,
   ): ActionTaken {
     if (excepted?.has(finding)) return 'allow';
@@ -653,7 +654,7 @@ export function createPluginRuntime(
   function decide(
     findings: MatchResult[],
     text: string,
-    excepted?: ReadonlySet<MatchResult>,
+    excepted?: ReadonlyMap<MatchResult, string>,
     rewritable = true,
   ): CaptureResult {
     if (findings.length === 0) return { action: 'log', text, findings: [] };
@@ -761,8 +762,8 @@ export function createPluginRuntime(
     findings: MatchResult[],
     ctx: ExceptionEvalContext,
     fpCache: Map<MatchResult, string>,
-  ): Promise<{ excepted: Set<MatchResult>; exceptionIds: string[] }> {
-    const excepted = new Set<MatchResult>();
+  ): Promise<{ excepted: Map<MatchResult, string>; exceptionIds: string[] }> {
+    const excepted = new Map<MatchResult, string>();
     const exceptionIds: string[] = [];
     try {
       // Legacy global ceiling (disabled by default). When enabled, 'warn'
@@ -835,7 +836,7 @@ export function createPluginRuntime(
         // without re-checking the budget the crossing just used up.
         if (preAuthorized.has(entry.id)) {
           if (!conditionsMatch(entry.conditions, ctx)) continue;
-          for (const finding of group) excepted.add(finding);
+          for (const finding of group) excepted.set(finding, entry.id);
           exceptionIds.push(entry.id);
           continue;
         }
@@ -850,13 +851,13 @@ export function createPluginRuntime(
           consumed = false;
         }
         if (!consumed) continue;
-        for (const finding of group) excepted.add(finding);
+        for (const finding of group) excepted.set(finding, entry.id);
         exceptionIds.push(entry.id);
       }
       return { excepted, exceptionIds };
     } catch {
       // Any evaluation error → no exceptions applied; enforcement proceeds.
-      return { excepted: new Set<MatchResult>(), exceptionIds: [] };
+      return { excepted: new Map<MatchResult, string>(), exceptionIds: [] };
     }
   }
 
@@ -867,7 +868,7 @@ export function createPluginRuntime(
   // never affects the decision. Returns the recorded references.
   async function recordBlockedDetections(
     decision: CaptureResult,
-    excepted: ReadonlySet<MatchResult>,
+    excepted: ReadonlyMap<MatchResult, string>,
     ctx: ExceptionEvalContext,
     fpCache: Map<MatchResult, string>,
     rewritable = true,
@@ -924,7 +925,11 @@ export function createPluginRuntime(
     ctx: ExceptionEvalContext,
     rewritable = true,
     variableNames = false,
-  ): Promise<{ decision: CaptureResult; excepted: Set<MatchResult>; exceptionIds: string[] }> {
+  ): Promise<{
+    decision: CaptureResult;
+    excepted: Map<MatchResult, string>;
+    exceptionIds: string[];
+  }> {
     try {
       await ensureInitialized();
       // Vault pointers are blanked out of the scanned text first, so no
@@ -956,7 +961,7 @@ export function createPluginRuntime(
         if (outcome.status !== 'ok') {
           return {
             decision: { action: 'block', text: null, findings: [], scanIncomplete: outcome.status },
-            excepted: new Set<MatchResult>(),
+            excepted: new Map<MatchResult, string>(),
             exceptionIds: [],
           };
         }
@@ -979,12 +984,13 @@ export function createPluginRuntime(
         rewritable,
       );
       if (blockedReferences.length > 0) decision.blockedReferences = blockedReferences;
+      if (excepted.size > 0) decision.exceptedFindings = [...excepted.keys()];
       return { decision, excepted, exceptionIds };
     } catch {
       // Fail-open: a scan/policy error must never break the host session.
       return {
         decision: { action: 'log', text, findings: [] },
-        excepted: new Set<MatchResult>(),
+        excepted: new Map<MatchResult, string>(),
         exceptionIds: [],
       };
     }
@@ -1217,7 +1223,11 @@ export function createPluginRuntime(
       // its own policy resolution, or 'allow' when a grant excepted it — not the
       // capture's collapsed decision, so the findings table stays the one
       // enforcement audit trail.
-      const findings: DetectedFindingWithKey[] = decision.findings.map((match) => {
+      // An excepted detection is kept apart from the findings, under the grant
+      // that let it through, so it is never counted as one.
+      const findings: DetectedFindingWithKey[] = [];
+      const exceptedHits: ExceptedHit[] = [];
+      for (const match of decision.findings) {
         const maskedMatch = maskMatch(match.rawMatch);
         const findingKey =
           isAtRest && filePath
@@ -1235,7 +1245,26 @@ export function createPluginRuntime(
                   : maskedMatch,
               })
             : undefined;
-        return {
+        const exceptionId = excepted.get(match);
+        if (exceptionId !== undefined) {
+          const { line, col } = locate(match);
+          exceptedHits.push({
+            id: randomUUID(),
+            exceptionId,
+            eventId: event.id,
+            ruleId: match.ruleId,
+            category: match.category,
+            severity: match.severity,
+            span: match.span,
+            maskedMatch,
+            line,
+            col,
+            ...(findingKey ? { findingKey } : {}),
+            detectedAt: event.occurredAt,
+          });
+          continue;
+        }
+        findings.push({
           id: randomUUID(),
           eventId: event.id,
           ruleId: match.ruleId,
@@ -1248,8 +1277,8 @@ export function createPluginRuntime(
           ...(findingKey ? { findingKey } : {}),
           ...(match.variableName === undefined ? {} : { variableName: match.variableName }),
           location: locate(match),
-        };
-      });
+        });
+      }
       // The scope key rides BESIDE the event, never inside it. `event` is the
       // wire shape (`IngestEvent` is what POST /v1/events carries, and a
       // forwarding gateway sends it as built), so a key on its metadata would
@@ -1269,6 +1298,7 @@ export function createPluginRuntime(
             }
           : {}),
         ...(reviewCandidates.length > 0 ? { reviewCandidates } : {}),
+        ...(exceptedHits.length > 0 ? { excepted: exceptedHits } : {}),
       });
       // Thread the produced at-rest finding_keys back onto the decision (the
       // scanner's re-scan resolver diffs these against a path's previously-open
@@ -1278,6 +1308,10 @@ export function createPluginRuntime(
         decision.findingKeys = findings
           .map((f) => f.findingKey)
           .filter((k): k is string => k !== undefined && k !== null);
+        const exceptedKeys = exceptedHits
+          .map((hit) => hit.findingKey)
+          .filter((k): k is string => k !== undefined);
+        if (exceptedKeys.length > 0) decision.exceptedFindingKeys = exceptedKeys;
       }
     } catch {
       // Fail-open: a persistence failure never changes the enforcement decision.
@@ -1477,7 +1511,7 @@ export interface DeferredCapture {
 // What the first half of a capture leaves for the second.
 interface EvaluatedCapture {
   decision: CaptureResult;
-  excepted: Set<MatchResult>;
+  excepted: Map<MatchResult, string>;
   exceptionIds: string[];
   timingStartedAt: ReturnType<typeof startTiming> | undefined;
 }

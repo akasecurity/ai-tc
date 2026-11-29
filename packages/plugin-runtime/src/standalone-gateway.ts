@@ -95,7 +95,13 @@ export class StandaloneDataGateway
     // The scope key travels beside the event (CaptureRecord.scopeKey) and goes
     // to the writer as an argument of its own: the writer, not the event, is
     // what puts it on the row.
-    this.db.recordCapture(record.event, record.findings, record.scopeKey, record.vaulted);
+    this.db.recordCapture(
+      record.event,
+      record.findings,
+      record.scopeKey,
+      record.vaulted,
+      record.excepted,
+    );
     return Promise.resolve();
   }
 

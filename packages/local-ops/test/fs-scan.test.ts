@@ -469,6 +469,74 @@ describe('collectFiles', () => {
     expect(files).toContain(join(root, 'local.ts'));
     expect(files).not.toContain(join(root, 'sub', 'local.ts'));
   });
+
+  describe('application data under the home directory', () => {
+    it('skips Library and AppData directly under the home directory', () => {
+      mkdirSync(join(root, 'Library', 'Caches'), { recursive: true });
+      writeFileSync(join(root, 'Library', 'Caches', 'blob'), SECRET);
+      mkdirSync(join(root, 'AppData', 'Roaming'), { recursive: true });
+      writeFileSync(join(root, 'AppData', 'Roaming', 'state.json'), SECRET);
+      writeFileSync(join(root, 'notes.ts'), 'a');
+
+      const files = [...collectFiles(root, { home: root })].map((f) => f.path);
+      expect(files).toEqual([join(root, 'notes.ts')]);
+    });
+
+    it('walks a Library directory anywhere other than directly under the home directory', () => {
+      mkdirSync(join(root, 'project', 'Library'), { recursive: true });
+      writeFileSync(join(root, 'project', 'Library', 'keep.ts'), 'a');
+
+      const files = [...collectFiles(root, { home: root })].map((f) => f.path);
+      expect(files).toEqual([join(root, 'project', 'Library', 'keep.ts')]);
+    });
+
+    it('walks Library when it is the scan target itself', () => {
+      mkdirSync(join(root, 'Library'));
+      writeFileSync(join(root, 'Library', 'named.ts'), 'a');
+
+      const files = [...collectFiles(join(root, 'Library'), { home: root })].map((f) => f.path);
+      expect(files).toEqual([join(root, 'Library', 'named.ts')]);
+    });
+
+    it('lets an .akaignore negation re-include Library', () => {
+      writeFileSync(join(root, '.akaignore'), '.akaignore\n!Library/\n');
+      mkdirSync(join(root, 'Library'));
+      writeFileSync(join(root, 'Library', 'wanted.ts'), 'a');
+
+      const files = [...collectFiles(root, { home: root })].map((f) => f.path);
+      expect(files).toEqual([join(root, 'Library', 'wanted.ts')]);
+    });
+  });
+
+  describe('agent worktree copies', () => {
+    it('skips .claude/worktrees and keeps the rest of .claude', () => {
+      const repo = join(root, 'repo');
+      mkdirSync(join(repo, '.claude', 'worktrees', 'copy'), { recursive: true });
+      writeFileSync(join(repo, '.claude', 'worktrees', 'copy', 'app.ts'), SECRET);
+      writeFileSync(join(repo, '.claude', 'settings.json'), 'a');
+      writeFileSync(join(repo, 'app.ts'), SECRET);
+
+      const files = [...collectFiles(repo)].map((f) => f.path).sort();
+      expect(files).toEqual([join(repo, '.claude', 'settings.json'), join(repo, 'app.ts')].sort());
+    });
+
+    it('walks a worktrees directory that is not under .claude', () => {
+      mkdirSync(join(root, 'worktrees'));
+      writeFileSync(join(root, 'worktrees', 'kept.ts'), 'a');
+
+      const files = [...collectFiles(root)].map((f) => f.path);
+      expect(files).toEqual([join(root, 'worktrees', 'kept.ts')]);
+    });
+
+    it('walks a worktree named as the scan target', () => {
+      const copy = join(root, '.claude', 'worktrees', 'copy');
+      mkdirSync(copy, { recursive: true });
+      writeFileSync(join(copy, 'app.ts'), 'a');
+
+      const files = [...collectFiles(copy)].map((f) => f.path);
+      expect(files).toEqual([join(copy, 'app.ts')]);
+    });
+  });
 });
 
 describe('scanPathIntoStore', () => {
@@ -502,6 +570,21 @@ describe('scanPathIntoStore', () => {
       const recorded = findings.find((f) => f.ruleId === 'test/aws-key');
       expect(recorded).toBeDefined();
       expect(recorded?.maskedMatch).not.toBe(SECRET);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('does not run detection over a file holding a NUL byte', async () => {
+    writeFileSync(join(root, 'cache.bin'), `\u0000\u0001${SECRET}\u0000`);
+    writeFileSync(join(root, 'app.ts'), `const key = '${SECRET}';\n`);
+
+    const db = openLocalDatabase(store);
+    try {
+      const result = await scanPathIntoStore(db, root, { rules: RULES });
+      expect(result.scanned).toBe(1);
+      expect(result.files.map((f) => f.path)).toEqual([join(root, 'app.ts')]);
+      expect(storedEvents(store)).toHaveLength(1);
     } finally {
       db.close();
     }

@@ -172,6 +172,10 @@ const SKIP_DIRS = new Set([
   '.venv',
   '.yarn',
 ]);
+// Application data directories, skipped only directly under the home directory.
+const HOME_SKIP_DIRS = new Set(['Library', 'AppData']);
+// Per-repository agent worktree copies, skipped as `<parent>/<child>`.
+const NESTED_SKIP_DIRS = new Map([['.claude', 'worktrees']]);
 // Skip files larger than this — they're almost never hand-authored secrets, and
 // reading them as text is wasteful. (1 MB.)
 const MAX_BYTES = 1_000_000;
@@ -431,12 +435,15 @@ function* visit(
       if (isProtectedScanPath(canonical, protectedRoots)) continue;
       const skipState = evaluateIgnore(dirSkipLayers, dirRel, entry.name, true);
       // Precedence: an explicit .akaignore re-include beats the default floor
-      // (SKIP_DIRS + dot-directories directly under the home directory);
-      // otherwise the floor and .akaignore matches both hard-skip.
+      // (SKIP_DIRS, dot-directories and HOME_SKIP_DIRS directly under the home
+      // directory, NESTED_SKIP_DIRS); otherwise the floor and .akaignore matches
+      // both hard-skip.
       if (
         skipState !== 'unignored' &&
         (SKIP_DIRS.has(entry.name) ||
-          (dirCanonical === homeCanonical && entry.name.startsWith('.')) ||
+          (dirCanonical === homeCanonical &&
+            (entry.name.startsWith('.') || HOME_SKIP_DIRS.has(entry.name))) ||
+          NESTED_SKIP_DIRS.get(basename(dir)) === entry.name ||
           skipState === 'ignored')
       ) {
         continue;
@@ -710,8 +717,10 @@ export async function scanPathIntoStore(
     try {
       text = readFileSync(file, 'utf8');
     } catch {
-      continue; // unreadable / binary — skip
+      continue; // unreadable — skip
     }
+    // A NUL byte marks a binary file, as `@akasecurity/scanner` treats it.
+    if (text.includes('\u0000')) continue;
     scanned++;
     // Egress rides every file whose content was read, before the finding
     // early-out below — a file with no detection match still has destinations.

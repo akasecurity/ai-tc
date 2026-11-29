@@ -123,6 +123,7 @@ export type { FingerprintKey } from './fingerprint.ts';
 export {
   EXCEPTION_KEY_FILENAME,
   fingerprintValue,
+  grantFingerprint,
   isCurrentKeyVersion,
   keyStateOf,
   loadOrCreateFingerprintKey,

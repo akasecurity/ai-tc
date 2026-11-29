@@ -17,6 +17,7 @@ import type { FingerprintKey } from '@akasecurity/plugin-sdk';
 import {
   dataDir,
   fingerprintValue,
+  grantFingerprint,
   isCurrentKeyVersion,
   loadOrCreateFingerprintKey,
   readFingerprintKey,
@@ -491,9 +492,14 @@ async function pickBlocked(
         `no blocked detection matches that reference, and matching by value needs the fingerprint key — none exists on this machine`,
       );
     }
-    const fingerprint = fingerprintValue(key, selector);
+    // A row recorded before its rule had a canonical form carries the exact
+    // fingerprint, so both are tried.
+    const exactFingerprint = fingerprintValue(key, selector);
     const byValue = entries.filter(
-      (e) => isCurrentKeyVersion(key, e.keyVersion) && e.valueFingerprint === fingerprint,
+      (e) =>
+        isCurrentKeyVersion(key, e.keyVersion) &&
+        (e.valueFingerprint === grantFingerprint(key, e.ruleId, selector) ||
+          e.valueFingerprint === exactFingerprint),
     );
     const newest = byValue[0];
     if (newest) {
@@ -749,7 +755,7 @@ async function fingerprintForRule(
 
   const key = loadOrCreateFingerprintKey(dir);
   const result = {
-    valueFingerprint: fingerprintValue(key, first),
+    valueFingerprint: grantFingerprint(key, ruleId, first),
     keyVersion: key.version,
     maskedValue: maskMatch(first),
   };

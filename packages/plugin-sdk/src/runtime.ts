@@ -14,6 +14,7 @@ import type {
 } from '@akasecurity/schema';
 import {
   builtinPolicyToAction,
+  CANONICAL_GRANT_RULES,
   isActionAtLeast,
   strongerAction,
   strongerRedactFallback,
@@ -27,7 +28,12 @@ import { buildIngestEvent, contentHashOf } from './events.ts';
 import { createFindingLocator, evidenceLookup } from './finding-context.ts';
 import { computeFindingKey } from './finding-key.ts';
 import type { FingerprintKey } from './fingerprint.ts';
-import { fingerprintValue, loadOrCreateFingerprintKey, readFingerprintKey } from './fingerprint.ts';
+import {
+  fingerprintValue,
+  grantFingerprint,
+  loadOrCreateFingerprintKey,
+  readFingerprintKey,
+} from './fingerprint.ts';
 import { cutForForward, reviewCandidatesOf } from './forward-cut.ts';
 import type { GuardedScanDependencies, GuardedScanner } from './guarded-scan.ts';
 import { createGuardedScanner } from './guarded-scan.ts';
@@ -716,8 +722,7 @@ export function createPluginRuntime(
 
   // Compute (and memoize per call) the keyed identity fingerprint of a finding's
   // raw match (invisible padding characters removed; `rawMatch` itself stays
-  // byte-exact) — at most once per finding, shared between exception matching and
-  // the blocked-detections ledger.
+  // byte-exact) — at most once per finding.
   function fingerprintOf(
     key: FingerprintKey,
     finding: MatchResult,
@@ -726,6 +731,22 @@ export function createPluginRuntime(
     let fp = cache.get(finding);
     if (fp === undefined) {
       fp = fingerprintValue(key, finding.rawMatch);
+      cache.set(finding, fp);
+    }
+    return fp;
+  }
+
+  // The fingerprint grants and the blocked-detections ledger key a finding by:
+  // its canonical value's, so every spelling of one email address or phone
+  // number is one grant. Memoized per call like `fingerprintOf`.
+  function grantFingerprintOf(
+    key: FingerprintKey,
+    finding: MatchResult,
+    cache: Map<MatchResult, string>,
+  ): string {
+    let fp = cache.get(finding);
+    if (fp === undefined) {
+      fp = grantFingerprint(key, finding.ruleId, finding.rawMatch);
       cache.set(finding, fp);
     }
     return fp;
@@ -773,21 +794,43 @@ export function createPluginRuntime(
       }
       if (entries.size === 0) return { excepted, exceptionIds };
 
-      // Group enforced findings by (ruleId, fingerprint) so one consume covers
-      // every span of the same value in this capture.
+      // Group enforced findings by (ruleId, grant fingerprint) so one consume
+      // covers every span of the same value in this capture.
       const groups = new Map<string, MatchResult[]>();
       for (const finding of enforced) {
-        const pair = `${finding.ruleId}:${fingerprintOf(key, finding, fpCache)}`;
+        const pair = `${finding.ruleId}:${grantFingerprintOf(key, finding, fpCache)}`;
         const group = groups.get(pair);
         if (group) group.push(finding);
         else groups.set(pair, [finding]);
       }
 
+      // A grant written before its rule had a canonical form carries the exact
+      // fingerprint, and still covers that one spelling only.
+      const candidates: [ExceptionBundleEntry, MatchResult[]][] = [];
+      for (const [pair, group] of groups) {
+        const canonical = entries.get(pair);
+        if (canonical) {
+          candidates.push([canonical, group]);
+          continue;
+        }
+        if (!CANONICAL_GRANT_RULES.includes(group[0]?.ruleId ?? '')) continue;
+        const exact = new Map<string, MatchResult[]>();
+        for (const finding of group) {
+          const exactPair = `${finding.ruleId}:${fingerprintValue(key, finding.rawMatch)}`;
+          if (exactPair === pair || !entries.has(exactPair)) continue;
+          const spelled = exact.get(exactPair);
+          if (spelled) spelled.push(finding);
+          else exact.set(exactPair, [finding]);
+        }
+        for (const [exactPair, spelled] of exact) {
+          const entry = entries.get(exactPair);
+          if (entry) candidates.push([entry, spelled]);
+        }
+      }
+
       const now = Date.now();
       const preAuthorized = new Set(ctx.preAuthorizedGrantIds ?? []);
-      for (const [pair, group] of groups) {
-        const entry = entries.get(pair);
-        if (!entry) continue;
+      for (const [entry, group] of candidates) {
         // A crossing this capture already spent: apply without consuming and
         // without re-checking the budget the crossing just used up.
         if (preAuthorized.has(entry.id)) {
@@ -841,7 +884,7 @@ export function createPluginRuntime(
         // (excepted findings resolve to 'allow' and are skipped here).
         const action = actionForFinding(finding, excepted, rewritable);
         if (action !== 'block' && action !== 'redact') continue;
-        const fp = fingerprintOf(key, finding, fpCache);
+        const fp = grantFingerprintOf(key, finding, fpCache);
         const pair = `${finding.ruleId}:${fp}`;
         if (seen.has(pair)) continue;
         seen.add(pair);

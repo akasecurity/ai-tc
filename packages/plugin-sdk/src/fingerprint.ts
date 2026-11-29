@@ -8,6 +8,7 @@
 export type { FingerprintKey } from '@akasecurity/persistence/sqlite-free';
 export {
   fingerprintValue,
+  grantFingerprint,
   isCurrentKeyVersion,
   loadOrCreateFingerprintKey,
   readFingerprintKey,

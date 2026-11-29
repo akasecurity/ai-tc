@@ -18,7 +18,9 @@ import { removeTree } from '../../../../test/helpers/remove-tree.ts';
 import {
   postToolUseForward,
   SESSION_HELD_REASON,
+  SESSION_PROMPT_HELD_REASON,
   sessionHoldDenial,
+  sessionHoldPromptBlock,
 } from '../../src/hooks/capture-forward.ts';
 import { runPreToolUse } from '../../src/hooks/pre-tool-use-run.ts';
 import type { HookOutput } from '../../src/hooks/shared.ts';
@@ -158,5 +160,48 @@ describe('the session hold', () => {
     emitted.length = 0;
     await runPreToolUse(input, emit, { mode: 'mod' });
     expect(JSON.stringify(emitted)).not.toContain(SESSION_HELD_REASON);
+  });
+});
+
+describe('the session hold on a prompt', () => {
+  it('blocks the prompt with the deployment reason, or the generic one', async () => {
+    settings({ sessionHold: true });
+    attach({ held: true, reason: 'Paused for review.' });
+    expect(await sessionHoldPromptBlock(dataDir, 's1')).toEqual({
+      decision: 'block',
+      reason: 'AKA: Paused for review.',
+    });
+    attach({ held: true });
+    expect(await sessionHoldPromptBlock(dataDir, 's1')).toEqual({
+      decision: 'block',
+      reason: `AKA: ${SESSION_PROMPT_HELD_REASON}`,
+    });
+  });
+
+  it('lets the prompt go on when the session is not held', async () => {
+    settings({ sessionHold: true });
+    attach({ held: false });
+    expect(await sessionHoldPromptBlock(dataDir, 's1')).toBeNull();
+  });
+
+  it('lets the prompt go on when the deployment errors or does not answer in time', async () => {
+    settings({ sessionHold: true });
+    attach({ held: true });
+    server.reply((_req, res) => {
+      res.writeHead(500, { 'content-type': 'application/json' });
+      res.end('{}');
+    });
+    expect(await sessionHoldPromptBlock(dataDir, 's1')).toBeNull();
+    server.reply(() => {
+      // Never answers.
+    });
+    expect(await sessionHoldPromptBlock(dataDir, 's1')).toBeNull();
+  });
+
+  it('asks nothing on a machine that is not attached', async () => {
+    settings({ sessionHold: true });
+    const before = server.received.length;
+    expect(await sessionHoldPromptBlock(dataDir, 's1')).toBeNull();
+    expect(server.received).toHaveLength(before);
   });
 });

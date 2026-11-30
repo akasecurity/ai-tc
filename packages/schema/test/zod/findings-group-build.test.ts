@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { EventKind } from '../../src/zod/event.ts';
 import type { FindingStatus } from '../../src/zod/finding.ts';
 import { DetectionCategory, FindingCategory } from '../../src/zod/finding.ts';
 import {
@@ -7,6 +8,7 @@ import {
   buildFindingTypes,
   computeFindingFacets,
   countInstancesByStatus,
+  deriveFindingStatus,
   FINDING_STATUS_PRECEDENCE,
   type FindingGroupAggregate,
   foldGroupStatus,
@@ -33,6 +35,75 @@ describe('FINDING_STATUS_PRECEDENCE', () => {
     expect(foldGroupStatus(['resolved', 'handled'])).toBe('handled');
     expect(foldGroupStatus(['resolved', 'dismissed', 'handled', 'open'])).toBe('open');
     expect(foldGroupStatus(['resolved', 'dismissed'])).toBe('dismissed');
+  });
+});
+
+describe('deriveFindingStatus', () => {
+  // Every capture kind, then two kinds that are not captures.
+  const kinds = [...EventKind.options, 'tool_call', 'config_scan'];
+  // An empty key is not null, so it counts as a key.
+  const findingKeys = [null, '', 'k'];
+  const latestStatuses = ['open', 'handled', 'resolved', 'dismissed', 'other', null];
+  // The status of a keyed code_change row for each latest resolution status.
+  const byLatest = new Map<string | null, FindingStatus>([
+    ['open', 'open'],
+    ['handled', 'open'],
+    ['resolved', 'resolved'],
+    ['dismissed', 'dismissed'],
+    ['other', 'open'],
+    [null, 'open'],
+  ]);
+
+  function forEachTuple(
+    check: (
+      row: { kind: string; findingKey: string | null; latestResolutionStatus: string | null },
+      label: string,
+    ) => void,
+  ) {
+    for (const kind of kinds) {
+      for (const findingKey of findingKeys) {
+        for (const latestResolutionStatus of latestStatuses) {
+          const row = { kind, findingKey, latestResolutionStatus };
+          check(row, JSON.stringify(row));
+        }
+      }
+    }
+  }
+
+  // The answer for every row that does not opt in.
+  function defaultStatus(row: {
+    kind: string;
+    findingKey: string | null;
+    latestResolutionStatus: string | null;
+  }): FindingStatus | undefined {
+    if (row.kind !== 'code_change') return 'handled';
+    return row.findingKey === null ? 'open' : byLatest.get(row.latestResolutionStatus);
+  }
+
+  it('reads only a code_change row by its key when keyedLifecycle is absent or false', () => {
+    forEachTuple((row, label) => {
+      const expected = defaultStatus(row);
+      expect(expected, label).toBeDefined();
+      expect(deriveFindingStatus(row), label).toBe(expected);
+      expect(deriveFindingStatus({ ...row, keyedLifecycle: undefined }), label).toBe(expected);
+      expect(deriveFindingStatus({ ...row, keyedLifecycle: false }), label).toBe(expected);
+    });
+  });
+
+  it('reads a keyed row of any kind by its latest resolution when keyedLifecycle is true', () => {
+    forEachTuple((row, label) => {
+      if (row.findingKey === null) return;
+      expect(deriveFindingStatus({ ...row, keyedLifecycle: true }), label).toBe(
+        byLatest.get(row.latestResolutionStatus),
+      );
+    });
+  });
+
+  it('keeps the default status of a row with no key when keyedLifecycle is true', () => {
+    forEachTuple((row, label) => {
+      if (row.findingKey !== null) return;
+      expect(deriveFindingStatus({ ...row, keyedLifecycle: true }), label).toBe(defaultStatus(row));
+    });
   });
 });
 
@@ -422,6 +493,26 @@ describe('buildFindingTypes status derivation', () => {
     expect(groups[0]?.status).toBe('open');
   });
 
+  it('folds each status input by its keyedLifecycle', () => {
+    const statusOf = (statusInputs: FindingGroupAggregate['statusInputs']) => {
+      const aggregates = aggregatesFrom(statusRows(['handled']));
+      const base = aggregates.get('aws-key');
+      if (base === undefined) throw new Error('no aggregate');
+      return buildFindingTypes(new Map([['aws-key', { ...base, statusInputs }]]))[0]?.status;
+    };
+    const prompt = { kind: 'prompt', findingKey: 'k' };
+    const dismissed = { ...prompt, latestResolutionStatus: 'dismissed' };
+    const resolved = { ...prompt, latestResolutionStatus: 'resolved' };
+    expect(statusOf([dismissed, resolved])).toBe('handled');
+    expect(
+      statusOf([
+        { ...dismissed, keyedLifecycle: true },
+        { ...resolved, keyedLifecycle: true },
+      ]),
+    ).toBe('dismissed');
+    expect(statusOf([{ ...dismissed, keyedLifecycle: true }, resolved])).toBe('handled');
+  });
+
   it('derives resolved when all findings are resolved', () => {
     const groups = buildFindingTypes(aggregatesFrom(statusRows(['resolved', 'resolved'])));
     expect(groups[0]?.status).toBe('resolved');
@@ -573,6 +664,18 @@ describe('countInstancesByStatus', () => {
     expect(countInstancesByStatus(inputs, ['open'])).toBe(3);
     expect(countInstancesByStatus(inputs, ['handled'])).toBe(200);
     expect(countInstancesByStatus(inputs, ['open', 'resolved'])).toBe(8);
+  });
+
+  it('counts a combination by the status its keyedLifecycle gives it', () => {
+    const prompt = { kind: 'prompt', findingKey: 'k' };
+    const mixed: FindingGroupAggregate['statusInputs'] = [
+      { ...prompt, latestResolutionStatus: null, count: 1 },
+      { ...prompt, latestResolutionStatus: null, count: 2, keyedLifecycle: true },
+      { ...prompt, latestResolutionStatus: 'dismissed', count: 4, keyedLifecycle: true },
+    ];
+    expect(countInstancesByStatus(mixed, ['handled'])).toBe(1);
+    expect(countInstancesByStatus(mixed, ['open'])).toBe(2);
+    expect(countInstancesByStatus(mixed, ['dismissed'])).toBe(4);
   });
 
   it('returns 0 when no combination matches', () => {

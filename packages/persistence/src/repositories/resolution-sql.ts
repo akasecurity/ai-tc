@@ -82,11 +82,13 @@ export const LATEST_RESOLUTION_BY_KEY_SQL = `(
 )`;
 
 /**
- * SQL mirror of `deriveFindingStatus` (`@akasecurity/schema`) — the ONE
- * per-finding lifecycle classifier every read path uses — expressed as a CASE
- * expression instead of a JS function, so a grouped aggregate can facet and
- * filter on status without materializing every finding row. Same five arms,
- * same order:
+ * SQL mirror of `deriveFindingStatus` (`@akasecurity/schema`) for a row that
+ * leaves `keyedLifecycle` unset or false, expressed as a CASE expression
+ * instead of a JS function, so a grouped aggregate can facet and filter on
+ * status without materializing every finding row. It takes no
+ * `keyedLifecycle`, so a keyed in-flight row that sets it must not be
+ * classified here: this CASE reads it 'handled' whatever its latest resolution.
+ * Otherwise the same five arms, in the same order:
  *
  *   1. `${eventsAlias}.event_type` is not the at-rest kind (`'code_change'`)
  *      → 'handled' — an in-flight capture is born handled: enforcement

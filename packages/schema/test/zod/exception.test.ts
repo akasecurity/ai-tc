@@ -7,6 +7,7 @@ import {
   ExceptionDescriptor,
   ExceptionScope,
   toBlockedDetectionDescriptor,
+  toExceptedHitDescriptor,
   toExceptionDescriptor,
   VAULT_REFRESH_FAILED_NOTE,
   vaultRefreshShortfallNote,
@@ -387,5 +388,31 @@ describe('VAULT_REFRESH_FAILED_NOTE', () => {
     expect(VAULT_REFRESH_FAILED_NOTE).toContain('invalidates every exception grant a second time');
     expect(VAULT_REFRESH_FAILED_NOTE).toContain('check why the vault could not be read');
     expect(VAULT_REFRESH_FAILED_NOTE).not.toContain('until a rotation re-keys them');
+  });
+});
+
+describe('toExceptedHitDescriptor', () => {
+  it('keeps the shown fields and drops the capture and finding ids', () => {
+    const descriptor = toExceptedHitDescriptor({
+      id: 'hit-1',
+      exceptionId: 'grant-1',
+      eventId: 'capture-digest',
+      ruleId: 'ex/marker',
+      category: 'secret',
+      severity: 'high',
+      span: { start: 0, end: 4 },
+      maskedMatch: 'E**R',
+      line: 2,
+      col: 1,
+      findingKey: 'finding-digest',
+      detectedAt: '2026-11-30T00:00:00.000Z',
+    });
+    expect(descriptor).toEqual({
+      id: 'hit-1',
+      ruleId: 'ex/marker',
+      maskedMatch: 'E**R',
+      line: 2,
+      detectedAt: '2026-11-30T00:00:00.000Z',
+    });
   });
 });

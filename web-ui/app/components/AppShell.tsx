@@ -11,6 +11,7 @@ import {
   ActivityIcon,
   AkaLogo,
   AlertOctagonIcon,
+  CheckCircleIcon,
   ExternalShareIcon,
   KeyIcon,
   LayersIcon,
@@ -46,6 +47,7 @@ const NAV: NavItem[] = [
   { label: 'Policies', icon: PolicyIcon, href: '/policies' },
   // Exceptions keeps the key (granting access); Vault is the locked store it draws from.
   { label: 'Exceptions', icon: KeyIcon, href: '/exceptions' },
+  { label: 'Allow rules', icon: CheckCircleIcon, href: '/allow-rules' },
   { label: 'Vault', icon: LockIcon, href: '/vault' },
   { label: 'Scan', icon: SearchIcon, href: '/scan' },
   { label: 'Updates', icon: RefreshIcon, href: '/updates' },

@@ -346,7 +346,8 @@ export async function runPreToolUse(
     transcriptPath: getString(input, 'transcript_path'),
     cwd: getString(input, 'cwd'),
   });
-  const scopeKey = stampFor(gateway, account, captureScopeKey(input, filePath));
+  const repoKey = captureScopeKey(input, filePath);
+  const scopeKey = stampFor(gateway, account, repoKey);
 
   // What a Bash command writes to a file, read before the fields are scanned.
   // The command's own capture drops code_flaw findings only inside the regions
@@ -388,6 +389,7 @@ export async function runPreToolUse(
             ...(payload.path === undefined ? {} : { filePath: payload.path }),
           },
           lineBasis: 'file',
+          repoKey,
         },
         scopeKey,
         { persist: 'with-findings', kindScopedRules: false, rewritable: false },
@@ -426,6 +428,7 @@ export async function runPreToolUse(
           text,
           metadata,
           lineBasis: inputLineBasis(toolName),
+          repoKey,
         },
         scopeKey,
         // code_change keeps the default 'always': those events are the at-rest

@@ -180,6 +180,7 @@ const PUBLIC_VALUE_EXPORTS = [
   'hostFloorNotice',
   'hostVersionFromRecord',
   'hostVersionFromTranscript',
+  'identityFingerprint',
   'isCurrentKeyVersion',
   'isModelApproved',
   'isModelProhibited',

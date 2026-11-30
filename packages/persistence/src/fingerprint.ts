@@ -15,7 +15,12 @@ import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
 import type { FingerprintKeyState } from '@akasecurity/schema';
-import { canonicalGrantValue, isMatchableUnder, stripInvisiblePadding } from '@akasecurity/schema';
+import {
+  canonicalGrantValue,
+  identityCanonicalValue,
+  isMatchableUnder,
+  stripInvisiblePadding,
+} from '@akasecurity/schema';
 
 import { getRow } from './internal/rows.ts';
 import {
@@ -365,6 +370,15 @@ export function fingerprintValue(key: FingerprintKey, raw: string): string {
  */
 export function grantFingerprint(key: FingerprintKey, ruleId: string, raw: string): string {
   return fingerprintValue(key, canonicalGrantValue(ruleId, stripInvisiblePadding(raw)));
+}
+
+/**
+ * The keyed fingerprint an identity allow rule for `ruleId` holds: over the
+ * value's identity form (see identityCanonicalValue), so a name or address
+ * matches however it is cased or punctuated.
+ */
+export function identityFingerprint(key: FingerprintKey, ruleId: string, raw: string): string {
+  return fingerprintValue(key, identityCanonicalValue(ruleId, stripInvisiblePadding(raw)));
 }
 
 /**

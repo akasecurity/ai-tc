@@ -22,11 +22,13 @@ import {
   loadOrCreateFingerprintKey,
   readFingerprintKey,
   registerBundledPacks,
+  resolveRepoAttribution,
   rotateFingerprintKey,
 } from '@akasecurity/plugin-sdk';
 import type { DetectionException } from '@akasecurity/schema';
 import {
   defaultWorkspaceSettings,
+  KEYWORD_GRANT_NOTE,
   LEDGER_WINDOW_HOURS,
   rotationBlockedLedgerNote,
   VAULT_REFRESH_FAILED_NOTE,
@@ -889,6 +891,65 @@ describe('aka exception approve — from the blocked-detections ledger', () => {
 });
 
 describe('aka exception show', () => {
+  it('lists the hits a grant excepted, which the store does not count as findings', async () => {
+    await runException(
+      [
+        'add',
+        '--home',
+        home,
+        '--rule',
+        RULE_ID,
+        '--stdin',
+        '--permanent',
+        '--yes',
+        '--reason',
+        'mine',
+      ],
+      scriptedIo(`${VALUE}\n`),
+    );
+    const db = openLocalDatabase(dir);
+    let grant: DetectionException | undefined;
+    try {
+      db.policies.upsertCategoryAction('secret', 'block');
+      grant = (await db.exceptions.list())[0];
+      const gateway: DataGateway = {
+        ...gatewayOver(db, dir),
+        recordCapture: (record) => {
+          db.recordCapture(
+            record.event,
+            record.findings,
+            record.scopeKey,
+            record.vaulted,
+            record.excepted,
+          );
+          return Promise.resolve();
+        },
+      };
+      const runtime = createPluginRuntime(gateway, defaultWorkspaceSettings(), { dataDir: dir });
+      try {
+        const result = await runtime.capture({
+          kind: 'prompt',
+          sourceTool: 'claude-code',
+          text: `deploy with ${VALUE} now`,
+        });
+        expect(result.action).toBe('log');
+      } finally {
+        await runtime.close();
+      }
+      expect((await db.findings.healthSummary()).findings).toBe(0);
+    } finally {
+      db.close();
+    }
+    if (!grant) throw new Error('grant missing');
+
+    const io = scriptedIo();
+    await runException(['show', grant.id.slice(0, 6), '--home', home], io);
+    const out = io.output();
+    expect(out).toContain('Recent matches (not counted as findings)');
+    expect(out).toContain(grant.maskedValue);
+    expect(out).not.toContain(VALUE);
+  });
+
   it('prints the id, masked value, and key version — never a fingerprint fragment', async () => {
     await runException(
       ['add', '--home', home, '--rule', RULE_ID, '--stdin', '--for', '1h', '--reason', 'render'],
@@ -1464,6 +1525,295 @@ describe('aka exception rotate-key — the cost it discloses before committing',
     // and this goes red rather than the copy quietly describing a window the
     // count no longer spans.
     expect(LEDGER_WINDOW_HOURS * 60 * 60 * 1000).toBe(BLOCKED_DETECTIONS_RETENTION_MS);
+  });
+});
+
+describe('aka exception — scoping a grant to one repository', () => {
+  async function seedBlockedIn(reference: string, repo: string | null): Promise<void> {
+    const key = loadOrCreateFingerprintKey(dir);
+    const db = openLocalDatabase(dir);
+    try {
+      await db.exceptions.recordBlocked({
+        reference,
+        ruleId: RULE_ID,
+        category: 'secret',
+        valueFingerprint: fingerprintValue(key, VALUE),
+        keyVersion: key.version,
+        maskedValue: MASKED_VALUE,
+        sessionId: 'sess-1',
+        repo,
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  it('approve --this-repo scopes the grant to the block’s repository, and only there', async () => {
+    await seedBlockedIn('7c1d22', 'github.com/acme/payments-api');
+    const io = scriptedIo();
+    await runException(
+      [
+        'approve',
+        '7c1d22',
+        '--home',
+        home,
+        '--this-repo',
+        '--permanent',
+        '--yes',
+        '--reason',
+        'fixture',
+      ],
+      io,
+    );
+    expect(io.output()).toContain('applies only in repo github.com/acme/payments-api');
+
+    const db = openLocalDatabase(dir);
+    try {
+      db.policies.upsertCategoryAction('secret', 'block');
+      const grant = (await db.exceptions.list())[0];
+      expect(grant?.conditions).toEqual({ repo: 'github.com/acme/payments-api' });
+
+      const runtime = createPluginRuntime(gatewayOver(db, dir), defaultWorkspaceSettings(), {
+        dataDir: dir,
+      });
+      try {
+        const inRepo = await runtime.capture({
+          kind: 'prompt',
+          sourceTool: 'claude-code',
+          text: `use ${VALUE}`,
+          scopeKey: 'github.com/acme/payments-api',
+          metadata: { repo: 'payments-api' },
+        });
+        expect(inRepo.action).toBe('log');
+        const elsewhere = await runtime.capture({
+          kind: 'prompt',
+          sourceTool: 'claude-code',
+          text: `use ${VALUE}`,
+          scopeKey: 'github.com/fork/payments-api',
+          metadata: { repo: 'payments-api' },
+        });
+        expect(elsewhere.action).toBe('block');
+      } finally {
+        await runtime.close();
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+  it('approve --this-repo refuses a block recorded outside any repository, writing nothing', async () => {
+    await seedBlockedIn('7c1d23', null);
+    await expect(
+      runException(
+        ['approve', '7c1d23', '--home', home, '--this-repo', '--once', '--reason', 'x'],
+        scriptedIo(),
+      ),
+    ).rejects.toThrow(/no repository is recorded/);
+    const db = openLocalDatabase(dir);
+    try {
+      expect(await db.exceptions.list()).toHaveLength(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('approve --this-repo refuses a bare name an older build recorded', async () => {
+    await seedBlockedIn('7c1d26', 'payments-api');
+    await expect(
+      runException(
+        ['approve', '7c1d26', '--home', home, '--this-repo', '--once', '--reason', 'x'],
+        scriptedIo(),
+      ),
+    ).rejects.toThrow(/no repository is recorded/);
+  });
+
+  it.each(['payments-api', 'acme/payments-api', 'github.com/Acme/payments-api', ''])(
+    'refuses --repo %s, which names no one repository, writing nothing',
+    async (named) => {
+      await expect(
+        runException(
+          ['add', '--home', home, '--rule', RULE_ID, '--stdin', '--once', '--repo', named].concat([
+            '--reason',
+            'r',
+          ]),
+          scriptedIo(`${VALUE}\n`),
+        ),
+      ).rejects.toThrow(/--repo needs one repository/);
+      const db = openLocalDatabase(dir);
+      try {
+        expect(await db.exceptions.list()).toHaveLength(0);
+      } finally {
+        db.close();
+      }
+    },
+  );
+
+  it('add --repo takes a clone URL as the repository it names', async () => {
+    await runException(
+      ['add', '--home', home, '--rule', RULE_ID, '--stdin', '--once', '--reason', 'r'].concat([
+        '--repo',
+        'https://github.com/Acme/Payments-API.git',
+      ]),
+      scriptedIo(`${VALUE}\n`),
+    );
+    const db = openLocalDatabase(dir);
+    try {
+      expect((await db.exceptions.list())[0]?.conditions).toEqual({
+        repo: 'github.com/acme/payments-api',
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  it('refuses --repo together with --this-repo', async () => {
+    await seedBlockedIn('7c1d24', 'github.com/acme/payments-api');
+    await expect(
+      runException(
+        [
+          'approve',
+          '7c1d24',
+          '--home',
+          home,
+          '--this-repo',
+          '--repo',
+          'billing',
+          '--once',
+          '--reason',
+          'x',
+        ],
+        scriptedIo(),
+      ),
+    ).rejects.toThrow(/pick one of --repo <repository> or --this-repo/);
+  });
+
+  it('refuses a repo-scoped reveal grant, which the reveal path would never honour', async () => {
+    await seedBlockedIn('7c1d25', 'github.com/acme/payments-api');
+    await expect(
+      runException(
+        [
+          'approve',
+          '7c1d25',
+          '--home',
+          home,
+          '--reveal-to-model',
+          '--repo',
+          'github.com/acme/payments-api',
+          '--once',
+          '--reason',
+          'x',
+        ],
+        scriptedIo(),
+      ),
+    ).rejects.toThrow(/cannot be scoped to a repository/);
+  });
+
+  it('add --repo writes the named repository; add --this-repo the working directory’s', async () => {
+    await runException(
+      [
+        'add',
+        '--home',
+        home,
+        '--rule',
+        RULE_ID,
+        '--stdin',
+        '--once',
+        '--repo',
+        'github.com/acme/payments-api',
+        '--reason',
+        'r',
+      ],
+      scriptedIo(`${VALUE}\n`),
+    );
+    await runException(
+      [
+        'add',
+        '--home',
+        home,
+        '--rule',
+        OTHER_RULE_ID,
+        '--stdin',
+        '--once',
+        '--this-repo',
+        '--reason',
+        'r',
+      ],
+      scriptedIo(`${OTHER_VALUE}\n`),
+    );
+    const here = resolveRepoAttribution(process.cwd()).scopeKey;
+    expect(here).toBeDefined();
+    const db = openLocalDatabase(dir);
+    try {
+      const byRule = new Map((await db.exceptions.list()).map((ex) => [ex.ruleId, ex.conditions]));
+      expect(byRule.get(RULE_ID)).toEqual({ repo: 'github.com/acme/payments-api' });
+      expect(byRule.get(OTHER_RULE_ID)).toEqual({ repo: here });
+    } finally {
+      db.close();
+    }
+  });
+
+  it('show and list say where a grant applies', async () => {
+    await runException(
+      [
+        'add',
+        '--home',
+        home,
+        '--rule',
+        RULE_ID,
+        '--stdin',
+        '--once',
+        '--repo',
+        'github.com/acme/payments-api',
+        '--reason',
+        'r',
+      ],
+      scriptedIo(`${VALUE}\n`),
+    );
+    const db = openLocalDatabase(dir);
+    const id = (await db.exceptions.list())[0]?.id ?? '';
+    db.close();
+
+    const show = scriptedIo();
+    await runException(['show', id.slice(0, 6), '--home', home], show);
+    expect(show.output()).toMatch(/Applies\s+only in repo github\.com\/acme\/payments-api/);
+
+    const list = scriptedIo();
+    await runException(['list', '--home', home], list);
+    expect(list.output()).toContain('APPLIES');
+    expect(list.output()).toContain('only in repo github.com/acme/payments-api');
+  });
+
+  it('keeps the list without an APPLIES column while no grant is narrowed', async () => {
+    await runException(
+      ['add', '--home', home, '--rule', RULE_ID, '--stdin', '--once', '--reason', 'r'],
+      scriptedIo(`${VALUE}\n`),
+    );
+    const list = scriptedIo();
+    await runException(['list', '--home', home], list);
+    expect(list.output()).not.toContain('APPLIES');
+  });
+});
+
+describe('aka exception add — a keyword rule', () => {
+  it('says the grant covers the keyword, not a value after it', async () => {
+    const keywordRule = getLoadedRules().find((r) => r.id === 'core-pii/name');
+    const example = keywordRule?.examples?.[0];
+    if (example === undefined) throw new Error('core-pii/name has no example');
+    const io = scriptedIo(`${example}\n`);
+    await runException(
+      ['add', '--home', home, '--rule', 'core-pii/name', '--stdin', '--once', '--reason', 'r'],
+      io,
+    );
+    expect(io.output()).toContain(KEYWORD_GRANT_NOTE);
+  });
+
+  it('says nothing of the kind for a regex rule', async () => {
+    const io = scriptedIo(`${VALUE}\n`);
+    await runException(
+      ['add', '--home', home, '--rule', RULE_ID, '--stdin', '--once', '--reason', 'r'],
+      io,
+    );
+    expect(io.output()).not.toContain(KEYWORD_GRANT_NOTE);
   });
 });
 

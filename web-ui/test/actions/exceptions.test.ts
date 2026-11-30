@@ -29,6 +29,7 @@ import {
   type LocalDatabase,
   openLocalDatabase,
   readFingerprintKey,
+  SqliteExceptionsRepository,
 } from '@akasecurity/persistence';
 import { bundledDetections } from '@akasecurity/plugin-sdk';
 import type { BlockedDetectionInput, DetectionException } from '@akasecurity/schema';
@@ -39,6 +40,8 @@ import {
   type ActionResult,
   addException,
   approveBlocked,
+  approveBlockedBatch,
+  type BatchApproveResult,
   grantRevealFromPointer,
   type RevealGrantResult,
   revokeException,
@@ -257,6 +260,9 @@ const approveBlockedConfirmationRaw = approveBlocked as unknown as (input: {
   reason: string;
   confirmation?: unknown;
 }) => Promise<ActionResult>;
+const approveBlockedBatchRaw = approveBlockedBatch as unknown as (
+  input: unknown,
+) => Promise<BatchApproveResult>;
 const addExceptionRaw = addException as unknown as (input: unknown) => Promise<ActionResult>;
 const revokeExceptionRaw = revokeException as unknown as (
   id: unknown,
@@ -778,27 +784,112 @@ describe('addException — the reason as a label', () => {
   });
 });
 
-describe('addException — email grants cover every spelling', () => {
+describe('scoping a grant to one repository', () => {
   beforeEach(() => {
     resetSingleton();
   });
 
-  it('fingerprints the canonical form of the address it is given', async () => {
-    // Built from parts so no address sits in this file as a literal.
-    const at = String.fromCharCode(64);
-    const mixed = ['Alice', at, 'Example.COM'].join('');
-    const lower = ['alice', at, 'example.com'].join('');
+  it('addException narrows the grant to the named repository, trimmed', async () => {
     const res = await addException({
-      ruleId: 'core-pii/email',
-      value: mixed,
+      ruleId: RULE_ID,
+      value: VALUE,
       scope: 'once',
       reason: 'x',
+      repo: '  github.com/acme/payments-api ',
     });
     expect(res.ok).toBe(true);
-    const key = loadOrCreateFingerprintKey(dir);
-    expect((await grants())[0]?.valueFingerprint).toBe(
-      grantFingerprint(key, 'core-pii/email', lower),
+    expect((await grants())[0]?.conditions).toEqual({ repo: 'github.com/acme/payments-api' });
+  });
+
+  it.each(['payments-api', 'acme/payments-api', 'src/acme/payments-api'])(
+    'addException refuses %s, which names no one repository',
+    async (repo) => {
+      const res = await addException({
+        ruleId: RULE_ID,
+        value: VALUE,
+        scope: 'once',
+        reason: 'x',
+        repo,
+      });
+      expect(res.ok).toBe(false);
+      expect(res.error).toMatch(/Name one repository/);
+      expect(await grants()).toHaveLength(0);
+    },
+  );
+
+  it('approveBlocked refuses blocked-repo for a bare name an older build recorded', async () => {
+    await seedBlocked(ledgerEntry({ repo: 'payments-api' }));
+    resetSingleton();
+    const res = await approveBlocked({
+      reference: REFERENCE,
+      scope: 'once',
+      reason: 'x',
+      where: 'blocked-repo',
+    });
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/^No repository is recorded/);
+    expect(await grants()).toHaveLength(0);
+  });
+
+  it('addException leaves a blank repository as no narrowing at all', async () => {
+    const res = await addException({
+      ruleId: RULE_ID,
+      value: VALUE,
+      scope: 'once',
+      reason: 'x',
+      repo: '  ',
+    });
+    expect(res.ok).toBe(true);
+    expect((await grants())[0]?.conditions).toBeNull();
+  });
+
+  it('approveBlocked with blocked-repo narrows to the repository the block was recorded in', async () => {
+    await seedBlocked(ledgerEntry({ repo: 'github.com/acme/payments-api' }));
+    resetSingleton();
+    const res = await approveBlocked({
+      reference: REFERENCE,
+      scope: 'once',
+      reason: 'x',
+      where: 'blocked-repo',
+    });
+    expect(res.ok).toBe(true);
+    expect((await grants())[0]?.conditions).toEqual({ repo: 'github.com/acme/payments-api' });
+  });
+
+  it('approveBlocked refuses blocked-repo for a block recorded outside any repository', async () => {
+    await seedBlocked(ledgerEntry({ repo: null }));
+    resetSingleton();
+    const res = await approveBlocked({
+      reference: REFERENCE,
+      scope: 'once',
+      reason: 'x',
+      where: 'blocked-repo',
+    });
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/^No repository is recorded/);
+    expect(await grants()).toHaveLength(0);
+  });
+
+  it('approveBlocked without where grants everywhere, as before', async () => {
+    await seedBlocked(ledgerEntry({ repo: 'github.com/acme/payments-api' }));
+    resetSingleton();
+    expect((await approveBlocked({ reference: REFERENCE, scope: 'once', reason: 'x' })).ok).toBe(
+      true,
     );
+    expect((await grants())[0]?.conditions).toBeNull();
+  });
+
+  it('approveBlocked refuses a where it does not know, writing nothing', async () => {
+    await seedBlocked(ledgerEntry({ repo: 'github.com/acme/payments-api' }));
+    resetSingleton();
+    const res = await approveBlocked({
+      reference: REFERENCE,
+      scope: 'once',
+      reason: 'x',
+      where: 'everywhere-else' as never,
+    });
+    expect(res.ok).toBe(false);
+    expect(await grants()).toHaveLength(0);
   });
 });
 
@@ -1465,6 +1556,246 @@ describe('approveBlocked — granting from the ledger, no value in play', () => 
   });
 });
 
+describe('approveBlockedBatch — one set of terms over several ledger rows', () => {
+  const OTHER = 'blk-0002';
+
+  function otherEntry(overrides: Partial<BlockedDetectionInput> = {}): BlockedDetectionInput {
+    const key = loadOrCreateFingerprintKey(dir);
+    return ledgerEntry({
+      reference: OTHER,
+      valueFingerprint: fingerprintValue(key, THIRD),
+      maskedValue: maskMatch(THIRD),
+      ...overrides,
+    });
+  }
+
+  beforeEach(async () => {
+    await seedBlocked(ledgerEntry());
+    await seedBlocked(otherEntry());
+    resetSingleton();
+  });
+
+  it('grants every selected row as its own exact-value exception, with the shared terms', async () => {
+    const res = await approveBlockedBatch({
+      references: [REFERENCE, OTHER],
+      scope: '1h',
+      reason: '  fixture keys  ',
+      method: 'test-or-example',
+    });
+    expect(res).toEqual({ ok: true, granted: [REFERENCE, OTHER], failures: [] });
+
+    const all = await grants();
+    expect(all).toHaveLength(2);
+    expect(new Set(all.map((g) => g.maskedValue))).toEqual(
+      new Set([maskMatch(VALUE), maskMatch(THIRD)]),
+    );
+    for (const grant of all) {
+      expect(grant.justification).toBe('fixture keys');
+      expect(grant.method).toBe('test-or-example');
+      expect(grant.createdVia).toBe('web-approve');
+    }
+  });
+
+  it('grants nothing when the batch cannot be written', async () => {
+    const createMany = vi
+      .spyOn(SqliteExceptionsRepository.prototype, 'createMany')
+      .mockRejectedValue(new Error('disk full'));
+    try {
+      const res = await approveBlockedBatch({
+        references: [REFERENCE, 'blk-nope'],
+        scope: 'once',
+        reason: 'x',
+      });
+      expect(res).toMatchObject({ ok: false, granted: [] });
+      expect(res.error).toMatch(/none were granted/);
+      expect(res.failures.map((f) => f.reference)).toEqual(['blk-nope']);
+    } finally {
+      createMany.mockRestore();
+    }
+    expect(await grants()).toEqual([]);
+  });
+
+  it('accepts every row the ledger lists, however many that is', async () => {
+    const extra = Array.from({ length: 201 }, (_, i) => `blk-many-${String(i)}`);
+    const store = openLocalDatabase(dir);
+    try {
+      for (const [i, reference] of extra.entries()) {
+        await store.exceptions.recordBlocked(
+          otherEntry({ reference, valueFingerprint: String(i).padStart(64, '0') }),
+        );
+      }
+    } finally {
+      store.close();
+    }
+    resetSingleton();
+
+    const references = [REFERENCE, OTHER, ...extra];
+    const res = await approveBlockedBatch({ references, scope: '1h', reason: 'x' });
+    expect(res).toEqual({ ok: true, granted: references, failures: [] });
+    expect(await grants()).toHaveLength(references.length);
+  });
+
+  it('grants the rows it can and names each one it cannot, with its reason', async () => {
+    const res = await approveBlockedBatch({
+      references: [REFERENCE, 'blk-nope'],
+      scope: 'once',
+      reason: 'x',
+    });
+    expect(res.ok).toBe(false);
+    expect(res.granted).toEqual([REFERENCE]);
+    expect(res.failures).toHaveLength(1);
+    expect(res.failures[0]?.reference).toBe('blk-nope');
+    expect(res.failures[0]?.error).toMatch(/expired from the ledger/i);
+    expect(await grants()).toHaveLength(1);
+  });
+
+  it('re-checks every permanent confirmation server-side, row by row', async () => {
+    const res = await approveBlockedBatch({
+      references: [REFERENCE, OTHER],
+      scope: 'permanent',
+      reason: 'x',
+      confirmations: { [REFERENCE]: maskMatch(VALUE), [OTHER]: maskMatch(VALUE) },
+    });
+    expect(res.granted).toEqual([REFERENCE]);
+    expect(res.failures.map((f) => f.reference)).toEqual([OTHER]);
+    expect(res.failures[0]?.error).toMatch(/retyping the masked value/i);
+    expect(await grants()).toHaveLength(1);
+  });
+
+  it('refuses permanent scope outright when no confirmations are sent', async () => {
+    const res = await approveBlockedBatch({
+      references: [REFERENCE, OTHER],
+      scope: 'permanent',
+      reason: 'x',
+    });
+    expect(res.granted).toEqual([]);
+    expect(res.failures).toHaveLength(2);
+    expect(await grants()).toHaveLength(0);
+  });
+
+  it('writes one grant for two ledger rows of the same value, and reports both granted', async () => {
+    await seedBlocked(ledgerEntry({ reference: 'blk-0003' }));
+    resetSingleton();
+
+    const res = await approveBlockedBatch({
+      references: [REFERENCE, 'blk-0003'],
+      scope: '1h',
+      reason: 'x',
+    });
+    expect(res).toEqual({ ok: true, granted: [REFERENCE, 'blk-0003'], failures: [] });
+    expect(await grants()).toHaveLength(1);
+  });
+
+  it('treats a repeated reference as one row', async () => {
+    const res = await approveBlockedBatch({
+      references: [REFERENCE, REFERENCE],
+      scope: '1h',
+      reason: 'x',
+    });
+    expect(res).toEqual({ ok: true, granted: [REFERENCE], failures: [] });
+    expect(await grants()).toHaveLength(1);
+  });
+
+  it('reports a value that already has an active grant without failing the rest', async () => {
+    expect((await approveBlocked({ reference: REFERENCE, scope: '1h', reason: 'a' })).ok).toBe(
+      true,
+    );
+
+    const res = await approveBlockedBatch({
+      references: [REFERENCE, OTHER],
+      scope: '1h',
+      reason: 'b',
+    });
+    expect(res.granted).toEqual([OTHER]);
+    expect(res.failures).toEqual([
+      {
+        reference: REFERENCE,
+        error: 'An active exception for this value already exists — revoke it first.',
+      },
+    ]);
+    expect(await grants()).toHaveLength(2);
+  });
+
+  it('refuses every row fingerprinted under a rotated-away key', async () => {
+    expect(await rotateKey(ROTATE_CONFIRMATION)).toEqual({ ok: true });
+    resetSingleton();
+
+    const res = await approveBlockedBatch({
+      references: [REFERENCE, OTHER],
+      scope: '1h',
+      reason: 'x',
+    });
+    expect(res.granted).toEqual([]);
+    expect(res.failures.map((f) => f.error)).toEqual([
+      expect.stringMatching(/could never match/i),
+      expect.stringMatching(/could never match/i),
+    ]);
+    expect(await grants()).toHaveLength(0);
+  });
+
+  it('refuses the whole request with a message when the store cannot be read', async () => {
+    resetSingleton();
+    corruptTheStore();
+
+    const res = await expectNoRejection(() =>
+      approveBlockedBatch({ references: [REFERENCE, OTHER], scope: '1h', reason: 'x' }),
+    );
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/local store/i);
+    expect(res.granted).toEqual([]);
+  });
+
+  it('refuses the whole request with recovery guidance when the key file is corrupt', async () => {
+    writeFileSync(keyFile(), 'this is not a valid key file\n');
+    resetSingleton();
+
+    const res = await approveBlockedBatch({
+      references: [REFERENCE, OTHER],
+      scope: '1h',
+      reason: 'x',
+    });
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('exception.key');
+    expect(await grants()).toHaveLength(0);
+  });
+
+  describe('terms that cannot be granted refuse the whole request, writing nothing', () => {
+    it.each([
+      ['a blank reason', { scope: '1h', reason: '   ' }, /reason is required/i],
+      ['an unresolvable scope', { scope: 'forever', reason: 'x' }, /./],
+      ['a machine verdict as the method', { scope: '1h', reason: 'x', method: 'exception' }, /./],
+    ])('%s', async (_label, terms, message) => {
+      const res = await approveBlockedBatch({ references: [REFERENCE, OTHER], ...terms });
+      expect(res.ok).toBe(false);
+      expect(res.error).toMatch(message);
+      expect(res.granted).toEqual([]);
+      expect(await grants()).toHaveLength(0);
+    });
+
+    it('an empty selection', async () => {
+      const res = await approveBlockedBatchRaw({ references: [], scope: '1h', reason: 'x' });
+      expect(res.ok).toBe(false);
+      expect(res.error).toMatch(/'references'/);
+      expect(await grants()).toHaveLength(0);
+    });
+
+    it.each([
+      ['not an object', 'nope'],
+      ['references not a list', { references: REFERENCE, scope: '1h', reason: 'x' }],
+      ['a reference that is not text', { references: [REFERENCE, 7], scope: '1h', reason: 'x' }],
+      [
+        'a confirmation that is not text',
+        { references: [REFERENCE], scope: 'permanent', reason: 'x', confirmations: { a: 1 } },
+      ],
+    ])('a malformed payload: %s', async (_label, payload) => {
+      const res = await expectNoRejection(() => approveBlockedBatchRaw(payload));
+      expect(res.ok).toBe(false);
+      expect(res.error).toMatch(/reload the page/i);
+      expect(await grants()).toHaveLength(0);
+    });
+  });
+});
+
 describe('revokeException — terminal, audit-retained, and easy to no-op silently', () => {
   // The grant to revoke, created through the real add path so it is one a live
   // detection would genuinely have matched a moment earlier.
@@ -1895,4 +2226,28 @@ describe('the untyped wire — every mutating action parses its whole input', ()
       expect(await grants()).toHaveLength(0);
     },
   );
+});
+
+describe('addException — email grants cover every spelling', () => {
+  beforeEach(() => {
+    resetSingleton();
+  });
+
+  it('fingerprints the canonical form of the address it is given', async () => {
+    // Built from parts so no address sits in this file as a literal.
+    const at = String.fromCharCode(64);
+    const mixed = ['Alice', at, 'Example.COM'].join('');
+    const lower = ['alice', at, 'example.com'].join('');
+    const res = await addException({
+      ruleId: 'core-pii/email',
+      value: mixed,
+      scope: 'once',
+      reason: 'x',
+    });
+    expect(res.ok).toBe(true);
+    const key = loadOrCreateFingerprintKey(dir);
+    expect((await grants())[0]?.valueFingerprint).toBe(
+      grantFingerprint(key, 'core-pii/email', lower),
+    );
+  });
 });

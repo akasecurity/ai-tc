@@ -15,8 +15,10 @@ import type {
 } from '@akasecurity/plugin-sdk';
 import { buildModelRefusalEvent } from '@akasecurity/plugin-sdk';
 
-/** A capture's input with its key left to the stamp. */
-export type UnstampedCapture = Omit<CaptureInput, 'scopeKey'>;
+/** A capture's input with its key left to the stamp, and the repository the stamp was made from. */
+export type UnstampedCapture = Omit<CaptureInput, 'scopeKey' | 'repoKey'> & {
+  repoKey: string | undefined;
+};
 
 /** A model-refusal row's input with its key left to the stamp. */
 export type UnstampedRefusal = Omit<Parameters<typeof buildModelRefusalEvent>[0], 'scopeKey'>;

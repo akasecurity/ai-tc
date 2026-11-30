@@ -135,6 +135,18 @@ describe('the session hold on a prompt', () => {
     });
   });
 
+  it('blocks the prompt with the generic reason when the deployment reason is empty', async () => {
+    settings({ sessionHold: true });
+    attach({ status: 200, body: { held: true, reason: '' } });
+    expect(await sessionHoldPromptBlock(dataDir, 's1')).toEqual({
+      decision: 'block',
+      reason: `AKA: ${SESSION_PROMPT_HELD_REASON}`,
+    });
+    expect(
+      (await sessionHoldDenial(dataDir, 's1'))?.hookSpecificOutput.permissionDecisionReason,
+    ).toBe(`AKA: ${SESSION_HELD_REASON}`);
+  });
+
   it('lets the prompt go on when the session is not held', async () => {
     settings({ sessionHold: true });
     attach({ status: 200, body: { held: false } });

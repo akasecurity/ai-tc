@@ -22,7 +22,7 @@ import {
 
 import { parseJsonObject } from '../internal/json.ts';
 import { allRows, getRow, iterateRows } from '../internal/rows.ts';
-import type { TranscriptReadPort } from '../ports.ts';
+import type { TranscriptMask, TranscriptReadPort } from '../ports.ts';
 
 /** The most turns one page holds, and how many it holds by default. */
 export const TRANSCRIPT_PAGE_TURNS = 20;
@@ -262,6 +262,12 @@ function toRow(stored: StoredRow): TranscriptRow {
   };
 }
 
+function maskRow(row: TranscriptRow, mask: TranscriptMask): TranscriptRow {
+  return row.content === null || row.content === '' || row.expired
+    ? row
+    : { ...row, content: mask(row.content) };
+}
+
 interface StoredSession {
   attributes: unknown;
   /** The source tool its captures record, when the root has none. */
@@ -351,6 +357,7 @@ export class SqliteTranscriptRepository implements TranscriptReadPort {
   getTranscript(
     sessionId: string,
     q: { cursor?: string | undefined; limit?: number | undefined },
+    mask: TranscriptMask,
   ): Promise<TranscriptPage | null> {
     const root = getRow<StoredSession>(this.db.prepare(SESSION_SQL), { session: sessionId });
     if (root === undefined) return Promise.resolve(null);
@@ -371,8 +378,9 @@ export class SqliteTranscriptRepository implements TranscriptReadPort {
     });
     const cut = cutPage(rows, opts, limit);
 
-    this.attachFindings(cut.rows);
-    const turns = assembleTranscript(cut.rows, opts);
+    const shown = cut.rows.map((row) => maskRow(row, mask));
+    this.attachFindings(shown);
+    const turns = assembleTranscript(shown, opts);
     const last = turns.length - 1;
     const next = cut.next ?? end;
     return Promise.resolve({
@@ -389,6 +397,7 @@ export class SqliteTranscriptRepository implements TranscriptReadPort {
   getEventText(
     sessionId: string,
     eventId: string,
+    mask: TranscriptMask,
   ): Promise<{ text: string | null; absence: TranscriptPart['absence'] } | null> {
     const stored = getRow<StoredRow>(
       this.db.prepare(
@@ -401,7 +410,7 @@ export class SqliteTranscriptRepository implements TranscriptReadPort {
       { event: eventId, session: sessionId },
     );
     if (stored === undefined) return Promise.resolve(null);
-    const row = toRow(stored);
+    const row = maskRow(toRow(stored), mask);
     const texts = shownTexts(row);
     // The text asked for is the one that was cut, when one was.
     const cut = texts.find((text) => text !== null && text.length > TRANSCRIPT_PART_MAX);

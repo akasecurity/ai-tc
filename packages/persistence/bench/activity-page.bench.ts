@@ -27,6 +27,8 @@ import { corpusConnection } from '../test/helpers/corpus.ts';
 import type { OwnedTempStore } from '../test/helpers/temp-store.ts';
 import { createTempStore } from '../test/helpers/temp-store.ts';
 
+const asStored = (text: string): string => text;
+
 /** Captures per corpus; the larger is the real store's size, the smaller a tenth of it. */
 const SCALES = [20_000, 200_000] as const;
 
@@ -105,8 +107,14 @@ const READS: readonly (readonly [string, (s: Surfaces) => Promise<unknown>])[] =
   ['token-usage: 30d', (s) => s.activity.tokenReports(s.corpus.endsAt - 30 * DAY_MS)],
   ['session: median', (s) => s.activity.getSession(s.corpus.medianSessionId)],
   ['session: largest', (s) => s.activity.getSession(s.corpus.largestSessionId)],
-  ['transcript: median', (s) => s.transcripts.getTranscript(s.corpus.medianSessionId, {})],
-  ['transcript: largest', (s) => s.transcripts.getTranscript(s.corpus.largestSessionId, {})],
+  [
+    'transcript: median',
+    (s) => s.transcripts.getTranscript(s.corpus.medianSessionId, {}, asStored),
+  ],
+  [
+    'transcript: largest',
+    (s) => s.transcripts.getTranscript(s.corpus.largestSessionId, {}, asStored),
+  ],
 ];
 
 const OPTIONS = { time: 2000, iterations: 3 };

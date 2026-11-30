@@ -240,6 +240,7 @@ export type {
   RecommendationInputRow,
   SecurityViews,
   SharesReadPort,
+  TranscriptMask,
   TranscriptReadPort,
 } from './ports.ts';
 export { SqliteActivityRepository } from './repositories/activity.ts';

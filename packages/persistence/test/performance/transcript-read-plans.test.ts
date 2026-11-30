@@ -21,6 +21,8 @@ import { explain, recordingConnection } from '../helpers/query-plans.ts';
 import type { OwnedTempStore } from '../helpers/temp-store.ts';
 import { createTempStore } from '../helpers/temp-store.ts';
 
+const asStored = (text: string): string => text;
+
 const CORPUS_CAPTURES = 2_000;
 const FINDINGS = 500;
 
@@ -101,13 +103,14 @@ describe('a transcript page is read through its indexes', () => {
       const read = await transcripts.getTranscript(
         sessionId,
         cursor === undefined ? {} : { cursor },
+        asStored,
       );
       pages.push([...recorded]);
       cursor = read?.nextCursor ?? undefined;
     } while (cursor !== undefined);
     expect(pages.length, 'the session has no middle page to read').toBeGreaterThan(3);
     recorded.length = 0;
-    await transcripts.getEventText(sessionId, 'cap-0');
+    await transcripts.getEventText(sessionId, 'cap-0', asStored);
     textStatements = [...recorded];
   });
 

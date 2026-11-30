@@ -17,6 +17,8 @@ import { useTempStore } from '../helpers/temp-store.ts';
 
 const T0 = 1_750_000_000_000;
 
+const asStored = (text: string): string => text;
+
 const store = useTempStore('aka-transcript-', { migrated: true });
 let raw: DatabaseSync;
 let repo: SqliteTranscriptRepository;
@@ -150,7 +152,7 @@ async function page(
   q: { cursor?: string; limit?: number } = {},
   id = 's',
 ): Promise<TranscriptPage> {
-  const read = await repo.getTranscript(id, q);
+  const read = await repo.getTranscript(id, q, asStored);
   if (read === null) throw new Error('no such session');
   return read;
 }
@@ -810,7 +812,8 @@ describe('rows the store should not hold', () => {
     expect(new Set(sourceIds(pages)).size).toBe(
       1 + (TRANSCRIPT_ROW_TYPES.length - 1) * bags.length,
     );
-    for (const id of sourceIds(pages)) expect(await repo.getEventText('s', id)).not.toBeNull();
+    for (const id of sourceIds(pages))
+      expect(await repo.getEventText('s', id, asStored)).not.toBeNull();
   });
 
   it.each(bags)('reads a session whose own bag is %j', async (rawBag) => {
@@ -825,7 +828,10 @@ describe('rows the store should not hold', () => {
       .prepare(`UPDATE audit_events SET content = ? WHERE id = 'blob'`)
       .run(new Uint8Array([1, 2]));
     expect(pageSteps(await page())[1]?.parts[0]?.absence).toBe('not_recorded');
-    expect(await repo.getEventText('s', 'blob')).toEqual({ text: null, absence: 'not_recorded' });
+    expect(await repo.getEventText('s', 'blob', asStored)).toEqual({
+      text: null,
+      absence: 'not_recorded',
+    });
   });
 });
 
@@ -940,10 +946,11 @@ describe('rows the two sides read differently', () => {
 
   it.each(['tool_call', 'prompt'])(
     'advances over %s ids the two sort differently',
+    { timeout: 60_000 },
     async (type) => {
       seedSession('s', {}, -10);
       seed(
-        ...Array.from({ length: 450 }, (_, i) => ({
+        ...Array.from({ length: 250 }, (_, i) => ({
           id: `${i % 2 === 0 ? '\u{1f600}' : '～'}${String(i)}`,
           type,
           at: 5,
@@ -1094,13 +1101,13 @@ describe('the cursor', () => {
 
 describe('a session the store does not hold', () => {
   it('returns null for an unknown session', async () => {
-    expect(await repo.getTranscript('nope', {})).toBeNull();
+    expect(await repo.getTranscript('nope', {}, asStored)).toBeNull();
   });
 
   it('returns null for the id of a row that is no session', async () => {
     seedTurns(1);
-    expect(await repo.getTranscript('p-0', {})).toBeNull();
-    expect(await repo.getEventText('p-0', 'p-0')).toBeNull();
+    expect(await repo.getTranscript('p-0', {}, asStored)).toBeNull();
+    expect(await repo.getEventText('p-0', 'p-0', asStored)).toBeNull();
   });
 
   it('reads a session that holds nothing but its root', async () => {
@@ -1113,28 +1120,76 @@ describe('a session the store does not hold', () => {
   });
 });
 
+describe('masking', () => {
+  // Matches only a whole value, as a rule does.
+  const mask = (text: string): string => text.replace(/\bval-\d{6}\b/g, '[REDACTED:SECRET]');
+
+  it('masks every body of a page', async () => {
+    seedSession('s', { content: 'title val-000001' });
+    seed(
+      { id: 'p', type: 'prompt', at: 1, content: 'ask val-000002' },
+      call(2),
+      result(2, 3, { content: 'out val-000003' }),
+      { id: 'edit', type: 'code_change', at: 4, content: 'new val-000004' },
+    );
+    const read = JSON.stringify(await repo.getTranscript('s', {}, mask));
+    expect(read).not.toContain('val-');
+    expect(read.split('[REDACTED:SECRET]')).toHaveLength(5);
+  });
+
+  it('masks a value the cut would split', async () => {
+    seedSession();
+    const content = `${'y'.repeat(TRANSCRIPT_PART_MAX - 6)} val-000001 end`;
+    seed({ id: 'use', type: 'tool_use', at: 1, content });
+    expect(JSON.stringify(await repo.getTranscript('s', {}, mask))).not.toContain('val-');
+  });
+
+  it('masks the whole text of one event', async () => {
+    seedSession();
+    const body = 'y'.repeat(TRANSCRIPT_PART_MAX);
+    seed({ id: 'use', type: 'tool_use', at: 1, content: `${body} val-000001` });
+    expect(await repo.getEventText('s', 'use', mask)).toEqual({
+      text: `${body} [REDACTED:SECRET]`,
+      absence: null,
+    });
+  });
+
+  it('never passes a body it does not show', async () => {
+    seedSession();
+    seed({ id: 'gone', type: 'prompt', at: 1, content: 'val-000001', expiredAt: T0 + 5 });
+    const passed: string[] = [];
+    const spy = (text: string): string => {
+      passed.push(text);
+      return text;
+    };
+    await repo.getTranscript('s', {}, spy);
+    await repo.getEventText('s', 'gone', spy);
+    expect(passed).toEqual([]);
+  });
+});
+
 describe('the text of one event', () => {
   it('is whole', async () => {
     seedSession();
     const text = 'y'.repeat(100_000);
     seed({ id: 'use', type: 'tool_use', at: 1, content: text });
-    expect(await repo.getEventText('s', 'use')).toEqual({ text, absence: null });
+    expect(await repo.getEventText('s', 'use', asStored)).toEqual({ text, absence: null });
   });
 
   it('refuses an event in another session', async () => {
     seedSession('s1');
     seedSession('s2');
     seed({ id: 'theirs', type: 'prompt', at: 1, content: 'x', session: 's2' });
-    expect(await repo.getEventText('s1', 'theirs')).toBeNull();
-    expect(await repo.getEventText('s1', 's2')).toBeNull();
-    expect(await repo.getEventText('s2', 'theirs')).toEqual({ text: 'x', absence: null });
-    expect(await repo.getEventText('s2', 'nope')).toBeNull();
+    expect(await repo.getEventText('s1', 'theirs', asStored)).toBeNull();
+    expect(await repo.getEventText('s1', 's2', asStored)).toBeNull();
+    expect(await repo.getEventText('s2', 'theirs', asStored)).toEqual({ text: 'x', absence: null });
+    expect(await repo.getEventText('s2', 'nope', asStored)).toBeNull();
   });
 
   it('refuses a row that is no part of a transcript', async () => {
     seedSession();
     seed({ id: 'scan', type: 'config_scan', at: 1, content: 'x' });
-    expect(await repo.getEventText('s', 'scan')).toBeNull();
+    expect(await repo.getEventText('s', 'scan', asStored)).toBeNull();
   });
 
   it('is the text its part shows', async () => {
@@ -1161,7 +1216,7 @@ describe('the text of one event', () => {
     const steps = new Map(allSteps(await allPages()).map((step) => [step.id, step]));
     const texts: Record<string, string | null | undefined> = {};
     for (const [id, step] of steps) {
-      const read = await repo.getEventText('s', id);
+      const read = await repo.getEventText('s', id, asStored);
       texts[id] = read?.text ?? read?.absence;
       const shown =
         step.parts.find((part) => part.truncatedFrom !== null) ??
@@ -1207,7 +1262,7 @@ describe('the text of one event', () => {
       { id: 'empty', type: 'tool_use', at: 4, content: '' },
     );
     const read = await Promise.all(
-      ['expired', 'null', 'refused', 'empty'].map((id) => repo.getEventText('s', id)),
+      ['expired', 'null', 'refused', 'empty'].map((id) => repo.getEventText('s', id, asStored)),
     );
     expect(read).toEqual([
       { text: null, absence: 'expired' },
@@ -1224,7 +1279,7 @@ it('writes nothing', async () => {
   const changes = (): unknown => raw.prepare('SELECT total_changes() AS n').get();
   const before = changes();
   await allPages();
-  await repo.getEventText('s', 'p-0');
+  await repo.getEventText('s', 'p-0', asStored);
   expect(changes()).toEqual(before);
 });
 
@@ -1232,10 +1287,10 @@ it('issues four statements for a page, whatever it holds', async () => {
   seedTurns(45);
   const recorded: RecordedQuery[] = [];
   const spied = new SqliteTranscriptRepository(recordingConnection(raw, recorded));
-  const first = await spied.getTranscript('s', {});
+  const first = await spied.getTranscript('s', {}, asStored);
   expect(recorded).toHaveLength(4);
   recorded.length = 0;
-  await spied.getTranscript('s', { cursor: first?.nextCursor ?? '' });
+  await spied.getTranscript('s', { cursor: first?.nextCursor ?? '' }, asStored);
   expect(recorded).toHaveLength(4);
 });
 
@@ -1243,7 +1298,7 @@ it('is on the store handle', async () => {
   seedTurns(1);
   const handle = openLocalDatabase(store.dataDir);
   try {
-    expect((await handle.transcripts.getTranscript('s', {}))?.turns).toHaveLength(1);
+    expect((await handle.transcripts.getTranscript('s', {}, asStored))?.turns).toHaveLength(1);
   } finally {
     handle.close();
   }

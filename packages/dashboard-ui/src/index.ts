@@ -345,8 +345,18 @@ export {
   type ApproveSubmission,
 } from './exceptions/ApproveExceptionDialog.tsx';
 export { ScopePicker, StateTag, StateTagFor } from './exceptions/atoms.tsx';
-export { BlockedLedgerView, type BlockedLedgerViewProps } from './exceptions/BlockedLedgerView.tsx';
+export {
+  type BlockedLedgerSelection,
+  BlockedLedgerView,
+  type BlockedLedgerViewProps,
+} from './exceptions/BlockedLedgerView.tsx';
 export { BlockedWindowSelect } from './exceptions/BlockedWindowSelect.tsx';
+export {
+  BulkApproveExceptionsDialog,
+  type BulkApproveExceptionsDialogProps,
+  type BulkApproveFailure,
+  type BulkApproveSubmission,
+} from './exceptions/BulkApproveExceptionsDialog.tsx';
 export {
   ExceptionDetailView,
   type ExceptionDetailViewProps,

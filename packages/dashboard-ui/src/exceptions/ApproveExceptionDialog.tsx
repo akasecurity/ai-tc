@@ -15,9 +15,8 @@ import {
 import { useState } from 'react';
 
 import { ChoiceGroup } from '../shared/ChoiceGroup.tsx';
-import { ScopePicker } from './atoms.tsx';
+import { GRANT_FIELD_LABEL, GrantTermsFields } from './GrantTermsFields.tsx';
 import type { ScopeAnswer } from './meta.ts';
-import { GRANT_METHODS } from './meta.ts';
 
 export interface ApproveSubmission {
   reference: string;
@@ -108,10 +107,7 @@ export function ApproveExceptionDialog({
 
               {entry.repo !== null && isRepoShapedScopeKey(entry.repo) && (
                 <div>
-                  <div
-                    id="approve-exception-where-label"
-                    className="mb-1.5 text-label font-semibold uppercase tracking-wider text-text-3"
-                  >
+                  <div id="approve-exception-where-label" className={GRANT_FIELD_LABEL}>
                     Applies
                   </div>
                   <ChoiceGroup
@@ -136,45 +132,19 @@ export function ApproveExceptionDialog({
                 </div>
               )}
 
-              <div>
-                <div className="mb-1.5 text-label font-semibold uppercase tracking-wider text-text-3">
-                  Scope — pick one
-                </div>
-                <ScopePicker value={scope} onChange={setScope} />
-              </div>
-
-              <div>
-                <div className="mb-1.5 text-label font-semibold uppercase tracking-wider text-text-3">
-                  Reason (required — the audit trail)
-                </div>
-                <Input
-                  value={reason}
-                  onChange={(e) => {
-                    setReason(e.target.value);
-                  }}
-                  placeholder="Why this value may pass"
-                />
-              </div>
-
-              <div>
-                <div
-                  id="approve-exception-method-label"
-                  className="mb-1.5 text-label font-semibold uppercase tracking-wider text-text-3"
-                >
-                  Label the reason (optional)
-                </div>
-                <ChoiceGroup
-                  name="approve-exception-method"
-                  labelledBy="approve-exception-method-label"
-                  choices={GRANT_METHODS}
-                  value={method}
-                  onChange={setMethod}
-                />
-              </div>
+              <GrantTermsFields
+                idPrefix="approve-exception"
+                scope={scope}
+                onScopeChange={setScope}
+                reason={reason}
+                onReasonChange={setReason}
+                method={method}
+                onMethodChange={setMethod}
+              />
 
               {needsConfirmation && (
                 <div>
-                  <div className="mb-1.5 text-label font-semibold uppercase tracking-wider text-text-3">
+                  <div className={GRANT_FIELD_LABEL}>
                     Type the masked value to confirm a permanent grant
                   </div>
                   <Input

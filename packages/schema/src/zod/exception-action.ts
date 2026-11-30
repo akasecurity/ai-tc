@@ -40,6 +40,21 @@ export const ApproveBlockedInput = z.object({
 });
 export type ApproveBlockedInput = z.infer<typeof ApproveBlockedInput>;
 
+/**
+ * `approveBlockedBatch` — one scope, reason and label applied to several
+ * blocked-ledger rows. The number of references is not capped: the ledger lists
+ * without a limit, and every row it lists can be selected. A permanent scope
+ * carries one retyped masked value per reference, keyed by that reference.
+ */
+export const ApproveBlockedBatchInput = z.object({
+  references: z.array(z.string()).min(1),
+  scope: z.string(),
+  reason: z.string(),
+  confirmations: z.record(z.string(), z.string()).optional(),
+  method,
+});
+export type ApproveBlockedBatchInput = z.infer<typeof ApproveBlockedBatchInput>;
+
 /** `addException` — pre-authorize a raw value that has never been blocked. */
 export const AddExceptionInput = z.object({
   ruleId: z.string(),

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
+import { AllowRuleBundleEntry, AllowRuleMatcher } from '../../src/zod/allow-rule.ts';
 import { ExceptionBundleEntry } from '../../src/zod/exception.ts';
 import { DetectionCategory } from '../../src/zod/finding.ts';
 import {
@@ -501,6 +502,13 @@ describe('POLICY_BUNDLE_SHAPE_ID tracks the schema it describes', () => {
         .flatMap((member) => ('shape' in member ? Object.keys(member.shape) : []))
         .map((key) => `policies.target.${key}`),
       ...Object.keys(ExceptionBundleEntry.shape).map((key) => `exceptions.${key}`),
+      ...Object.keys(AllowRuleBundleEntry.shape).map((key) => `allowRules.${key}`),
+      // Each matcher kind's keys, once: `kind` is on all of them.
+      ...new Set(
+        AllowRuleMatcher.options
+          .flatMap((member) => Object.keys(member.shape))
+          .map((key) => `allowRules.matcher.${key}`),
+      ),
       ...Object.keys(ModelPolicy.shape).map((key) => `modelPolicy.${key}`),
       ...Object.keys(CaptureSettings.shape).map((key) => `capture.${key}`),
     ].sort();

@@ -266,6 +266,9 @@ export interface DataGateway {
   // the stored fingerprint without the user retyping the value. Fail-open —
   // a failed write never affects the enforcement decision.
   recordBlockedDetection(entry: BlockedDetectionInput): Promise<void>;
+  // Best-effort: count one capture's use of each allow rule that let a hit
+  // through. Never affects the decision.
+  recordAllowRuleUse?(ids: readonly string[]): Promise<void>;
   recentFindings(opts?: { limit?: number }): Promise<FindingView[]>;
   healthSummary(): Promise<HealthSummary>;
   activityByDay(days?: number): Promise<DayActivity[]>;

@@ -203,4 +203,8 @@ export const SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
     tag: '0043_excepted_hits',
     sql: 'CREATE TABLE `excepted_hits` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`exception_id` text NOT NULL,\n\t`audit_event_id` text NOT NULL,\n\t`rule_id` text NOT NULL,\n\t`category` text NOT NULL,\n\t`severity` text NOT NULL,\n\t`span_start` integer NOT NULL,\n\t`span_end` integer NOT NULL,\n\t`masked_match` text NOT NULL,\n\t`line` integer,\n\t`col` integer,\n\t`finding_key` text,\n\t`detected_at` integer NOT NULL\n);\n--> statement-breakpoint\nCREATE INDEX `idx_excepted_hits_exception` ON `excepted_hits` (`exception_id`,`detected_at`);--> statement-breakpoint\nCREATE UNIQUE INDEX `uq_excepted_hits_span` ON `excepted_hits` (`audit_event_id`,`rule_id`,`span_start`,`span_end`);',
   },
+  {
+    tag: '0044_allow_rules',
+    sql: 'CREATE TABLE `allow_rules` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`kind` text NOT NULL,\n\t`matcher` text NOT NULL,\n\t`label` text NOT NULL,\n\t`justification` text NOT NULL,\n\t`conditions` text,\n\t`use_count` integer DEFAULT 0 NOT NULL,\n\t`last_used_at` integer,\n\t`created_by` text NOT NULL,\n\t`created_via` text NOT NULL,\n\t`created_at` integer NOT NULL,\n\t`updated_at` integer NOT NULL,\n\t`revoked_at` integer,\n\t`revoked_by` text,\n\t`revoke_reason` text\n);\n',
+  },
 ];

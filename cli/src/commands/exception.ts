@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { parseArgs } from 'node:util';
 
@@ -13,12 +12,12 @@ import {
   openLocalDatabase,
   readWorkspaceSettings,
   SecretVault,
-  typedRepoKey,
 } from '@akasecurity/persistence';
 import type { FingerprintKey } from '@akasecurity/plugin-sdk';
 import {
   dataDir,
   fingerprintValue,
+  grantFingerprint,
   isCurrentKeyVersion,
   loadOrCreateFingerprintKey,
   readFingerprintKey,
@@ -26,19 +25,13 @@ import {
   resolveRepoAttribution,
   rotateFingerprintKey,
 } from '@akasecurity/plugin-sdk';
-import type {
-  DetectionException,
-  ExceptionConditions,
-  FingerprintKeyState,
-  ResolvedScope,
-} from '@akasecurity/schema';
+import type { DetectionException, FingerprintKeyState, ResolvedScope } from '@akasecurity/schema';
 import {
   DetectionCategory,
   DismissMethod,
   exceptionAppliesWhere,
   isKeywordRule,
   isMatchableUnder,
-  isRepoShapedScopeKey,
   isVaultConsentValid,
   KEYWORD_GRANT_NOTE,
   PointerToken,
@@ -53,6 +46,7 @@ import { HOME_OPTION, homeBase } from '../lib/args.ts';
 import { formatRelative, formatTimestamp } from '../lib/duration.ts';
 import type { Prompter } from '../lib/prompter.ts';
 import { terminalPrompter } from '../lib/prompter.ts';
+import { REPO_OPTIONS, repoConditions, type RepoFlags } from '../lib/repo-scope.ts';
 
 // Task-oriented top screen (also shown for unknown subcommands): the two
 // situations users are actually in first, then the review/undo verbs, then the
@@ -331,44 +325,6 @@ function printGranted(io: Prompter, ex: DetectionException): void {
   );
 }
 
-interface RepoFlags {
-  repo?: string | undefined;
-  'this-repo'?: boolean | undefined;
-}
-
-const REPO_ARGUMENT =
-  '--repo needs one repository: a clone URL, or host/owner/name such as github.com/acme/payments';
-
-const REPO_OPTIONS = {
-  repo: { type: 'string' },
-  'this-repo': { type: 'boolean' },
-} as const;
-
-// `--this-repo` resolves through `thisRepo`, which differs per verb: approve
-// uses the repository the block was recorded in, add uses the working
-// directory's. The key is the one the hooks stamp on a capture, so the grant's
-// condition compares equal at enforcement and no other checkout matches it.
-function repoConditions(
-  flags: RepoFlags,
-  thisRepo: () => string | null,
-  noRepoMessage: string,
-): ExceptionConditions | null {
-  const named = flags.repo?.trim();
-  if (flags['this-repo'] === true && named !== undefined) {
-    throw new Error('pick one of --repo <repository> or --this-repo');
-  }
-  if (named !== undefined) {
-    const key = existsSync(named) ? undefined : typedRepoKey(named);
-    if (key === undefined) throw new Error(REPO_ARGUMENT);
-    return { repo: key };
-  }
-  if (flags['this-repo'] !== true) return null;
-  const repo = thisRepo();
-  // A ledger row an older build wrote holds a bare name, which names no one repository.
-  if (repo === null || !isRepoShapedScopeKey(repo)) throw new Error(noRepoMessage);
-  return { repo };
-}
-
 // The reveal path matches grants without conditions only, so a repo-scoped
 // reveal grant would never reveal anything.
 function refuseRepoOnReveal(flags: RepoFlags): void {
@@ -500,9 +456,14 @@ async function pickBlocked(
         `no blocked detection matches that reference, and matching by value needs the fingerprint key — none exists on this machine`,
       );
     }
-    const fingerprint = fingerprintValue(key, selector);
+    // A row recorded before its rule had a canonical form carries the exact
+    // fingerprint, so both are tried.
+    const exactFingerprint = fingerprintValue(key, selector);
     const byValue = entries.filter(
-      (e) => isCurrentKeyVersion(key, e.keyVersion) && e.valueFingerprint === fingerprint,
+      (e) =>
+        isCurrentKeyVersion(key, e.keyVersion) &&
+        (e.valueFingerprint === grantFingerprint(key, e.ruleId, selector) ||
+          e.valueFingerprint === exactFingerprint),
     );
     const newest = byValue[0];
     if (newest) {
@@ -758,7 +719,7 @@ async function fingerprintForRule(
 
   const key = loadOrCreateFingerprintKey(dir);
   const result = {
-    valueFingerprint: fingerprintValue(key, first),
+    valueFingerprint: grantFingerprint(key, ruleId, first),
     keyVersion: key.version,
     maskedValue: maskMatch(first),
   };

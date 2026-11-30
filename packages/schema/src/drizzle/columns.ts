@@ -119,6 +119,7 @@ export const COL = {
   // Meta data model — Classified data (class dimension)
   classKey: 'class',
   label: 'label',
+  matcher: 'matcher',
   // Meta data model — Inspection definition / finding
   definition: 'definition',
   auditEventId: 'audit_event_id',

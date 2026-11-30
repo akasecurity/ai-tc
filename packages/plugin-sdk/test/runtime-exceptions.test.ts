@@ -16,7 +16,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { removeTree } from '../../../test/helpers/remove-tree.ts';
 import type { AtRestVault } from '../src/at-rest-vault.ts';
 import type { CaptureRecord, DataGateway } from '../src/data-gateway.ts';
-import { fingerprintValue, loadOrCreateFingerprintKey } from '../src/fingerprint.ts';
+import {
+  fingerprintValue,
+  grantFingerprint,
+  loadOrCreateFingerprintKey,
+} from '../src/fingerprint.ts';
 import { registerRulePack } from '../src/rule-packs.ts';
 import { createPluginRuntime } from '../src/runtime.ts';
 
@@ -963,5 +967,87 @@ describe('exception evaluation — at-rest vault', () => {
     expect(result.findingKeys).toEqual([]);
     expect(result.exceptedFindingKeys).toEqual([hit?.findingKey]);
     expect(gw.records[0]?.event.content).toBe('use POINTER here\n');
+  });
+});
+
+describe('grants on email and phone rules cover every spelling of the value', () => {
+  // Built from parts so no address or number sits in this file as a literal.
+  const AT = String.fromCharCode(64);
+  const LOWER_EMAIL = ['alice', AT, 'example.com'].join('');
+  const MIXED_EMAIL = ['Alice', AT, 'Example.COM'].join('');
+  const DIGITS = ['415', '555', '0142'];
+  const DASHED_PHONE = DIGITS.join('-');
+  const BRACKETED_PHONE = `(${DIGITS[0] ?? ''}) ${DIGITS[1] ?? ''}-${DIGITS[2] ?? ''}`;
+
+  function blocking(ruleId: string, exceptions: ExceptionBundleEntry[]): PolicyBundle {
+    const b = bundle(exceptions);
+    b.policies = [
+      { id: randomUUID(), scope: 'global', target: { ruleId }, action: 'block', enabled: true },
+    ];
+    return b;
+  }
+
+  async function actionFor(b: PolicyBundle, text: string): Promise<string> {
+    const rt = createPluginRuntime(fakeGateway(b), settings(), { dataDir: dir });
+    try {
+      return (await rt.processText(text)).action;
+    } finally {
+      await rt.close();
+    }
+  }
+
+  it('blocks both spellings with no grant, so the cases below test the grant', async () => {
+    expect(await actionFor(blocking('core-pii/email', []), `write to ${MIXED_EMAIL}`)).toBe(
+      'block',
+    );
+    expect(await actionFor(blocking('core-pii/phone-us', []), `call ${BRACKETED_PHONE}`)).toBe(
+      'block',
+    );
+  });
+
+  it('a grant on the lowercase address lets a mixed-case spelling pass', async () => {
+    const key = loadOrCreateFingerprintKey(dir);
+    const grant = entry({
+      ruleId: 'core-pii/email',
+      keyVersion: key.version,
+      valueFingerprint: grantFingerprint(key, 'core-pii/email', LOWER_EMAIL),
+    });
+    expect(await actionFor(blocking('core-pii/email', [grant]), `write to ${MIXED_EMAIL}`)).toBe(
+      'log',
+    );
+  });
+
+  it('a grant on a dashed number lets the bracketed spelling pass', async () => {
+    const key = loadOrCreateFingerprintKey(dir);
+    const grant = entry({
+      ruleId: 'core-pii/phone-us',
+      keyVersion: key.version,
+      valueFingerprint: grantFingerprint(key, 'core-pii/phone-us', DASHED_PHONE),
+    });
+    expect(await actionFor(blocking('core-pii/phone-us', [grant]), `call ${BRACKETED_PHONE}`)).toBe(
+      'log',
+    );
+  });
+
+  it('a grant on the exact spelling, written before canonical forms, covers that spelling only', async () => {
+    const key = loadOrCreateFingerprintKey(dir);
+    const legacy = entry({
+      ruleId: 'core-pii/email',
+      keyVersion: key.version,
+      valueFingerprint: fingerprintValue(key, MIXED_EMAIL),
+    });
+    const b = blocking('core-pii/email', [legacy]);
+    expect(await actionFor(b, `write to ${MIXED_EMAIL}`)).toBe('log');
+    expect(await actionFor(b, `write to ${LOWER_EMAIL}`)).toBe('block');
+  });
+
+  it('records the canonical fingerprint in the blocked ledger, so approving it covers every spelling', async () => {
+    const key = loadOrCreateFingerprintKey(dir);
+    const gw = fakeGateway(blocking('core-pii/email', []));
+    const rt = createPluginRuntime(gw, settings(), { dataDir: dir });
+    await rt.processText(`write to ${MIXED_EMAIL}`);
+    await rt.close();
+    const row = gw.blocked.find((b) => b.ruleId === 'core-pii/email');
+    expect(row?.valueFingerprint).toBe(grantFingerprint(key, 'core-pii/email', LOWER_EMAIL));
   });
 });

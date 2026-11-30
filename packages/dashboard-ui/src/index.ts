@@ -387,6 +387,35 @@ export {
   type RotateKeyDialogProps,
 } from './exceptions/RotateKeyDialog.tsx';
 
+// Allow rules views — props-driven (no data fetching); the web twin of the
+// `aka allow` verbs.
+export {
+  AddAllowRuleForm,
+  type AddAllowRuleFormProps,
+  type AddAllowRuleSubmission,
+} from './allow-rules/AddAllowRuleForm.tsx';
+export {
+  AllowRuleDetailView,
+  type AllowRuleDetailViewProps,
+} from './allow-rules/AllowRuleDetailView.tsx';
+export {
+  AllowRulesTableView,
+  type AllowRulesTableViewProps,
+} from './allow-rules/AllowRulesTableView.tsx';
+export { AllowRuleStateTag } from './allow-rules/atoms.tsx';
+export {
+  ALLOW_RULE_KIND_LABEL,
+  ALLOW_RULE_KINDS,
+  ALLOW_RULE_STATE_TONE,
+  ALLOW_RULE_VIA_LABEL,
+  type AllowRuleState,
+  allowRuleState,
+  IDENTITY_ATTRIBUTE_LABEL,
+  PATH_RULE_CATEGORIES,
+  PATH_RULE_CATEGORY_LABEL,
+  type PathRuleCategory,
+} from './allow-rules/meta.ts';
+
 // Vault views — props-driven (no data fetching); the raw-free register of
 // vaulted values, the same-machine reuse signal, and the de-reference audit
 // trail. Fed by @akasecurity/persistence Server Components / Server Actions in

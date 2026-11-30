@@ -124,6 +124,8 @@ export type { FingerprintKey } from './fingerprint.ts';
 export {
   EXCEPTION_KEY_FILENAME,
   fingerprintValue,
+  grantFingerprint,
+  identityFingerprint,
   isCurrentKeyVersion,
   keyStateOf,
   loadOrCreateFingerprintKey,
@@ -243,6 +245,12 @@ export type {
   SharesReadPort,
 } from './ports.ts';
 export { SqliteActivityRepository } from './repositories/activity.ts';
+export {
+  AllowRuleRefusedError,
+  AmbiguousAllowRuleIdError,
+  DuplicateAllowRuleError,
+  SqliteAllowRulesRepository,
+} from './repositories/allow-rules.ts';
 export { SqliteAuditEventsRepository } from './repositories/audit-events.ts';
 export type { BodyExpiryOptions, BodyExpiryOutcome } from './repositories/body-retention.ts';
 export { SqliteBodyRetentionRepository } from './repositories/body-retention.ts';

@@ -524,6 +524,34 @@ describe('StandaloneDataGateway — detection exceptions', () => {
   });
 });
 
+describe('StandaloneDataGateway — allow rules', () => {
+  it('rides active allow rules on the bundle with no key file, and counts their uses', async () => {
+    const gw = new StandaloneDataGateway(dir);
+    expect((await gw.getPolicyBundle()).allowRules).toBeUndefined();
+
+    const db = openLocalDatabase(dir);
+    const rule = await db.allowRules.create({
+      matcher: { kind: 'email-domain', domain: 'example.com' },
+      label: 'example.com',
+      justification: 'our domain',
+      conditions: null,
+      createdBy: 'tester',
+      createdVia: 'cli',
+    });
+    db.close();
+
+    const bundle = await gw.getPolicyBundle();
+    expect(bundle.allowRules).toEqual([{ id: rule.id, matcher: rule.matcher, conditions: null }]);
+    expect(existsSync(join(dir, 'exception.key'))).toBe(false);
+
+    await gw.recordAllowRuleUse([rule.id]);
+    const after = openLocalDatabase(dir);
+    expect((await after.allowRules.list())[0]?.useCount).toBe(1);
+    after.close();
+    await gw.close();
+  });
+});
+
 describe('StandaloneDataGateway — scan ledger', () => {
   it('round-trips scanned entries and filters by ruleset hash', async () => {
     const gw = new StandaloneDataGateway(dir);

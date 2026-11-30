@@ -24,6 +24,7 @@ import {
   dataDir,
   dbSidecars,
   fingerprintValue,
+  grantFingerprint,
   loadOrCreateFingerprintKey,
   type LocalDatabase,
   openLocalDatabase,
@@ -2225,4 +2226,28 @@ describe('the untyped wire — every mutating action parses its whole input', ()
       expect(await grants()).toHaveLength(0);
     },
   );
+});
+
+describe('addException — email grants cover every spelling', () => {
+  beforeEach(() => {
+    resetSingleton();
+  });
+
+  it('fingerprints the canonical form of the address it is given', async () => {
+    // Built from parts so no address sits in this file as a literal.
+    const at = String.fromCharCode(64);
+    const mixed = ['Alice', at, 'Example.COM'].join('');
+    const lower = ['alice', at, 'example.com'].join('');
+    const res = await addException({
+      ruleId: 'core-pii/email',
+      value: mixed,
+      scope: 'once',
+      reason: 'x',
+    });
+    expect(res.ok).toBe(true);
+    const key = loadOrCreateFingerprintKey(dir);
+    expect((await grants())[0]?.valueFingerprint).toBe(
+      grantFingerprint(key, 'core-pii/email', lower),
+    );
+  });
 });

@@ -1,5 +1,6 @@
 import * as z from 'zod';
 
+import { AllowRuleBundleEntry, AllowRuleMatcher } from './allow-rule.ts';
 import { BuiltinPolicyId, KNOWN_BUILTIN_IDS } from './builtin-policy-id.ts';
 import { ExceptionBundleEntry } from './exception.ts';
 import type { ActionTaken, DetectionCategory, Severity } from './finding.ts';
@@ -186,6 +187,9 @@ export const PolicyBundle = z
     // on-disk caches — that omit the field still parse; consumers read
     // `bundle.exceptions ?? []`.
     exceptions: z.array(ExceptionBundleEntry).optional(),
+    // Active allow rules, evaluation subset only. Optional so older producers
+    // and on-disk caches still parse; consumers read `bundle.allowRules ?? []`.
+    allowRules: z.array(AllowRuleBundleEntry).optional(),
     // Rule ids whose pack is assigned a REVERSIBLE archetype (Redact & Vault).
     // A second axis over the same `redact` action, carried beside the policies
     // rather than on them: nothing writes ruleId-targeted policies to disk, so
@@ -295,6 +299,12 @@ export const POLICY_BUNDLE_SHAPE_ID: string = [
     .flatMap((member) => ('shape' in member ? Object.keys(member.shape) : []))
     .map((key) => `policies.target.${key}`),
   ...Object.keys(ExceptionBundleEntry.shape).map((key) => `exceptions.${key}`),
+  ...Object.keys(AllowRuleBundleEntry.shape).map((key) => `allowRules.${key}`),
+  ...new Set(
+    AllowRuleMatcher.options
+      .flatMap((member) => Object.keys(member.shape))
+      .map((key) => `allowRules.matcher.${key}`),
+  ),
   ...Object.keys(ModelPolicy.shape).map((key) => `modelPolicy.${key}`),
   ...Object.keys(CaptureSettings.shape).map((key) => `capture.${key}`),
 ]

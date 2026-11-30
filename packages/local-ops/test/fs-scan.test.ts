@@ -584,6 +584,25 @@ describe('collectFiles', () => {
       expect(files).toEqual([join(root, 'worktrees', 'kept.ts')]);
     });
 
+    it('skips worktrees when .claude itself is the scan target', () => {
+      const claude = join(root, '.claude');
+      mkdirSync(join(claude, 'worktrees', 'copy'), { recursive: true });
+      writeFileSync(join(claude, 'worktrees', 'copy', 'app.ts'), 'a');
+      writeFileSync(join(claude, 'settings.json'), 'a');
+
+      const files = [...collectFiles(claude)].map((f) => f.path);
+      expect(files).toEqual([join(claude, 'settings.json')]);
+    });
+
+    it('walks .claude/worktrees named as the scan target', () => {
+      const worktrees = join(root, '.claude', 'worktrees');
+      mkdirSync(join(worktrees, 'copy'), { recursive: true });
+      writeFileSync(join(worktrees, 'copy', 'app.ts'), 'a');
+
+      const files = [...collectFiles(worktrees)].map((f) => f.path);
+      expect(files).toEqual([join(worktrees, 'copy', 'app.ts')]);
+    });
+
     it('walks a worktree named as the scan target', () => {
       const copy = join(root, '.claude', 'worktrees', 'copy');
       mkdirSync(copy, { recursive: true });

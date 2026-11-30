@@ -474,7 +474,8 @@ function* visit(
       // (SKIP_DIRS, dot-directories and HOME_SKIP_DIRS directly under the home
       // directory, NESTED_SKIP_DIRS) and is walked whole; otherwise the floor and
       // .akaignore matches both hard-skip, and a HOME_SKIP_DIRS directory is
-      // walked only for what it keeps.
+      // walked only for what it keeps. The floor applies to entries of the walk
+      // root too: a target named `.claude` is walked without its worktrees.
       const inHome = dirCanonical === homeCanonical;
       if (
         skipState !== 'unignored' &&
@@ -621,11 +622,9 @@ export interface ScanPathResult {
 // What the egress pass extracts from one already-read file, or null when the
 // file is out of scope. URL/IP extraction runs on code extensions only;
 // manifests go through manifestKindOf, which returns null for lockfiles so
-// their registry URLs are never extracted; a file carrying a NUL byte is
-// treated as binary and yields nothing.
+// their registry URLs are never extracted. The scan loop has already dropped
+// files carrying a NUL byte.
 function extractFileEgress(file: string, text: string, calls: boolean): FileEgressHits | null {
-  if (text.includes('\u0000')) return null;
-
   const name = basename(file);
   // Lockfiles are regenerated dependency-resolution output — every transitive
   // package's registry URL is packaging noise, not egress. manifestKindOf

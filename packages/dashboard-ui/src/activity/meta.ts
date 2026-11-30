@@ -79,6 +79,7 @@ export const EVENT_META: Record<AuditEventKind, EventMeta> = {
   permission: { label: 'Permission', icon: LockIcon, ...TONE_PARTS.high },
   commit: { label: 'Commit', icon: BranchIcon, ...TONE_PARTS.neutral },
   error: { label: 'Error', icon: AlertIcon, ...TONE_PARTS.critical },
+  refusal: { label: 'Model refused', icon: LockIcon, ...TONE_PARTS.critical },
   active: { label: 'In progress', icon: BoltIcon, ...TONE_PARTS.primary },
 };
 

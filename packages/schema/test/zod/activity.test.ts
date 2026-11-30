@@ -544,3 +544,9 @@ describe('ActivityOverviewResponse', () => {
     ).toBe(false);
   });
 });
+
+describe('AuditEventKind refusal', () => {
+  it('accepts a refusal event', () => {
+    expect(AuditEventKind.safeParse('refusal').success).toBe(true);
+  });
+});

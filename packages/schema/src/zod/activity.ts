@@ -36,6 +36,7 @@ export const AuditEventKind = z.enum([
   'permission',
   'commit',
   'error',
+  'refusal',
   'active',
 ]);
 export type AuditEventKind = z.infer<typeof AuditEventKind>;

@@ -1,6 +1,6 @@
 {
   "name": "@akasecurity/ai-tc-antigravity",
-  "version": "0.9.26",
+  "version": "0.9.27",
   "description": "AI Traffic Control \u2014 inspect and govern AI prompts in Antigravity CLI",
   "license": "Apache-2.0",
   "type": "module",
@@ -36,7 +36,7 @@
     "@akasecurity/scanner": "workspace:*",
     "@akasecurity/schema": "workspace:*",
     "@akasecurity/setup-wizard": "workspace:*",
-    "@types/node": "^25.9.9",
+    "@types/node": "^25.9.12",
     "@vitest/coverage-v8": "^4.1.12",
     "eslint": "^9.39.5",
     "tsup": "^9.0.0",

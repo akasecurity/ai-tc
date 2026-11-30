@@ -1,6 +1,6 @@
 {
   "name": "@akasecurity/ai-tc-claude-code",
-  "version": "0.9.26",
+  "version": "0.9.27",
   "description": "AI Traffic Control — inspect and govern AI prompts in Claude Code",
   "license": "Apache-2.0",
   "type": "module",
@@ -42,7 +42,7 @@
     "@akasecurity/scanner": "workspace:*",
     "@akasecurity/schema": "workspace:*",
     "@akasecurity/setup-wizard": "workspace:*",
-    "@types/node": "^25.9.9",
+    "@types/node": "^25.9.12",
     "@vitest/coverage-v8": "^4.1.12",
     "esbuild": "^0.28.2",
     "eslint": "^9.39.5",

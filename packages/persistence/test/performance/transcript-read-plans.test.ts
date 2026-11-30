@@ -25,7 +25,7 @@ const CORPUS_CAPTURES = 2_000;
 const FINDINGS = 500;
 
 // What the rows statement may walk whole: what it computed itself.
-const OWN_RESULTS = /^SCAN (calls|heads|page\b.*|\(subquery-\d+\))$/;
+const OWN_RESULTS = /^SCAN (c|calls|heads|page\b.*|\(subquery-\d+\))$/;
 
 interface Expected {
   readonly name: string;
@@ -45,7 +45,7 @@ const STATEMENTS: readonly Expected[] = [
     name: 'the rows',
     mustUse: [
       // The window, in the order of the index: only ties on an instant are sorted.
-      /^SEARCH e USING INDEX idx_audit_session \(root_session_id=\? AND started_at>\? AND started_at<\?\)$/m,
+      /^SEARCH e USING INDEX idx_audit_session \(root_session_id=\? AND started_at>\?( AND started_at<\?)?\)$/m,
       /^USE TEMP B-TREE FOR LAST TERM OF ORDER BY$/m,
       // The session's paired rows.
       /^SEARCH e USING INDEX idx_audit_session \(root_session_id=\?\)$/m,
@@ -71,6 +71,8 @@ describe('a transcript page is read through its indexes', () => {
   let raw: DatabaseSync;
   let sessionId: string;
   const pages: RecordedQuery[][] = [];
+  let textStatements: RecordedQuery[] = [];
+  const pageAt = (at: number): RecordedQuery[] => pages.at(at) ?? [];
 
   beforeAll(async () => {
     store = createTempStore('aka-transcript-plans-', { migrated: true });
@@ -89,37 +91,61 @@ describe('a transcript page is read through its indexes', () => {
     const recorded: RecordedQuery[] = [];
     const transcripts = new SqliteTranscriptRepository(recordingConnection(raw, recorded));
     let cursor: string | undefined;
-    for (let i = 0; i < 2; i += 1) {
+    do {
       recorded.length = 0;
       const read = await transcripts.getTranscript(
         sessionId,
         cursor === undefined ? {} : { cursor },
       );
       pages.push([...recorded]);
-      expect(read?.nextCursor, 'the session has no second page to read').toBeTypeOf('string');
       cursor = read?.nextCursor ?? undefined;
-    }
+    } while (cursor !== undefined);
+    expect(pages.length, 'the session has no middle page to read').toBeGreaterThan(3);
+    recorded.length = 0;
+    await transcripts.getEventText(sessionId, 'cap-0');
+    textStatements = [...recorded];
   });
 
   afterAll(() => {
     store.destroy();
   });
 
-  it.each([0, 1])('page %i is four statements', (at) => {
-    expect(pages[at]).toHaveLength(STATEMENTS.length);
+  it.each([0, 1, -1])('page %i is four statements', (at) => {
+    expect(pageAt(at)).toHaveLength(STATEMENTS.length);
   });
 
-  for (const at of [0, 1]) {
+  it('bounds the window above only where a prompt ends it', () => {
+    expect(pageAt(0)[2]?.sql).toContain(':toAt');
+    expect(pageAt(-1)[2]?.sql).not.toContain(':toAt');
+  });
+
+  it('sorts the keys of the prompts and never their texts', () => {
+    const query = pageAt(0)[1];
+    if (query === undefined) throw new Error('the prompts statement was not issued');
+    const steps = explain(raw, query);
+    const sorts = steps.filter((step) => step.detail.startsWith('USE TEMP B-TREE'));
+    expect(sorts).toHaveLength(1);
+    expect(sorts[0]?.parent).not.toBe(0);
+  });
+
+  it('reads the text of one event by its key', () => {
+    expect(textStatements).toHaveLength(1);
+    expect(planOf(raw, textStatements[0])).toBe(
+      'SEARCH e USING INDEX sqlite_autoindex_audit_events_1 (id=?)',
+    );
+  });
+
+  for (const at of [0, 1, -1]) {
     for (const [index, statement] of STATEMENTS.entries()) {
       it(`page ${String(at)} reaches ${statement.name} through its index`, () => {
-        const plan = planOf(raw, pages[at]?.[index]);
+        const plan = planOf(raw, pageAt(at)[index]);
         for (const fragment of statement.mustUse) expect(plan).toMatch(fragment);
         expect(plan).not.toMatch(/idx_audit_(type_t|events_sync|started_at)/);
       });
     }
 
     it(`page ${String(at)} scans no table`, () => {
-      const scans = (pages[at] ?? [])
+      const scans = pageAt(at)
         .flatMap((query) => planOf(raw, query).split('\n'))
         .filter((detail) => detail.startsWith('SCAN') && !OWN_RESULTS.test(detail));
       expect(scans).toEqual([]);
@@ -130,10 +156,10 @@ describe('a transcript page is read through its indexes', () => {
         .prepare('SELECT count(*) AS n FROM audit_events WHERE root_session_id = ?')
         .get(sessionId) as { n: number };
       expect(n).toBeGreaterThan(3_000);
-      const rows = pages[at]?.[2];
+      const rows = pageAt(at)[2];
       if (rows === undefined) throw new Error('the rows statement was not issued');
       const read = raw.prepare(rows.sql).all(...(rows.args as never[]));
-      expect(read.length).toBeGreaterThan(50);
+      expect(read.length).toBeGreaterThan(0);
       expect(read.length).toBeLessThanOrEqual(201);
     });
   }

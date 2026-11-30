@@ -363,6 +363,10 @@ export interface ActivityReadPort {
  * call and its result are on the page that holds the call. A turn cut at a page
  * edge is `continued` on both sides of it. `getTranscript` is null for a
  * session the store does not hold.
+ *
+ * While a session is live, a call recorded after its result takes over as the
+ * row their step is placed by, so a step can move between two page reads and be
+ * read twice or not at all. A finished session is read whole.
  */
 export interface TranscriptReadPort {
   getTranscript(

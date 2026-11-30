@@ -1,7 +1,8 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 
 import type {
   SourceTool as SourceToolType,
+  TranscriptAssembleOptions,
   TranscriptPage,
   TranscriptPart,
   TranscriptRow,
@@ -15,11 +16,12 @@ import {
   Severity,
   SourceTool,
   TOOL_TO_HARNESS,
+  TRANSCRIPT_PART_MAX,
   TRANSCRIPT_ROW_TYPES,
 } from '@akasecurity/schema';
 
 import { parseJsonObject } from '../internal/json.ts';
-import { allRows, getRow } from '../internal/rows.ts';
+import { allRows, getRow, iterateRows } from '../internal/rows.ts';
 import type { TranscriptReadPort } from '../ports.ts';
 
 /** The most turns one page holds, and how many it holds by default. */
@@ -32,82 +34,109 @@ const PAGE_FETCH = TRANSCRIPT_PAGE_STEPS + 1;
 
 const CAPTURE_TYPES: ReadonlySet<string> = new Set(EventKind.options);
 
+// Rows whose text is in their attributes alone.
+const RECORD_TYPES: ReadonlySet<string> = new Set(['git_commit', 'model_refusal']);
+
 const ROW_TYPES_SQL = TRANSCRIPT_ROW_TYPES.map((type) => `'${type}'`).join(', ');
 
-const ROW_COLUMNS =
-  'e.id, e.event_type, e.started_at, e.content, e.content_expired_at, e.attributes';
+// The column takes any value and the driver throws on an integer past a double,
+// so the instant is read as a number to show and as a literal to resume from.
+const ROW_COLUMNS = `e.id, e.event_type, CAST(e.started_at AS REAL) AS at,
+         quote(e.started_at) AS instant, e.content,
+         e.content_expired_at IS NOT NULL AS expired, e.attributes`;
+
+// The furthest instants a Date holds.
+const MAX_DATE_MS = 8.64e15;
 
 // What String.prototype.trim removes, so an id is blank here exactly when it is
 // blank to the assembler.
 const BLANKS =
   '\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
 
-const FROM_SQL = `e.started_at >= :fromMs AND (e.started_at > :fromMs OR e.id >= :fromId)`;
-const TO_SQL = `e.started_at <= :toMs AND (e.started_at < :toMs OR e.id < :toId)`;
+const FROM_SQL = `e.started_at >= :fromAt AND (e.started_at > :fromAt OR e.id >= :fromId)`;
+const TO_SQL = ` AND e.started_at <= :toAt AND (e.started_at < :toAt OR e.id < :toId)`;
 
-// Pinned: a store with no statistics prefers the event-type index, which is
-// every prompt in the store.
+// The keys are picked and sorted first, so the text of a prompt is read only
+// for one the caller reaches. A LIMIT keeps the subquery's order for the outer
+// loop; an outer ORDER BY would sort the texts. Pinned: a store with no
+// statistics prefers the event-type index, which is every prompt in the store.
 const PROMPTS_SQL = `
   SELECT ${ROW_COLUMNS}
-    FROM audit_events e INDEXED BY idx_audit_session_prompt
-   WHERE e.root_session_id = :session AND e.event_type = 'prompt' AND ${FROM_SQL}
-   ORDER BY e.started_at, e.id
-   LIMIT :take`;
+    FROM (
+      SELECT e.id
+        FROM audit_events e INDEXED BY idx_audit_session_prompt
+       WHERE e.root_session_id = :session AND e.event_type = 'prompt' AND ${FROM_SQL}
+       ORDER BY e.started_at, e.id
+       LIMIT ${String(PAGE_FETCH)}
+    ) page
+    CROSS JOIN audit_events e ON e.id = page.id`;
 
-// `calls` groups every row of the session that carries a call id, by the rule
-// the assembler pairs on, with the group's first call (else its first row)
-// ranked 1. `heads` are the page's steps: each step is the row it is placed by.
-// The page is those rows plus the rest of their groups, wherever they lie.
+// `calls` gives every row of the session that carries a call id the row its
+// step is placed by: the first call of the id, else its first row. The assembler
+// pairs on the same rule. `heads` are the steps of the page, seated in order,
+// and the page is those rows plus the rest of their steps, wherever they lie.
 //
-// calls is MATERIALIZED because three places read it and each would otherwise
-// rank the session again; heads because its rows bound both arms of the union.
-const ROWS_SQL = `
+// The seats alone decide which page a row is on and where the next one starts,
+// so a row the assembler would pair otherwise is still on one page.
+//
+// calls is MATERIALIZED because two places read it and each would otherwise
+// rank the session again; heads because both arms of the union read it.
+const rowsSql = (to: string): string => `
   WITH calls AS MATERIALIZED (
-    SELECT id, call_id,
-           row_number() OVER (
+    SELECT id,
+           first_value(id) OVER (
              PARTITION BY call_id
              ORDER BY event_type <> 'tool_call', started_at, id
-           ) AS place
+           ) AS head
       FROM (
         SELECT e.id, e.event_type, e.started_at,
                CASE WHEN json_valid(e.attributes)
                      AND json_type(e.attributes, '$.tool_use_id') = 'text'
                     THEN json_extract(e.attributes, '$.tool_use_id') END AS call_id,
-               CASE WHEN e.event_type = 'response' AND json_valid(e.attributes)
+               CASE WHEN e.event_type IN ('response', 'prompt') AND json_valid(e.attributes)
                     THEN json_extract(e.attributes, '$.origin') END AS origin
           FROM audit_events e INDEXED BY idx_audit_session
          WHERE e.root_session_id = :session AND e.id <> :session
-           AND e.event_type IN ('tool_call', 'tool_use', 'code_change', 'response')
+           AND e.event_type IN ('tool_call', 'tool_use', 'code_change', 'response', 'prompt')
       )
      WHERE call_id IS NOT NULL AND trim(call_id, :blanks) <> ''
-       AND (origin IS NULL OR origin NOT IN ('user', 'context', 'subagent', 'assistant'))
+       AND CASE event_type
+             WHEN 'prompt' THEN origin = 'tool_output'
+             ELSE origin IS NULL OR origin NOT IN ('user', 'context', 'subagent', 'assistant')
+           END
   ),
   heads AS MATERIALIZED (
-    SELECT id, started_at FROM (
+    SELECT id, row_number() OVER (ORDER BY started_at, id) AS seat FROM (
+      SELECT id, started_at FROM (
+        SELECT e.id, e.started_at
+          FROM audit_events e INDEXED BY idx_audit_session
+         WHERE e.root_session_id = :session AND e.id <> :session
+           AND e.event_type IN (${ROW_TYPES_SQL})
+           AND ${FROM_SQL}${to}
+           AND e.id NOT IN (SELECT id FROM calls WHERE id <> head)
+         ORDER BY e.started_at, e.id
+         LIMIT ${String(PAGE_FETCH)}
+      )
+      UNION ALL
       SELECT e.id, e.started_at
-        FROM audit_events e INDEXED BY idx_audit_session
-       WHERE e.root_session_id = :session AND e.id <> :session
-         AND e.event_type IN (${ROW_TYPES_SQL})
-         AND ${FROM_SQL} AND ${TO_SQL}
-         AND e.id NOT IN (SELECT id FROM calls WHERE place > 1)
-       ORDER BY e.started_at, e.id
+        FROM audit_events e
+       WHERE e.id = :session AND e.event_type = 'session' AND ${FROM_SQL}${to}
+       ORDER BY started_at, id
        LIMIT ${String(PAGE_FETCH)}
     )
-    UNION ALL
-    SELECT e.id, e.started_at
-      FROM audit_events e
-     WHERE e.id = :session AND e.event_type = 'session' AND ${FROM_SQL} AND ${TO_SQL}
-     ORDER BY started_at, id
-     LIMIT ${String(PAGE_FETCH)}
   )
-  SELECT ${ROW_COLUMNS}
+  SELECT page.seat, page.placed, ${ROW_COLUMNS}
     FROM (
-      SELECT id FROM heads
+      SELECT id, seat, 1 AS placed FROM heads
       UNION ALL
-      SELECT id FROM calls
-       WHERE place > 1 AND call_id IN (SELECT call_id FROM calls WHERE id IN (SELECT id FROM heads))
+      SELECT c.id, h.seat, 0
+        FROM calls c JOIN heads h ON h.id = c.head
+       WHERE c.id <> c.head
     ) page
     CROSS JOIN audit_events e ON e.id = page.id`;
+
+const ROWS_SQL = rowsSql(TO_SQL);
+const ROWS_TO_END_SQL = rowsSql('');
 
 // The ids travel as one JSON array, so this is one statement whatever the page
 // holds. The CROSS JOINs fix the order: the page's rows, then their findings.
@@ -123,10 +152,18 @@ const FINDINGS_SQL = `
 interface StoredRow {
   id: string;
   event_type: string;
-  started_at: number;
+  at: number;
+  instant: string;
   content: unknown;
-  content_expired_at: number | null;
+  expired: number;
   attributes: unknown;
+}
+
+interface PageRow extends StoredRow {
+  /** The place of the row's step among the page's. */
+  seat: number;
+  /** 1 on the row the step is placed by. */
+  placed: number;
 }
 
 interface StoredFinding {
@@ -140,24 +177,37 @@ interface StoredFinding {
 }
 
 interface Position {
-  startedAtMs: number;
+  at: SQLInputValue;
   id: string;
 }
 
-const FIRST: Position = { startedAtMs: Number.MIN_SAFE_INTEGER, id: '' };
-const END: Position = { startedAtMs: Number.MAX_SAFE_INTEGER, id: '' };
+const FIRST: Position = { at: -Infinity, id: '' };
 
-function encodeCursor(at: Position): string {
-  return Buffer.from(`${String(at.startedAtMs)}:${at.id}`).toString('base64url');
+// An instant as quote() spells it (integer, real, text, blob), then the id.
+const CURSOR =
+  /^(?:(-?\d{1,19})|(-?\d+\.\d+(?:e[+-]?\d+)?)|'((?:[^']|'')*)'|X'((?:[0-9A-F]{2})*)'):(.+)$/s;
+
+const MAX_INTEGER = 2n ** 63n;
+
+function encodeCursor(row: StoredRow): string {
+  return Buffer.from(`${row.instant}:${row.id}`).toString('base64url');
 }
 
 // A cursor that does not decode restarts from the first page. One that does is
 // a position, so it needs no row to stand at that position.
 function decodeCursor(cursor: string): Position | null {
-  const match = /^(-?\d{1,16}):(.+)$/s.exec(Buffer.from(cursor, 'base64url').toString('utf8'));
-  const startedAtMs = Number(match?.[1]);
-  const id = match?.[2];
-  return id === undefined || !Number.isSafeInteger(startedAtMs) ? null : { startedAtMs, id };
+  return decodePosition(Buffer.from(cursor, 'base64url').toString('utf8'));
+}
+
+function decodePosition(text: string): Position | null {
+  const [, integer, real, quoted, hex, id] = CURSOR.exec(text) ?? [];
+  if (id === undefined) return null;
+  if (real !== undefined) return { at: Number(real), id };
+  if (quoted !== undefined) return { at: quoted.replaceAll("''", "'"), id };
+  if (hex !== undefined) return { at: new Uint8Array(Buffer.from(hex, 'hex')), id };
+  if (integer === undefined) return null;
+  const at = BigInt(integer);
+  return at < -MAX_INTEGER || at >= MAX_INTEGER ? null : { at, id };
 }
 
 function clampTurns(limit: number | undefined): number {
@@ -173,9 +223,9 @@ function toRow(stored: StoredRow): TranscriptRow {
   return {
     id: stored.id,
     eventType: stored.event_type,
-    occurredAtMs: stored.started_at,
+    occurredAtMs: Math.min(Math.max(stored.at, -MAX_DATE_MS), MAX_DATE_MS),
     content: typeof stored.content === 'string' ? stored.content : null,
-    expired: stored.content_expired_at !== null,
+    expired: stored.expired === 1,
     attributes: parseBag(stored.attributes),
     findings: [],
   };
@@ -198,35 +248,63 @@ function stepsOf(turn: TranscriptTurn): TranscriptStep[] {
 interface Cut {
   /** The rows of the steps the page keeps. */
   rows: TranscriptRow[];
-  next: Position | null;
+  /** The row the next page starts at, when it is one that was read. */
+  next: PageRow | null;
   /** The page ends inside a turn. */
   splitsTurn: boolean;
 }
 
-function cutPage(rows: readonly TranscriptRow[], turns: TranscriptTurn[], limit: number): Cut {
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  const steps = turns.slice(0, limit).flatMap(stepsOf);
-  const next = steps[TRANSCRIPT_PAGE_STEPS] ?? turns[limit]?.opener ?? null;
-  const at = next === null ? undefined : byId.get(next.id);
+// Turns and steps are counted in seat order, and a page keeps whole seats and at
+// least the first, so it ends strictly past where it began.
+function cutPage(stored: readonly PageRow[], opts: TranscriptAssembleOptions, limit: number): Cut {
+  const rows = stored.map(toRow);
+  const seatOf = new Map(stored.map((row) => [row.id, row.seat]));
+  // Placing the steps needs no text but a prompt's, which says who it is from.
+  const steps = assembleTranscript(
+    rows.map((row) => (row.eventType === 'prompt' ? row : { ...row, content: null })),
+    opts,
+  )
+    .flatMap(stepsOf)
+    .map((step) => ({
+      step,
+      seat: Math.min(...step.sourceEventIds.map((id) => seatOf.get(id) ?? PAGE_FETCH)),
+    }))
+    .sort((a, b) => a.seat - b.seat);
+
+  let keep = TRANSCRIPT_PAGE_STEPS;
+  let turns = 0;
+  for (const [index, { step, seat }] of steps.entries()) {
+    if (turns === 0 || step.kind === 'user') turns += 1;
+    if (seat > 1 && (turns > limit || index >= TRANSCRIPT_PAGE_STEPS)) {
+      keep = Math.min(keep, seat - 1);
+      break;
+    }
+  }
+  const next = stored.find((row) => row.placed === 1 && row.seat === keep + 1) ?? null;
+  const after = steps.find(({ step }) => next !== null && step.sourceEventIds.includes(next.id));
   return {
-    rows: steps
-      .slice(0, TRANSCRIPT_PAGE_STEPS)
-      .flatMap((step) => step.sourceEventIds)
-      .flatMap((id) => byId.get(id) ?? []),
-    next: at === undefined ? null : { startedAtMs: at.occurredAtMs, id: at.id },
-    splitsTurn: next !== null && next.kind !== 'user',
+    rows: rows.filter((row) => (seatOf.get(row.id) ?? 0) <= keep),
+    next,
+    splitsTurn: after !== undefined && after.step.kind !== 'user',
   };
 }
 
-function textOf(row: TranscriptRow, name: string): string | null {
-  const value = row.attributes[name];
-  return typeof value === 'string' && value.trim() !== '' ? value : null;
+function textOf(row: TranscriptRow, ...names: string[]): string | null {
+  for (const name of names) {
+    const value = row.attributes[name];
+    if (typeof value === 'string' && value.trim() !== '') return value;
+  }
+  return null;
 }
 
-// A capture's text is its body; any other row may keep it in its attributes.
-function recordedText(row: TranscriptRow): string | null {
-  if (row.content !== null || CAPTURE_TYPES.has(row.eventType)) return row.content;
-  return textOf(row, 'detail') ?? textOf(row, 'target');
+// The texts of a row in the order its step shows them.
+function shownTexts(row: TranscriptRow): (string | null)[] {
+  if (row.eventType === 'git_commit') return [textOf(row, 'commit'), textOf(row, 'kind')];
+  if (row.eventType === 'model_refusal') return [textOf(row, 'model'), textOf(row, 'refusal_seam')];
+  const body = row.expired ? null : row.content;
+  if (!CAPTURE_TYPES.has(row.eventType)) return [body, textOf(row, 'detail', 'target')];
+  // A refused scan stores '' for a text nobody read.
+  return [body === '' && textOf(row, 'scan_incomplete') !== null ? null : body];
 }
 
 export class SqliteTranscriptRepository implements TranscriptReadPort {
@@ -247,37 +325,23 @@ export class SqliteTranscriptRepository implements TranscriptReadPort {
     const limit = clampTurns(q.limit);
     const opts = { sourceTool: sourceToolOf(root.attributes), textHeld: true };
     const cursor = q.cursor === undefined ? null : decodeCursor(q.cursor);
-    const from = {
-      session: sessionId,
-      fromMs: (cursor ?? FIRST).startedAtMs,
-      fromId: (cursor ?? FIRST).id,
-    };
+    const { at, id } = cursor ?? FIRST;
+    const from = { session: sessionId, fromAt: at, fromId: id };
 
-    // Only the assembler knows which prompts open a turn. The window ends at the
-    // first that opens one turn too many; when the prompts read here open fewer,
-    // the step limit ends the page first.
-    const prompts = allRows<StoredRow>(this.db.prepare(PROMPTS_SQL), { ...from, take: PAGE_FETCH });
-    const openers = assembleTranscript(prompts.map(toRow), opts).filter((t) => t.opener !== null);
-    const end = prompts.find((row) => row.id === openers[limit]?.id);
-    const to = end === undefined ? END : { startedAtMs: end.started_at, id: end.id };
-
-    const rows = allRows<StoredRow>(this.db.prepare(ROWS_SQL), {
+    const end = this.turnTooMany(from, opts, limit);
+    const to = end === null ? null : decodePosition(`${end.instant}:${end.id}`);
+    const until: Record<string, SQLInputValue> = to === null ? {} : { toAt: to.at, toId: to.id };
+    const rows = allRows<PageRow>(this.db.prepare(to === null ? ROWS_TO_END_SQL : ROWS_SQL), {
       ...from,
-      toMs: to.startedAtMs,
-      toId: to.id,
+      ...until,
       blanks: BLANKS,
-    }).map(toRow);
-    // Placing the steps needs no text but a prompt's, which says who it is from.
-    const placed = assembleTranscript(
-      rows.map((row) => (row.eventType === 'prompt' ? row : { ...row, content: null })),
-      opts,
-    );
-    const cut = cutPage(rows, placed, limit);
+    });
+    const cut = cutPage(rows, opts, limit);
 
     this.attachFindings(cut.rows);
     const turns = assembleTranscript(cut.rows, opts);
     const last = turns.length - 1;
-    const next = cut.next ?? (end === undefined ? null : to);
+    const next = cut.next ?? end;
     return Promise.resolve({
       turns: turns.map((turn, index) => ({
         ...turn,
@@ -305,13 +369,34 @@ export class SqliteTranscriptRepository implements TranscriptReadPort {
     );
     if (stored === undefined) return Promise.resolve(null);
     const row = toRow(stored);
-    if (row.expired) return Promise.resolve({ text: null, absence: 'expired' });
-    const text = recordedText(row);
-    // A refused scan stores '' for a text nobody read.
-    const unread = text === '' && textOf(row, 'scan_incomplete') !== null;
+    const texts = shownTexts(row);
+    // The text asked for is the one that was cut, when one was.
+    const cut = texts.find((text) => text !== null && text.length > TRANSCRIPT_PART_MAX);
+    if (cut != null) return Promise.resolve({ text: cut, absence: null });
+    if (row.expired && !RECORD_TYPES.has(row.eventType)) {
+      return Promise.resolve({ text: null, absence: 'expired' });
+    }
+    const text = texts.find((shown) => shown !== null) ?? null;
     return Promise.resolve(
-      text === null || unread ? { text: null, absence: 'not_recorded' } : { text, absence: null },
+      text === null ? { text, absence: 'not_recorded' } : { text, absence: null },
     );
+  }
+
+  // The prompt that opens one turn more than the page holds, where its window
+  // ends. Only the assembler knows which prompts open a turn. Null when too few
+  // of those read do, and then the step limit ends the page.
+  private turnTooMany(
+    from: { session: string; fromAt: SQLInputValue; fromId: string },
+    opts: TranscriptAssembleOptions,
+    limit: number,
+  ): StoredRow | null {
+    let openers = 0;
+    for (const prompt of iterateRows<StoredRow>(this.db.prepare(PROMPTS_SQL), from)) {
+      const [turn] = assembleTranscript([toRow(prompt)], opts);
+      if (turn?.opener != null) openers += 1;
+      if (openers > limit) return prompt;
+    }
+    return null;
   }
 
   private attachFindings(rows: readonly TranscriptRow[]): void {

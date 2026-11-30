@@ -726,6 +726,209 @@ describe('rows the store should not hold', () => {
   });
 });
 
+// What the store's SQL and the assembler do not read alike must cost no row.
+describe('rows the two sides read differently', () => {
+  // Every row in scope on exactly one page, over pages that all advance.
+  async function expectEveryRowOnce(limits: readonly number[] = [1, 2, 20]): Promise<void> {
+    const ids = (
+      raw
+        .prepare(`SELECT id FROM audit_events WHERE event_type IN (SELECT value FROM json_each(?))`)
+        .all(JSON.stringify(TRANSCRIPT_ROW_TYPES)) as { id: string }[]
+    ).map((row) => row.id);
+    for (const limit of limits) {
+      expect(sourceIds(await allPages('s', limit)).sort()).toEqual([...ids].sort());
+    }
+  }
+
+  const toolPrompt = (id: string, at: number, i: number): Seed => ({
+    id,
+    type: 'prompt',
+    at,
+    content: 'output',
+    bag: { origin: 'tool_output', tool_use_id: `toolu_${String(i)}` },
+  });
+
+  it('pairs a prompt that is a tool output, in the window and across pages', async () => {
+    seedSession('s', {}, -10);
+    seed(...Array.from({ length: 500 }, (_, i) => call(i)), toolPrompt('near', 3, 2));
+    const pages = await expectPagesAddUp();
+    expect(pages.map(stepCount)).toEqual([200, 200, 101]);
+    seed(toolPrompt('late', 5000, 0), toolPrompt('early', -5, 499));
+    await expectPagesAddUp();
+    await expectEveryRowOnce();
+  });
+
+  it('pairs no prompt of another origin', async () => {
+    seedSession('s', {}, -10);
+    seed(
+      ...Array.from({ length: 300 }, (_, i) => call(i)),
+      ...['user', 'context', 'subagent', 'assistant', 'else', 7, ['tool_output'], null].map(
+        (origin, i) => ({
+          id: `p-${String(i)}`,
+          type: 'prompt',
+          at: 1000 + i,
+          content: 'x',
+          bag: { origin, tool_use_id: 'toolu_0' },
+        }),
+      ),
+    );
+    await expectPagesAddUp();
+  });
+
+  it.each([
+    ['late', 5000],
+    ['early', -5],
+  ])('keeps a row whose bag repeats its id key (%s)', async (_name, at) => {
+    seedSession('s', {}, -10);
+    seed(
+      ...Array.from({ length: 500 }, (_, i) => call(i)),
+      ...[5, 250, 499].map((i, n) => ({
+        id: `twice-${String(i)}`,
+        type: 'response',
+        at: at + n,
+        content: 'x',
+        rawBag: `{"tool_use_id":"toolu_${String((i + 7) % 500)}","tool_use_id":"toolu_${String(i)}"}`,
+      })),
+      { id: 'q', type: 'response', at, rawBag: '{"tool_use_id":"q","tool_use_id":"toolu_5"}' },
+    );
+    await expectEveryRowOnce();
+  });
+
+  it('ends no session at a full page the assembler reads as fewer steps', async () => {
+    seedSession('s', {}, -10);
+    seed(...Array.from({ length: 500 }, (_, i) => call(i)), {
+      id: 'q',
+      type: 'response',
+      at: 50,
+      rawBag: '{"tool_use_id":"q","tool_use_id":"toolu_5"}',
+    });
+    await expectEveryRowOnce();
+  });
+
+  it('holds to the step limit where the assembler reads more steps', async () => {
+    seedSession('s', {}, -10);
+    seed(
+      ...Array.from({ length: 300 }, (_, i) => call(i)),
+      ...Array.from({ length: 100 }, (_, i) => ({
+        id: `split-${String(i)}`,
+        type: 'response',
+        at: 400 + i,
+        rawBag: `{"tool_use_id":"toolu_150","tool_use_id":"alone-${String(i)}"}`,
+      })),
+    );
+    await expectEveryRowOnce();
+    for (const read of await allPages()) expect(stepCount(read)).toBeLessThanOrEqual(200);
+  });
+
+  it('keeps a prompt whose bag repeats its origin key', async () => {
+    seedSession('s', {}, -10);
+    seed(
+      ...Array.from({ length: 250 }, (_, i) => call(i)),
+      ...Array.from({ length: 30 }, (_, i) => ({
+        id: `p-${String(i)}`,
+        type: 'prompt',
+        at: 300 + i,
+        content: 'x',
+        rawBag: `{"tool_use_id":"toolu_${String(i)}","origin":"tool_output","origin":"user"}`,
+      })),
+    );
+    await expectEveryRowOnce();
+  });
+
+  it.each(['tool_call', 'prompt'])(
+    'advances over %s ids the two sort differently',
+    async (type) => {
+      seedSession('s', {}, -10);
+      seed(
+        ...Array.from({ length: 450 }, (_, i) => ({
+          id: `${i % 2 === 0 ? '\u{1f600}' : '～'}${String(i)}`,
+          type,
+          at: 5,
+          content: 'x',
+        })),
+      );
+      await expectEveryRowOnce();
+      for (const read of await allPages('s', 2)) expect(read.turns.length).toBeLessThanOrEqual(2);
+    },
+  );
+
+  it('round-trips any instant the store can hold', async () => {
+    seedSession('s', {}, -10);
+    seed(
+      ...Array.from({ length: 12 }, (_, i) => ({
+        id: `p-${String(i)}`,
+        type: 'prompt',
+        at: i,
+        content: 'x',
+      })),
+    );
+    const at = raw.prepare(`UPDATE audit_events SET started_at = ? WHERE id = ?`);
+    const instants = [
+      T0 + 0.5,
+      T0 + 1 / 3,
+      1e300,
+      Infinity,
+      -Infinity,
+      -1.5e-7,
+      9_223_372_036_854_775_807n,
+      -9_223_372_036_854_775_808n,
+      9_007_199_254_740_993n,
+      "it's: noon",
+      "it'a",
+      new Uint8Array([1, 58, 255]),
+    ];
+    instants.forEach((instant, i) => at.run(instant, `p-${String(i)}`));
+    await expectEveryRowOnce();
+    const pages = await allPages('s', 1);
+    for (const step of allSteps(pages)) expect(step.occurredAt).toMatch(/Z$/);
+  });
+
+  it('pages 500 rows at fractions of one instant', async () => {
+    seedSession('s', {}, -10);
+    seed(...Array.from({ length: 500 }, (_, i) => call(i)));
+    raw.exec(`UPDATE audit_events SET started_at = started_at + 0.1 WHERE event_type <> 'session'`);
+    await expectEveryRowOnce();
+    expect((await allPages()).map(stepCount)).toEqual([200, 200, 101]);
+  });
+
+  it.each(Array.from({ length: 12 }, (_, i) => i + 1))(
+    'adds up to one assembly of the session (seed %i)',
+    async (salt) => {
+      let state = salt * 104_729;
+      const next = (n: number): number => {
+        state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+        return Math.floor((state / 2_147_483_648) * n);
+      };
+      const types = [
+        'prompt',
+        'prompt',
+        'tool_call',
+        'tool_use',
+        'response',
+        'code_change',
+        'hook',
+      ];
+      const origins = ['tool_output', 'tool_output', 'user', 'context', 'assistant', 'subagent'];
+      const spread = [40, 400, 4000][next(3)] ?? 40;
+      seedSession('s', { bag: { harness: 'claudecode' } }, next(2) * 50);
+      seed(
+        ...Array.from({ length: 700 }, (_, i): Seed => ({
+          id: `row-${String((i * 41) % 700)}`,
+          type: types[next(types.length)] ?? '',
+          at: next(spread),
+          content:
+            ['typed', '<system-reminder>r</system-reminder>', '<agent-message x>'][next(3)] ?? '',
+          bag: {
+            ...(next(3) === 0 ? {} : { tool_use_id: `toolu_${String(next(220))}` }),
+            ...(next(2) === 0 ? { origin: origins[next(origins.length)] } : {}),
+          },
+        })),
+      );
+      for (const limit of [1, 2, 7, 20]) await expectPagesAddUp(limit);
+    },
+  );
+});
+
 describe('the cursor', () => {
   const encode = (text: string): string => Buffer.from(text).toString('base64url');
 
@@ -755,8 +958,9 @@ describe('the cursor', () => {
     ['no id', encode('123:')],
     ['no instant', encode(':p-3')],
     ['a word for an instant', encode('soon:p-3')],
-    ['a fraction', encode('1.5:p-3')],
-    ['an instant past the integers', encode('9999999999999999:p-3')],
+    ['an instant past what SQLite holds', encode('9999999999999999999:p-3')],
+    ['an unclosed instant', encode("'noon:p-3")],
+    ['half a byte', encode("X'1':p-3")],
     ['another list’s cursor', encode('{"startedAtMs":1,"id":"x"}')],
   ])('restarts from the first page on %s', async (_name, cursor) => {
     seedTurns(25);
@@ -830,26 +1034,58 @@ describe('the text of one event', () => {
     expect(await repo.getEventText('s', 'scan')).toBeNull();
   });
 
-  it('reads the session row itself, and a record’s own text', async () => {
+  it('is the text its part shows', async () => {
     seedSession('s', { content: 'A title' });
+    const long = 'L'.repeat(TRANSCRIPT_PART_MAX + 1);
     seed(
-      { id: 'call', type: 'tool_call', at: 1, bag: { target: 't'.repeat(9000) } },
+      { id: 'call', type: 'tool_call', at: 1, bag: { target: long } },
       { id: 'both', type: 'hook', at: 2, bag: { detail: 'd', target: 't' } },
       { id: 'blank', type: 'hook', at: 3, bag: { detail: ' ', target: 't' } },
-      { id: 'capture', type: 'tool_use', at: 4, bag: { target: 't' } },
-      { id: 'number', type: 'hook', at: 5, bag: { detail: 7 } },
+      { id: 'cutDetail', type: 'hook', at: 4, content: 'short', bag: { detail: long } },
+      { id: 'cutBody', type: 'hook', at: 5, content: long, bag: { detail: 'd' } },
+      { id: 'short', type: 'hook', at: 6, content: 'short', bag: { detail: 'd' } },
+      { id: 'number', type: 'hook', at: 7, bag: { detail: 7 } },
+      { id: 'empty', type: 'hook', at: 8, content: '', bag: { scan_incomplete: 'x' } },
+      { id: 'gone', type: 'hook', at: 9, content: 'x', expiredAt: T0, bag: { detail: 'd' } },
+      { id: 'goneCut', type: 'hook', at: 10, expiredAt: T0, bag: { detail: long } },
+      { id: 'commit', type: 'git_commit', at: 11, content: 'x', bag: { commit: 'abc', kind: 'k' } },
+      { id: 'kind', type: 'git_commit', at: 12, bag: { kind: 'amend', detail: 'd' } },
+      { id: 'refusal', type: 'model_refusal', at: 13, bag: { model: 'm', refusal_seam: 'r' } },
+      { id: 'cutSeam', type: 'model_refusal', at: 14, bag: { model: 'm', refusal_seam: long } },
+      { id: 'noCommit', type: 'git_commit', at: 15, content: 'x', expiredAt: T0, bag: {} },
+      { id: 'capture', type: 'tool_use', at: 16, bag: { target: 't' } },
     );
+    const steps = new Map(allSteps(await allPages()).map((step) => [step.id, step]));
     const texts: Record<string, string | null | undefined> = {};
-    for (const id of ['s', 'call', 'both', 'blank', 'capture', 'number']) {
-      texts[id] = (await repo.getEventText('s', id))?.text;
+    for (const [id, step] of steps) {
+      const read = await repo.getEventText('s', id);
+      texts[id] = read?.text ?? read?.absence;
+      const shown =
+        step.parts.find((part) => part.truncatedFrom !== null) ??
+        step.parts.find((part) => part.text !== null);
+      if (shown?.text != null && id !== 'gone') {
+        expect(read?.text?.slice(0, TRANSCRIPT_PART_MAX)).toBe(shown.text);
+        expect(read?.text).toHaveLength(shown.truncatedFrom ?? shown.text.length);
+      }
     }
     expect(texts).toEqual({
       s: 'A title',
-      call: 't'.repeat(9000),
+      call: long,
       both: 'd',
       blank: 't',
-      capture: null,
-      number: null,
+      cutDetail: long,
+      cutBody: long,
+      short: 'short',
+      number: 'not_recorded',
+      empty: '',
+      gone: 'expired',
+      goneCut: long,
+      commit: 'abc',
+      kind: 'amend',
+      refusal: 'm',
+      cutSeam: long,
+      noCommit: 'not_recorded',
+      capture: 'not_recorded',
     });
   });
 

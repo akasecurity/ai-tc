@@ -35,6 +35,7 @@ const PUBLIC_VALUE_EXPORTS = [
   'FileLockError',
   'HISTORY_SYNC_LEASE_STALE_MS',
   'HISTORY_SYNC_STATE_FILENAME',
+  'HOME_DATA_DIRS',
   'KeyUnclaimableError',
   'KeychainKeyProvider',
   'MAX_EGRESS_CALL_SITES_PER_PROJECT',

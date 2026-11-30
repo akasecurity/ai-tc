@@ -467,13 +467,30 @@ describe('a pass', () => {
     const before = db.staleFindings.preview(OPTS);
     expect(before).toMatchObject({ ruleScoped: 5, skippedDirs: 5, events: 5 });
     expect(has(kept)).toBe(true);
-    expect(db.staleFindings.prune(OPTS, 3)).toEqual({ findings: 10, events: 5 });
+    expect(db.staleFindings.prune(OPTS, { batchSize: 3 })).toEqual({ findings: 10, events: 5 });
     expect(db.staleFindings.preview(OPTS)).toMatchObject({
       ruleScoped: 0,
       skippedDirs: 0,
       events: 0,
     });
     expect(has(kept)).toBe(true);
+  });
+
+  it('tells the totals of each committed batch, which a later failure keeps', () => {
+    const ids = Array.from(
+      { length: 6 },
+      (_, i) => seed({ filePath: `/Users/jane/Library/${String(i)}.js`, findings: [otherLow] })[0],
+    );
+    corpusConnection(db).exec(
+      `CREATE TEMP TRIGGER fail_late BEFORE DELETE ON inspection_findings
+       WHEN OLD.id = '${ids[3] ?? ''}' BEGIN SELECT RAISE(ABORT, 'disk trouble'); END`,
+    );
+    const told: unknown[] = [];
+    expect(() =>
+      db.staleFindings.prune(OPTS, { batchSize: 2, onBatch: (deleted) => told.push(deleted) }),
+    ).toThrow('disk trouble');
+    expect(told).toEqual([{ findings: 2, events: 2 }]);
+    expect(ids.map(has)).toEqual([false, false, true, true, true, true]);
   });
 
   it('pages by rowid and looks every other row up by key', () => {

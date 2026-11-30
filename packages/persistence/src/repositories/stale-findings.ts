@@ -159,8 +159,18 @@ export class SqliteStaleFindingsRepository {
     };
   }
 
-  /** Delete every stale finding, in one short transaction per batch. */
-  prune(opts: StaleFindingsOptions, batchSize: number = DEFAULT_BATCH_SIZE): StaleFindingsOutcome {
+  /**
+   * Delete every stale finding, in one short transaction per batch. A batch stays
+   * deleted when a later one fails; `onBatch` is told the running totals after
+   * each one commits.
+   */
+  prune(
+    opts: StaleFindingsOptions,
+    {
+      batchSize = DEFAULT_BATCH_SIZE,
+      onBatch,
+    }: { batchSize?: number; onBatch?: (deleted: StaleFindingsOutcome) => void } = {},
+  ): StaleFindingsOutcome {
     const params = paramsOf(opts);
     const candidates = this.db.prepare(
       `SELECT f.rowid AS rowid, f.id AS id, f.audit_event_id AS eventId
@@ -211,6 +221,7 @@ export class SqliteStaleFindingsRepository {
         },
         'IMMEDIATE',
       );
+      onBatch?.({ findings, events });
     }
   }
 

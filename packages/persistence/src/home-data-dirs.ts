@@ -4,7 +4,8 @@
  */
 export type KeptDirs = 'all' | { readonly [name: string]: KeptDirs };
 
-// Copies of edited files and chat sessions that editors keep.
+// Copies of edited files and chat sessions that editors keep, which outlive the
+// files they were made from.
 const EDITOR_DATA: KeptDirs = {
   User: {
     History: 'all',

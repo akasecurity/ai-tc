@@ -54,9 +54,7 @@ const COMMANDS: Record<string, (argv: string[]) => void | Promise<void>> = {
   unenroll: async (argv) => {
     await runUnenroll(argv);
   },
-  findings: (argv) => {
-    runFindings(argv);
-  },
+  findings: (argv) => runFindings(argv),
   prune: (argv) => {
     runPrune(argv);
   },

@@ -152,6 +152,8 @@ export {
   readHistorySyncState,
   writeHistorySyncState,
 } from './history-sync-state.ts';
+export type { KeptDirs } from './home-data-dirs.ts';
+export { HOME_DATA_DIRS } from './home-data-dirs.ts';
 export {
   captureId,
   captureWireId,

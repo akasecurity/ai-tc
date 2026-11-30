@@ -1,9 +1,9 @@
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import type { RuleKindScope } from '@akasecurity/persistence';
+import type { RuleKindScope, StaleFindingsOutcome } from '@akasecurity/persistence';
 import { openLocalDatabase, readEffectiveSettings } from '@akasecurity/persistence';
 import { syncLaneRetentionFor } from '@akasecurity/plugin-runtime';
 import { bundledDetections, dataDir } from '@akasecurity/plugin-sdk';
@@ -14,7 +14,7 @@ import { HOME_OPTION, homeBase } from '../lib/args.ts';
 import type { Prompter } from '../lib/prompter.ts';
 import { terminalPrompter } from '../lib/prompter.ts';
 
-const USAGE = `Usage: aka findings prune [--apply] [--skipped-dirs [--keep <dir>]...]
+const USAGE = `Usage: aka findings prune [--apply [--yes]] [--skipped-dirs [--keep <dir>]...]
 
 Find code-context findings on a kind of capture their rule does not run on.
 
@@ -25,12 +25,15 @@ scan aimed inside one does not, and a stored finding does not say which scan it
 came from. Use --keep for each directory there that you scan on purpose.
 
 Never touches a secret, or a high or critical finding. Changes nothing without
---apply, and a deletion cannot be undone.
+--apply, and a deletion cannot be undone. Deletes in batches: what is already
+deleted when it is interrupted stays deleted, and running it again continues.
 
-  --apply         Delete them. Without it, only report.
+  --apply         Delete them, after a confirmation. Without it, only report.
+  --yes           With --apply, delete without asking. Required off a terminal.
   --dry-run       Only report (the default).
   --skipped-dirs  Include the directories above.
-  --keep <dir>    Leave this directory out of --skipped-dirs. Can be repeated.
+  --keep <dir>    Leave this directory out of --skipped-dirs. Can be repeated. It
+                  must exist.
   --home <dir>    Use this AKA home instead of ~/.aka.
 `;
 
@@ -61,16 +64,27 @@ function spellings(path: string): string[] {
   }
 }
 
+// A leading `~` the shell left alone, as in a quoted path.
+function expandHome(path: string, home: string): string {
+  return /^~(?=$|[/\\])/.test(path) ? join(home, path.slice(1)) : path;
+}
+
+const PROGRESS_EVERY = 10_000;
+
 const plural = (n: number, noun: string): string => `${String(n)} ${noun}${n === 1 ? '' : 's'}`;
 
-export function runFindings(
+const deletedText = (out: StaleFindingsOutcome): string =>
+  `${plural(out.findings, 'finding')} and ${plural(out.events, 'empty scan event')}`;
+
+export async function runFindings(
   argv: string[],
   io: Prompter = terminalPrompter(),
   deps: { rules?: readonly Rule[]; home?: string; managed?: ManagedSettings | null } = {},
-): void {
+): Promise<void> {
   let values: {
     home?: string | undefined;
     apply?: boolean | undefined;
+    yes?: boolean | undefined;
     'dry-run'?: boolean | undefined;
     'skipped-dirs'?: boolean | undefined;
     keep?: string[] | undefined;
@@ -82,6 +96,7 @@ export function runFindings(
       options: {
         ...HOME_OPTION,
         apply: { type: 'boolean' },
+        yes: { type: 'boolean' },
         'dry-run': { type: 'boolean' },
         'skipped-dirs': { type: 'boolean' },
         keep: { type: 'string', multiple: true },
@@ -100,10 +115,21 @@ export function runFindings(
     positionals.length !== 1 ||
     positionals[0] !== 'prune' ||
     (apply && values['dry-run'] === true) ||
+    (values.yes === true && !apply) ||
     (keep.length > 0 && !skippedDirs) ||
     keep.some((dir) => dir === '')
   ) {
     io.err(USAGE);
+    process.exitCode = 1;
+    return;
+  }
+
+  const home = deps.home ?? homedir();
+  const keepPaths = keep.map((dir) => resolve(expandHome(dir, home)));
+  const missing = keepPaths.filter((path) => !existsSync(path));
+  if (missing.length > 0) {
+    for (const path of missing) io.err(`aka findings: --keep path does not exist: ${path}\n`);
+    io.err('Nothing was changed.\n');
     process.exitCode = 1;
     return;
   }
@@ -115,8 +141,8 @@ export function runFindings(
     ...(skippedDirs
       ? {
           skippedDirs: {
-            homes: spellings(deps.home ?? homedir()),
-            keep: keep.flatMap((dir) => spellings(resolve(dir))),
+            homes: spellings(home),
+            keep: keepPaths.flatMap(spellings),
           },
         }
       : {}),
@@ -128,14 +154,8 @@ export function runFindings(
     const total = report.ruleScoped + report.skippedDirs;
     if (total === 0) {
       io.out('No findings to delete.\n');
-    } else if (apply) {
-      const out = db.staleFindings.prune(opts);
-      io.out(
-        `Deleted ${plural(out.findings, 'finding')} and ${plural(out.events, 'empty scan event')}.\n`,
-      );
-      io.out('Freed pages are reused by new captures; the file itself does not shrink.\n');
     } else {
-      io.out(`Would delete ${plural(total, 'finding')}:\n`);
+      io.out(`${apply ? 'To' : 'Would'} delete ${plural(total, 'finding')}:\n`);
       io.out(`  ${String(report.ruleScoped)} from rules that do not run on that capture\n`);
       if (skippedDirs) {
         io.out(
@@ -157,7 +177,42 @@ export function runFindings(
           'lower finding count it reports next may be flagged there as a change to the store.\n',
       );
     }
-    if (!apply && total > 0) io.out('Run again with --apply to delete. This cannot be undone.\n');
+    if (total === 0) return;
+    if (!apply) {
+      io.out('Run again with --apply to delete. This cannot be undone.\n');
+      return;
+    }
+    if (values.yes !== true) {
+      if (!io.isInteractive) {
+        io.err('aka findings: pass --yes to delete non-interactively. Nothing was changed.\n');
+        process.exitCode = 1;
+        return;
+      }
+      const answer = (await io.ask('Delete them? This cannot be undone. [y/N]: '))
+        .trim()
+        .toLowerCase();
+      if (answer !== 'y' && answer !== 'yes') {
+        io.out('Nothing was changed.\n');
+        return;
+      }
+    }
+    let deleted: StaleFindingsOutcome = { findings: 0, events: 0 };
+    let nextProgress = PROGRESS_EVERY;
+    try {
+      deleted = db.staleFindings.prune(opts, {
+        onBatch: (sofar) => {
+          deleted = sofar;
+          if (sofar.findings < nextProgress) return;
+          nextProgress = sofar.findings + PROGRESS_EVERY;
+          io.err(`Deleted ${deletedText(sofar)} so far.\n`);
+        },
+      });
+    } catch (err) {
+      io.err(`Stopped early. Deleted ${deletedText(deleted)}, which cannot be undone.\n`);
+      throw err;
+    }
+    io.out(`Deleted ${deletedText(deleted)}.\n`);
+    io.out('Freed pages are reused by new captures; the file itself does not shrink.\n');
   } finally {
     db.close();
   }

@@ -1,5 +1,5 @@
 'use client';
-import type { ExceptedHit, ExceptionDescriptor } from '@akasecurity/schema';
+import type { ExceptedHitDescriptor, ExceptionDescriptor } from '@akasecurity/schema';
 import { Button, Input } from '@akasecurity/ui-kit';
 import { useState } from 'react';
 
@@ -11,7 +11,7 @@ import { exceptionState, SCOPE_LABEL, VIA_LABEL } from './meta.ts';
 export interface ExceptionDetailViewProps {
   exception: ExceptionDescriptor;
   /** The grant's newest excepted detections, newest first. */
-  hits?: readonly ExceptedHit[] | undefined;
+  hits?: readonly ExceptedHitDescriptor[] | undefined;
   // Provided by the connected layer (a server action in the web-ui); omitted →
   // read-only detail. Only rendered while the grant is still active.
   onRevoke?: ((reason: string) => void) | undefined;

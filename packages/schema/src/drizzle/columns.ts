@@ -185,4 +185,7 @@ export const COL = {
   outcome: 'outcome',
   grantId: 'grant_id',
   pointerCount: 'pointer_count',
+  // Excepted hits: the grant that excepted a hit, and when the hit was seen.
+  exceptionId: 'exception_id',
+  detectedAt: 'detected_at',
 } as const;

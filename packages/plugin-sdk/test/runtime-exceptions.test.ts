@@ -183,7 +183,7 @@ afterEach(() => {
 });
 
 describe('exception evaluation — downgrade to allow', () => {
-  it('downgrades a matched block to allow, stamps metadata.exceptionIds, records the finding as allow', async () => {
+  it('downgrades a matched block to allow, stamps metadata.exceptionIds, records an excepted hit and no finding', async () => {
     const key = loadOrCreateFingerprintKey(dir);
     const ex = entry({ valueFingerprint: fingerprintValue(key, 'EX_SECRET_MARKER') });
     const b = bundle([ex]);
@@ -207,9 +207,20 @@ describe('exception evaluation — downgrade to allow', () => {
     expect(result.action).toBe('log');
     expect(result.text).toBe(text);
     expect(gw.consumed).toEqual([ex.id]);
-    // The finding is still recorded — as 'allow' — and the event carries the id.
+    // The detection is recorded under its grant, not as a finding, and the
+    // event carries the grant id.
     expect(gw.records).toHaveLength(1);
-    expect(gw.records[0]?.findings[0]?.actionTaken).toBe('allow');
+    expect(gw.records[0]?.findings).toEqual([]);
+    expect(gw.records[0]?.excepted).toEqual([
+      expect.objectContaining({
+        exceptionId: ex.id,
+        eventId: gw.records[0]?.event.id,
+        ruleId: 'ex/secret-marker',
+        span: { start: 12, end: 28 },
+      }),
+    ]);
+    expect(gw.records[0]?.excepted?.[0]?.maskedMatch).not.toContain('EX_SECRET_MARKER');
+    expect(result.exceptedFindings?.map((f) => f.ruleId)).toEqual(['ex/secret-marker']);
     expect(exceptionIdsOf(gw.records[0])).toEqual([ex.id]);
     // The grant is the user's own decision about THIS value, and it resolved
     // the finding to 'allow' — so the value crossed, and the stored record
@@ -281,9 +292,13 @@ describe('exception evaluation — downgrade to allow', () => {
     expect(result.action).toBe('redact');
     expect(result.text).toContain('EX_SECRET_MARKER');
     expect(result.text).not.toContain('EX_PII_MARKER');
-    const byRule = new Map(gw.records[0]?.findings.map((f) => [f.ruleId, f.actionTaken] as const));
-    expect(byRule.get('ex/secret-marker')).toBe('allow');
-    expect(byRule.get('ex/pii-marker')).toBe('redact');
+    // Only the enforced detection is a finding; the excepted one is kept apart.
+    expect(gw.records[0]?.findings.map((f) => [f.ruleId, f.actionTaken])).toEqual([
+      ['ex/pii-marker', 'redact'],
+    ]);
+    expect(gw.records[0]?.excepted?.map((hit) => [hit.ruleId, hit.exceptionId])).toEqual([
+      ['ex/secret-marker', ex.id],
+    ]);
     // The still-enforced pair lands in the blocked-detections ledger.
     expect(gw.blocked).toHaveLength(1);
     expect(gw.blocked[0]?.ruleId).toBe('ex/pii-marker');
@@ -749,7 +764,8 @@ describe('exception evaluation — invisible format characters', () => {
 
     expect(result.action).toBe('log');
     expect(gw.consumed).toEqual([ex.id]);
-    expect(gw.records[0]?.findings[0]?.actionTaken).toBe('allow');
+    expect(gw.records[0]?.findings).toEqual([]);
+    expect(gw.records[0]?.excepted?.map((hit) => hit.exceptionId)).toEqual([ex.id]);
   });
 });
 
@@ -829,7 +845,7 @@ describe('exception evaluation — at-rest vault', () => {
         Promise.resolve(new Map([...opts.selected].map((f) => [f, 'POINTER'] as const))),
     };
 
-    await rt.capture(
+    const result = await rt.capture(
       {
         kind: 'code_change',
         sourceTool: 'claude-code',
@@ -840,7 +856,14 @@ describe('exception evaluation — at-rest vault', () => {
     );
     await rt.close();
 
-    expect(gw.records[0]?.findings[0]?.actionTaken).toBe('allow');
+    // An excepted at-rest hit keeps its finding key, apart from the findings'
+    // keys, so a re-scan closes an earlier open finding as excepted.
+    expect(gw.records[0]?.findings).toEqual([]);
+    const hit = gw.records[0]?.excepted?.[0];
+    expect(hit?.findingKey).toEqual(expect.any(String));
+    expect(hit?.line).toBe(1);
+    expect(result.findingKeys).toEqual([]);
+    expect(result.exceptedFindingKeys).toEqual([hit?.findingKey]);
     expect(gw.records[0]?.event.content).toBe('use POINTER here\n');
   });
 });

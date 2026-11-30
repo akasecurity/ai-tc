@@ -100,6 +100,13 @@ export interface CaptureResult {
   // 'with-findings' when it found nothing (findings.length === 0) — callers that
   // need "no findings produced" should treat an absent value as an empty list.
   findingKeys?: string[];
+  // The finding_keys of this capture's excepted detections, set like
+  // `findingKeys` and kept out of it: an at-rest value an exception covers is
+  // closed as excepted rather than left open or taken as fixed.
+  exceptedFindingKeys?: string[];
+  // The detections in `findings` an exception grant let through. They are
+  // recorded apart from findings and are not counted as findings.
+  exceptedFindings?: MatchResult[];
   // What a redact this capture could NOT carry out resolved to instead: the
   // configured `redactFallback`, because the caller declared the field
   // unrewritable (CaptureOptions.rewritable). Absent when nothing degraded.

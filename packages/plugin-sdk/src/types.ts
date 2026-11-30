@@ -40,6 +40,11 @@ export interface CaptureInput {
   // gateway beside the event (CaptureRecord.scopeKey), and only the local
   // writer turns it into a stored attribute.
   scopeKey?: string | undefined;
+  // The repository the text came from, where `scopeKey` is an account's agent
+  // key instead of it. Absent means `scopeKey` is the repository. It is what a
+  // `repo` condition is compared with and what the blocked ledger records; it
+  // is local, and stored nowhere else.
+  repoKey?: string | undefined;
   // What a finding's line number counts in (see FindingContextBasis). 'file'
   // when `text` is the whole file a tool wrote; omitted otherwise, and a
   // capture marked `metadata.wholeFile` counts as 'file' too. Beside the
@@ -100,6 +105,13 @@ export interface CaptureResult {
   // 'with-findings' when it found nothing (findings.length === 0) — callers that
   // need "no findings produced" should treat an absent value as an empty list.
   findingKeys?: string[];
+  // The finding_keys of this capture's excepted detections, set like
+  // `findingKeys` and kept out of it: an at-rest value an exception covers is
+  // closed as excepted rather than left open or taken as fixed.
+  exceptedFindingKeys?: string[];
+  // The detections in `findings` an exception grant let through. They are
+  // recorded apart from findings and are not counted as findings.
+  exceptedFindings?: MatchResult[];
   // What a redact this capture could NOT carry out resolved to instead: the
   // configured `redactFallback`, because the caller declared the field
   // unrewritable (CaptureOptions.rewritable). Absent when nothing degraded.

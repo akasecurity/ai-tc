@@ -8,6 +8,7 @@ import type {
   ConfigInventoryReport,
   ConfigScanRecord,
   DetectedFindingWithKey,
+  ExceptedHit,
   IngestEvent,
   InventoryContext,
   InventoryFacets,
@@ -51,6 +52,7 @@ import type { ModPolicySources } from './mod-policy-snapshot.ts';
 import { refreshModPolicySnapshot } from './mod-policy-snapshot.ts';
 import { DB_FILENAME, ensureDataDirSync, tightenPerms } from './paths.ts';
 import { SqliteActivityRepository } from './repositories/activity.ts';
+import { SqliteAllowRulesRepository } from './repositories/allow-rules.ts';
 import { SqliteAuditEventsRepository } from './repositories/audit-events.ts';
 import { SqliteBodyRetentionRepository } from './repositories/body-retention.ts';
 import { SqliteCaptureStatusRepository } from './repositories/capture-status.ts';
@@ -58,6 +60,7 @@ import { SqliteClassifiedDataRepository } from './repositories/classified-data.t
 import { SqliteConfigInventoryRepository } from './repositories/config-inventory.ts';
 import { SqliteDetectionsRepository } from './repositories/detections.ts';
 import { SqliteEventsRepository } from './repositories/events.ts';
+import { SqliteExceptedHitsRepository } from './repositories/excepted-hits.ts';
 import { SqliteExceptionsRepository } from './repositories/exceptions.ts';
 import { SqliteFindingsRepository } from './repositories/findings.ts';
 import { SqliteHistorySyncRepository } from './repositories/history-sync.ts';
@@ -153,6 +156,8 @@ export interface LocalDatabase {
   // consumed at enforcement time) + the short-lived blocked-detections ledger
   // the CLI approve flow reads.
   readonly exceptions: SqliteExceptionsRepository;
+  // Allow rules: the exceptions a person writes for data they own.
+  readonly allowRules: SqliteAllowRulesRepository;
   // finding_resolution writer/reader (a user's disposition of a finding, keyed
   // by finding_key so it survives a later re-scan's fresh row id) — a
   // plugin-local table like scan_ledger, outside the canonical drizzle schema
@@ -204,6 +209,9 @@ export interface LocalDatabase {
   readonly classifiedData: SqliteClassifiedDataRepository;
   readonly inspectionDefinitions: SqliteInspectionDefinitionsRepository;
   readonly inspectionFindings: SqliteInspectionFindingsRepository;
+  // The detections an exception grant let through, kept per grant and never
+  // counted as findings.
+  readonly exceptedHits: SqliteExceptedHitsRepository;
   // Atomic capture write: one audit_events row (event_type = the capture's
   // kind) plus one inspection_findings row per already-masked
   // DetectedFinding[] (the SDK masks before calling), resolving each finding's
@@ -221,11 +229,15 @@ export interface LocalDatabase {
   // `vaulted` names the values this capture's content holds as vault pointers.
   // A row for the same capture written before the vault held them still
   // carries them verbatim, so each is replaced with its pointer there too.
+  //
+  // `excepted` are the detections an exception grant let through. They are
+  // written to excepted_hits under the same event, never as findings.
   recordCapture(
     event: IngestEvent,
     findings: DetectedFindingWithKey[],
     scopeKey?: string,
     vaulted?: readonly VaultedValue[],
+    excepted?: readonly ExceptedHit[],
   ): void;
   // Close every open at-rest finding of one rule with a `dismissed`
   // disposition, and return how many finding keys that wrote. The keys are
@@ -511,6 +523,7 @@ function openAndInitialize(
     const installedPacks = new SqliteInstalledPacksRepository(db, base, onPolicyStateChange);
     const ruleProbeCache = new SqliteRuleProbeCacheRepository(db);
     const exceptions = new SqliteExceptionsRepository(db, undefined, onPolicyStateChange);
+    const allowRules = new SqliteAllowRulesRepository(db, undefined, onPolicyStateChange);
     const repositories = {
       events: new SqliteEventsRepository(db),
       findings: new SqliteFindingsRepository(db),
@@ -520,6 +533,7 @@ function openAndInitialize(
       historySync: new SqliteHistorySyncRepository(db),
       secretVault: new SqliteSecretVaultRepository(db),
       exceptions,
+      allowRules,
       resolutions: new SqliteResolutionsRepository(db),
       ruleProbeCache,
       bodyRetention: new SqliteBodyRetentionRepository(db),
@@ -538,12 +552,16 @@ function openAndInitialize(
       classifiedData: new SqliteClassifiedDataRepository(db),
       inspectionDefinitions: new SqliteInspectionDefinitionsRepository(db),
       inspectionFindings: new SqliteInspectionFindingsRepository(db),
+      exceptedHits: new SqliteExceptedHitsRepository(db),
       configInventory: new SqliteConfigInventoryRepository(db),
     };
     modPolicy.current = {
       installedRuleset: () => installedPacks.installedRuleset(),
       readPolicies: () => policies.listPolicies(),
-      activeExceptionRuleIds: () => exceptions.activeRuleIds(),
+      activeExceptionRuleIds: () => [
+        ...exceptions.activeRuleIds(),
+        ...allowRules.coveredRuleIds(installedPacks.installedRuleset().rules),
+      ],
       probeVerdict: (key) => ruleProbeCache.getVerdict(key)?.verdict,
       bundledRegexMatchers: () => shippedRegexMatchers,
     };
@@ -642,6 +660,8 @@ export function openLocalDatabase(
     classifiedData,
     inspectionDefinitions,
     inspectionFindings,
+    exceptedHits,
+    allowRules,
     configInventory,
   } = openAndInitialize(
     file,
@@ -785,6 +805,7 @@ export function openLocalDatabase(
     detected: DetectedFindingWithKey[],
     scopeKey?: string,
     vaulted?: readonly VaultedValue[],
+    excepted?: readonly ExceptedHit[],
   ): void {
     // Fail-open: dropping telemetry is acceptable; breaking the host session
     // is not. A locked/corrupt DB or a bad row leaves the session untouched.
@@ -886,6 +907,7 @@ export function openLocalDatabase(
               }),
         });
       }
+      for (const hit of excepted ?? []) exceptedHits.insert(hit, auditEventId);
     });
   }
 
@@ -1098,6 +1120,8 @@ export function openLocalDatabase(
     classifiedData,
     inspectionDefinitions,
     inspectionFindings,
+    exceptedHits,
+    allowRules,
     recordCapture,
     dismissOpenFindingsForRule,
     markCaptureDelivered,

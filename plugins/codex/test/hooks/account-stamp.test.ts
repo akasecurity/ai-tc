@@ -294,6 +294,7 @@ describe('a Codex thread on a ChatGPT work subscription', () => {
           sourceTool: SOURCE_TOOL.Codex,
           text: marker,
           metadata: { sessionId: thread.sessionId },
+          repoKey: captureScopeKey({ cwd: personal }),
         },
         key,
       );
@@ -312,8 +313,11 @@ describe('a Codex thread on a ChatGPT work subscription', () => {
     const accountKey = await hookAccount(thread);
     const gateway = gatewayNow();
     try {
-      expect(codexToolStamp(gateway, { cwd: work }, 'Bash', accountKey)).toBe(WORK_KEY);
-      expect(codexToolStamp(gateway, { cwd: work }, 'apply_patch', accountKey)).toBe(
+      expect(codexToolStamp(gateway, { cwd: work }, 'Bash', accountKey)).toEqual({
+        scopeKey: WORK_KEY,
+        repoKey: WORK_KEY,
+      });
+      expect(codexToolStamp(gateway, { cwd: work }, 'apply_patch', accountKey).scopeKey).toBe(
         agentKey(tag(), chatgptKey),
       );
     } finally {
@@ -330,7 +334,9 @@ describe('a Codex thread on a ChatGPT work subscription', () => {
     expect(accountKey).toBeUndefined();
     const gateway = gatewayNow();
     try {
-      expect(codexToolStamp(gateway, { cwd: personal }, 'apply_patch', accountKey)).toBeUndefined();
+      expect(
+        codexToolStamp(gateway, { cwd: personal }, 'apply_patch', accountKey).scopeKey,
+      ).toBeUndefined();
     } finally {
       await gateway.close();
     }
@@ -348,18 +354,36 @@ describe('a Codex thread on a ChatGPT work subscription', () => {
     try {
       await captureStamped(
         runtime,
-        { kind: 'prompt', sourceTool: SOURCE_TOOL.Codex, text: 'a prompt', metadata },
+        {
+          kind: 'prompt',
+          sourceTool: SOURCE_TOOL.Codex,
+          text: 'a prompt',
+          metadata,
+          repoKey: undefined,
+        },
         stampFor(gateway, undefined, accountKey),
       );
       await captureStamped(
         runtime,
-        { kind: 'tool_use', sourceTool: SOURCE_TOOL.Codex, text: 'ls', metadata },
-        codexToolStamp(gateway, { cwd: personal }, 'Bash', accountKey),
+        {
+          kind: 'tool_use',
+          sourceTool: SOURCE_TOOL.Codex,
+          text: 'ls',
+          metadata,
+          repoKey: undefined,
+        },
+        codexToolStamp(gateway, { cwd: personal }, 'Bash', accountKey).scopeKey,
       );
       await captureStamped(
         runtime,
-        { kind: 'code_change', sourceTool: SOURCE_TOOL.Codex, text: '*** Begin Patch', metadata },
-        codexToolStamp(gateway, { cwd: personal }, 'apply_patch', accountKey),
+        {
+          kind: 'code_change',
+          sourceTool: SOURCE_TOOL.Codex,
+          text: '*** Begin Patch',
+          metadata,
+          repoKey: undefined,
+        },
+        codexToolStamp(gateway, { cwd: personal }, 'apply_patch', accountKey).scopeKey,
       );
     } finally {
       await runtime.close();
@@ -768,10 +792,16 @@ describe('a recognised thread sends what it records from a folder no repository 
         const key =
           tool === undefined
             ? stampFor(gateway, captureScopeKey({ cwd: notes }), accountKey)
-            : codexToolStamp(gateway, { cwd: notes }, tool, accountKey);
+            : codexToolStamp(gateway, { cwd: notes }, tool, accountKey).scopeKey;
         await captureStamped(
           runtime,
-          { kind, sourceTool: SOURCE_TOOL.Codex, text, metadata: { sessionId: thread.sessionId } },
+          {
+            kind,
+            sourceTool: SOURCE_TOOL.Codex,
+            text,
+            metadata: { sessionId: thread.sessionId },
+            repoKey: undefined,
+          },
           key,
         );
       }
@@ -1075,8 +1105,8 @@ describe('every account function is total', () => {
 
   it('answers the repository key when the gateway offers no account scope', () => {
     expect(stampFor({}, 'github.com/acme/work', chatgptKey)).toBe('github.com/acme/work');
-    expect(codexToolStamp({}, { cwd: work }, 'Bash', chatgptKey)).toBe(WORK_KEY);
-    expect(codexToolStamp({}, { cwd: work }, 'apply_patch', chatgptKey)).toBeUndefined();
+    expect(codexToolStamp({}, { cwd: work }, 'Bash', chatgptKey).scopeKey).toBe(WORK_KEY);
+    expect(codexToolStamp({}, { cwd: work }, 'apply_patch', chatgptKey).scopeKey).toBeUndefined();
   });
 
   it('answers no account when the gateway cannot be opened', async () => {

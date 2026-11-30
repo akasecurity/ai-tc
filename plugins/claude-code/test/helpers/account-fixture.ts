@@ -138,6 +138,8 @@ export interface Device {
   learnedKeys(): string[];
   sessionState(sessionId: string): { log: string; scanCache: boolean };
   storedRows(): StoredRow[];
+  /** The repository each blocked-ledger row records. */
+  ledgerRepos(): (string | null)[];
   dispose(): void;
 }
 
@@ -392,6 +394,17 @@ export function device(sent: Sent): Device {
                FROM audit_events ORDER BY started_at, id`,
           )
           .all() as unknown as StoredRow[];
+      } finally {
+        db.close();
+      }
+    },
+    ledgerRepos() {
+      const db = new DatabaseSync(dbPathOf(base), { readOnly: true });
+      try {
+        return db
+          .prepare('SELECT repo FROM blocked_detections')
+          .all()
+          .map((row) => row.repo as string | null);
       } finally {
         db.close();
       }

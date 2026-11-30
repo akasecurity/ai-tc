@@ -927,6 +927,14 @@ what happened, show the one-liner so they can retry later, and continue the
 wizard normally. The plugin is already fully set up and works on its own; a
 failed CLI install changes nothing about that.
 
+**Tell AKA who you are — the user's step, never yours.** Before the close, say
+once that AKA can stop redacting and counting the user's own email address, phone
+number, name and postal address, and that they set this up themselves by running
+`aka allow me` in their own terminal (or from the dashboard's Allow rules page).
+Leave allow rules to the person: never run `aka allow`, never offer to
+type the values for them, and never ask them to paste their details into this
+conversation.
+
 **Close the wizard.** The first-run summary already confirmed the saved posture,
 reported the health score, and pointed at `/aka:dashboard` · `/aka:scan`.
 Whichever way the CLI offer went — installed, declined, or a failed install you

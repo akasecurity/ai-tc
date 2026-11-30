@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { cliVersion, notifyFromCache, refreshCache } from '@akasecurity/local-ops';
 
 import { commandsHelp } from './command-manifest.ts';
+import { runAllow } from './commands/allow.ts';
 import { runAttach, runDetach, runStatus } from './commands/attach.ts';
 import { runCheckUpdates } from './commands/check-updates.ts';
 import { runCompletion } from './commands/completion.ts';
@@ -42,6 +43,7 @@ const COMMANDS: Record<string, (argv: string[]) => void | Promise<void>> = {
   dashboard: runDashboard,
   extension: runExtension,
   exception: (argv) => runException(argv),
+  allow: (argv) => runAllow(argv),
   vault: (argv) => runVault(argv),
   attach: (argv) => runAttach(argv),
   detach: (argv) => {

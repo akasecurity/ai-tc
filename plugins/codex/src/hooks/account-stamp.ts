@@ -177,9 +177,10 @@ export function threadAccountKey(gateway: object, input: ThreadHookInput): strin
 }
 
 /**
- * The key a tool event is stored under. An apply_patch names its files inside
- * the patch body, which is not parsed here, so it carries no repository key: the
- * thread's agent key in a work thread, no key otherwise.
+ * The key a tool event is stored under, and the repository it was stamped from.
+ * An apply_patch names its files inside the patch body, which is not parsed
+ * here, so it carries no repository key: the thread's agent key in a work
+ * thread, no key otherwise.
  */
 export function codexToolStamp(
   gateway: object,
@@ -187,9 +188,9 @@ export function codexToolStamp(
   toolName: string | undefined,
   accountKey: string | undefined,
   filePath?: string,
-): StampedScopeKey | undefined {
+): { scopeKey: StampedScopeKey | undefined; repoKey: string | undefined } {
   const repoKey = toolName === 'apply_patch' ? undefined : captureScopeKey(input, filePath);
-  return stampFor(gateway, repoKey, accountKey);
+  return { scopeKey: stampFor(gateway, repoKey, accountKey), repoKey };
 }
 
 /** Closes `gateway`; a failing close cannot take back what was already written. */

@@ -51,6 +51,9 @@ function routeName(dir: string): string {
 // a route means adding it here, which is the point: a human has to notice.
 const EXPECTED_ROUTES = [
   'activity',
+  'allow-rules',
+  'allow-rules/[id]',
+  'allow-rules/new',
   'data-shares',
   'detections',
   'exceptions',

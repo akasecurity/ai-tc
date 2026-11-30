@@ -3,6 +3,7 @@ import { toExceptionDescriptor } from '@akasecurity/schema';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AddExceptionForm } from '../../src/exceptions/AddExceptionForm.tsx';
 import { ExceptionDetailView } from '../../src/exceptions/ExceptionDetailView.tsx';
 import { ExceptionsTableView } from '../../src/exceptions/ExceptionsTableView.tsx';
 
@@ -284,5 +285,75 @@ describe('the exceptions views read the instant they are given', () => {
       />,
     );
     expect(html).toContain('30 minutes ago');
+  });
+});
+
+describe('where a grant applies', () => {
+  it('the table and the detail name the repository a narrowed grant is limited to', () => {
+    const narrowed = exception({ conditions: { repo: 'payments-api' } });
+    const table = renderToStaticMarkup(
+      <ExceptionsTableView
+        items={[narrowed]}
+        includeTerminal={false}
+        onSelect={noop}
+        renderedAt={RENDERED_AT}
+      />,
+    );
+    expect(table).toContain('only in repo payments-api');
+    const detail = renderToStaticMarkup(
+      <ExceptionDetailView exception={narrowed} renderedAt={RENDERED_AT} />,
+    );
+    expect(detail).toContain('only in repo payments-api');
+  });
+
+  it('the detail says anywhere, and the table says nothing, for a grant with no narrowing', () => {
+    const broad = exception({ conditions: null });
+    const table = renderToStaticMarkup(
+      <ExceptionsTableView
+        items={[broad]}
+        includeTerminal={false}
+        onSelect={noop}
+        renderedAt={RENDERED_AT}
+      />,
+    );
+    expect(table).not.toContain('only in');
+    const detail = renderToStaticMarkup(
+      <ExceptionDetailView exception={broad} renderedAt={RENDERED_AT} />,
+    );
+    expect(detail).toContain('anywhere');
+  });
+});
+
+describe('AddExceptionForm', () => {
+  it('offers an optional repository field', () => {
+    const markup = renderToStaticMarkup(<AddExceptionForm rules={[]} onSubmit={noop} />);
+    expect(markup).toContain('Only in repository (optional)');
+  });
+});
+
+describe('ExceptionDetailView — recent matches', () => {
+  const hit = {
+    id: 'hit-1',
+    ruleId: 'secrets/aws-access-key',
+    maskedMatch: 'AKIA************MPLE',
+    line: 3,
+    detectedAt: '2026-07-04T23:00:00.000Z',
+  };
+
+  it('lists the hits a grant let through, and says they are not counted', () => {
+    const html = renderToStaticMarkup(
+      <ExceptionDetailView exception={exception({})} hits={[hit]} renderedAt={RENDERED_AT} />,
+    );
+    expect(html).toContain('Recent matches');
+    expect(html).toContain('not counted as findings');
+    expect(html).toContain('AKIA************MPLE');
+    expect(html).toContain('line 3');
+  });
+
+  it('renders no section for a grant with no hits', () => {
+    const html = renderToStaticMarkup(
+      <ExceptionDetailView exception={exception({})} renderedAt={RENDERED_AT} />,
+    );
+    expect(html).not.toContain('Recent matches');
   });
 });

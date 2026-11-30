@@ -77,6 +77,11 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
     args: ['approve', 'add', 'list', 'show', 'revoke', 'rotate-key'],
   },
   {
+    name: 'allow',
+    summary: 'Allow your own data through: your identity, email domain, or fixture paths',
+    args: ['me', 'domain', 'path', 'list', 'show', 'revoke'],
+  },
+  {
     name: 'vault',
     argHint: '[show|prune]',
     summary: 'Reveal a vaulted secret, or undo vaulting the policy does not allow',

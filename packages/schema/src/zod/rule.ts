@@ -146,11 +146,11 @@ export const RegexMatcher = z
     captureGroup: z.number().int().nonnegative().optional(),
   })
   .refine((v) => isValidRegex(v.pattern, v.flags), {
-    message: 'pattern/flags do not form a valid JavaScript regular expression',
+    error: 'pattern/flags do not form a valid JavaScript regular expression',
     path: ['pattern'],
   })
   .refine((v) => !spansWholeMatch(v.captureGroup) || !matchesEmptyString(v.pattern, v.flags), {
-    message:
+    error:
       'a whole-match regex that can match the empty string (e.g. "\\d*", "a?", "(?:)") can hang the matcher — scope the quantifier to a captureGroup, or require at least one character',
     path: ['pattern'],
   })
@@ -223,7 +223,7 @@ export const AppliesTo = z
     eventKinds: z.array(EventKind).min(1).optional(),
   })
   .refine((v) => v.extensions !== undefined || v.eventKinds !== undefined, {
-    message: 'appliesTo needs extensions, eventKinds, or both',
+    error: 'appliesTo needs extensions, eventKinds, or both',
   })
   .meta({ id: 'AppliesTo' });
 export type AppliesTo = z.infer<typeof AppliesTo>;
@@ -307,7 +307,7 @@ export const RequiresNearby = z
   // meaningless (no criteria ⇒ never corroborates).
   .refine(
     (v) => (v.categories?.length ?? 0) + (v.ruleIds?.length ?? 0) + (v.labels?.length ?? 0) > 0,
-    { message: 'requiresNearby needs at least one of categories, ruleIds, or labels' },
+    { error: 'requiresNearby needs at least one of categories, ruleIds, or labels' },
   )
   .meta({ id: 'RequiresNearby' });
 export type RequiresNearby = z.infer<typeof RequiresNearby>;

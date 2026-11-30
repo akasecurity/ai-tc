@@ -4,6 +4,8 @@ import type { DetectedFindingWithKey, EventKind, IngestEvent } from '@akasecurit
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { LocalDatabase } from '../../src/database.ts';
+import type { KeptDirs } from '../../src/home-data-dirs.ts';
+import { HOME_DATA_DIRS } from '../../src/home-data-dirs.ts';
 import type { StaleFindingsOptions } from '../../src/repositories/stale-findings.ts';
 import { SqliteStaleFindingsRepository } from '../../src/repositories/stale-findings.ts';
 import { corpusConnection } from '../helpers/corpus.ts';
@@ -66,6 +68,16 @@ function seed(opts: Seed): string[] {
   db.recordCapture(event, findings);
   return findings.map((f) => f.id);
 }
+
+/** One file inside every walked directory, as paths below the home. */
+function keptPaths(kept: KeptDirs, below: string[]): string[][] {
+  return kept === 'all'
+    ? [[...below, 'a1b2', 'x.ts']]
+    : Object.entries(kept).flatMap(([name, child]) =>
+        keptPaths(child, [...below, name === '*' ? 'ws0' : name]),
+      );
+}
+const KEPT_PATHS = [...HOME_DATA_DIRS].flatMap(([dir, kept]) => keptPaths(kept, [dir]));
 
 const contextFinding = { ruleId: FILE_PATH_RULE };
 const otherLow = { ruleId: 'core-pii/name', category: 'pii', severity: 'low' } as const;
@@ -180,6 +192,64 @@ describe('skipped directories', () => {
     const [id] = seed({ filePath, findings: [otherLow] });
     db.staleFindings.prune(OPTS);
     expect(has(id)).toBe(true);
+  });
+
+  it('walks local history and both chat directories of seven editors on both platforms', () => {
+    expect(KEPT_PATHS).toHaveLength(2 * 7 * 3);
+    expect(KEPT_PATHS.map((p) => p.join('/'))).toEqual(
+      expect.arrayContaining([
+        'Library/Application Support/Code/User/History/a1b2/x.ts',
+        'AppData/Roaming/Cursor/User/workspaceStorage/ws0/chatEditingSessions/a1b2/x.ts',
+      ]),
+    );
+  });
+
+  it.each([
+    ['/Users/jane', '/'],
+    ['C:\\Users\\jane', '\\'],
+  ])('keeps findings in every walked editor directory under %s', (home, sep) => {
+    const ids = KEPT_PATHS.map((parts) => {
+      const [id] = seed({ filePath: [home, ...parts].join(sep), findings: [otherLow] });
+      return id;
+    });
+    const opts = { ...OPTS, homes: [home] };
+    expect(db.staleFindings.preview(opts)).toMatchObject({ skippedDirs: 0, events: 0 });
+    expect(db.staleFindings.prune(opts)).toEqual({ findings: 0, events: 0 });
+    expect(ids.every(has)).toBe(true);
+  });
+
+  it.each([
+    'Library/Application Support/Code/User/settings.json',
+    'Library/Application Support/Code/User/HistoryX/a/x.ts',
+    'Library/Application Support/Code/User/workspaceStorage/ws0/state.json',
+    'Library/Application Support/Code/Cache/x.js',
+    'Library/Application Support/Slack/User/History/x.ts',
+    'Library/Caches/Code/User/History/x.ts',
+    'Library/Application Support/x/Code/User/History/x.ts',
+    'Library/Roaming/Code/User/History/x.ts',
+    'AppData/Local/Code/User/History/x.ts',
+    'AppData/Application Support/Code/User/History/x.ts',
+  ])('deletes one beside them in %s', (rel) => {
+    const [posix] = seed({ filePath: `/Users/jane/${rel}`, findings: [otherLow] });
+    const [win] = seed({
+      filePath: `C:\\Users\\jane\\${rel.replaceAll('/', '\\')}`,
+      findings: [otherLow],
+    });
+    db.staleFindings.prune({ ...OPTS, homes: ['/Users/jane', 'C:\\Users\\jane'] });
+    expect(has(posix)).toBe(false);
+    expect(has(win)).toBe(false);
+  });
+
+  it('deletes rule-scoped findings and agent worktrees inside a walked editor directory', () => {
+    const history = '/Users/jane/Library/Application Support/Code/User/History';
+    const [scoped] = seed({ filePath: `${history}/a/x.ts`, findings: [contextFinding] });
+    const [worktree] = seed({
+      filePath: `${history}/.claude/worktrees/w/x.ts`,
+      findings: [otherLow],
+    });
+    db.staleFindings.prune(OPTS);
+    expect(has(scoped)).toBe(false);
+    expect(has(worktree)).toBe(false);
   });
 
   it('matches a home whose name holds LIKE wildcards literally', () => {
@@ -319,6 +389,27 @@ describe('what is never deleted', () => {
     });
     db.staleFindings.prune(OPTS);
     expect(db.resolutions.latestByKey(key)?.status).toBe('dismissed');
+  });
+});
+
+describe('content hashes', () => {
+  it('forgets the hash of a deleted scan event and keeps that of a kept one', async () => {
+    const [gone] = seed({ filePath: '/Users/jane/Library/a.js', findings: [otherLow] });
+    const [kept] = seed({
+      filePath: '/Users/jane/Library/b.js',
+      findings: [otherLow, { ruleId: 'secrets/x', category: 'secret', severity: 'critical' }],
+    });
+    const hashOf = (id: string | undefined): string => {
+      const row = corpusConnection(db)
+        .prepare('SELECT content_hash AS hash FROM audit_events WHERE id = ?')
+        .get(eventOf(id)) as { hash: string };
+      return row.hash;
+    };
+    const [goneHash, keptHash] = [hashOf(gone), hashOf(kept)];
+    db.staleFindings.prune(OPTS);
+    const hashes = await db.events.contentHashes();
+    expect(hashes.has(goneHash)).toBe(false);
+    expect(hashes.has(keptHash)).toBe(true);
   });
 });
 

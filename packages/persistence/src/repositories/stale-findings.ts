@@ -2,6 +2,7 @@ import type { DatabaseSync, StatementSync } from 'node:sqlite';
 
 import { EventKind, SOURCE_TOOL } from '@akasecurity/schema';
 
+import { HOME_DATA_DIRS, keptGlobs } from '../home-data-dirs.ts';
 import { allRows, getRow } from '../internal/rows.ts';
 import { withTransaction } from '../internal/transactions.ts';
 
@@ -14,7 +15,7 @@ export interface RuleKindScope {
 export interface StaleFindingsOptions {
   /** Findings of these rules are stale on every kind outside the scope, and on folder scans. */
   readonly ruleScopes: readonly RuleKindScope[];
-  /** Home directories whose application data a folder scan skips. */
+  /** Home directories whose application data a folder scan skips (see HOME_DATA_DIRS). */
   readonly homes: readonly string[];
   /**
    * Whether a deployment could still claim unsent activity. Holds every finding
@@ -47,9 +48,6 @@ const DEFAULT_BATCH_SIZE = 500;
 const TRANSCRIPT_KIND = 'tool_call';
 const ALL_KINDS: readonly string[] = [...EventKind.options, TRANSCRIPT_KIND];
 
-// Directories under a home that hold application data.
-const HOME_DATA_DIRS = ['Library', 'AppData'];
-
 // A folder scan's event, as opposed to a plugin's worktree scan or a live write.
 const FOLDER_SCAN_SQL = `(e.event_type = '${EventKind.enum.code_change}'
    AND e.source_tool = '${SOURCE_TOOL.Cli}'
@@ -58,7 +56,11 @@ const FOLDER_SCAN_SQL = `(e.event_type = '${EventKind.enum.code_change}'
 const SKIPPED_DIR_SQL = `(${FOLDER_SCAN_SQL}
    AND (instr(replace(e.file_path, '\\', '/'), '/.claude/worktrees/') > 0
         OR EXISTS (SELECT 1 FROM json_each(:prefixes) p
-                    WHERE substr(e.file_path, 1, length(p.value)) = p.value)))`;
+                    WHERE substr(e.file_path, 1, length(p.value ->> 'prefix')) = p.value ->> 'prefix'
+                      AND NOT EXISTS (
+                        SELECT 1 FROM json_each(p.value, '$.kept') k
+                         WHERE replace(substr(e.file_path, length(p.value ->> 'prefix') + 1), '\\', '/')
+                               GLOB k.value))))`;
 
 const RULE_SCOPED_SQL = `(
    (d.rule_id || ' ' || e.event_type) IN (SELECT value FROM json_each(:staleKinds))
@@ -237,7 +239,13 @@ function paramsOf(opts: StaleFindingsOptions): Params {
         const root = home.replace(/[/\\]+$/, '');
         return root === ''
           ? []
-          : HOME_DATA_DIRS.flatMap((dir) => [`${root}/${dir}/`, `${root}\\${dir}\\`]);
+          : [...HOME_DATA_DIRS].flatMap(([dir, keptDirs]) => {
+              const kept = keptGlobs(keptDirs);
+              return [
+                { prefix: `${root}/${dir}/`, kept },
+                { prefix: `${root}\\${dir}\\`, kept },
+              ];
+            });
       }),
     ),
   };

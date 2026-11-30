@@ -18,7 +18,7 @@ const USAGE = `Usage: aka findings prune [--apply]
 Find findings the current rules and folder scan do not produce:
   - code-context findings on a kind of capture their rule does not run on
   - medium and low folder-scan findings under ~/Library, ~/AppData and
-    .claude/worktrees, secrets excepted
+    .claude/worktrees, except secrets and editors' local history and chats
 
 Never touches a secret, or a high or critical finding. Changes nothing without
 --apply, and a deletion cannot be undone.

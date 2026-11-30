@@ -316,7 +316,12 @@ export {
   RecommendedActionsCardView,
   type RecommendedActionsView,
 } from './security/RecommendedActionsCardView.tsx';
-export { ScanCoverageCardView, type ScanCoverageView } from './security/ScanCoverageCardView.tsx';
+export {
+  ScanCoverageCardView,
+  type ScanCoverageRow,
+  type ScanCoverageSection,
+  type ScanCoverageView,
+} from './security/ScanCoverageCardView.tsx';
 export { SeverityCardView, type SeveritySummaryView } from './security/SeverityCardView.tsx';
 export { SPLIT_STATUS_COLUMNS, statusHrefKey } from './security/status-columns.ts';
 export {

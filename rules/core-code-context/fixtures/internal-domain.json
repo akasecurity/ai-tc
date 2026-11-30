@@ -250,5 +250,35 @@
     "text": "hosts: a.private:5432, b.private:5432",
     "shouldMatch": true,
     "eventKind": "code_change"
+  },
+  {
+    "label": ".private host with a port in a braced config value",
+    "text": "db { host: redis.private:6379 }",
+    "shouldMatch": true,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private host with a port assigned in a block",
+    "text": "if (ok) { r = redis.private:6379 }",
+    "shouldMatch": true,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private host with a port long after an open brace",
+    "text": "x = { setup word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word redis.private:6379",
+    "shouldMatch": true,
+    "eventKind": "code_change"
+  },
+  {
+    "label": "the else branch of a ternary reads as a host with a port",
+    "text": "const v = ok ? a.private:6379 : b.private:6379;",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "expectedSpans": [
+      {
+        "start": 32,
+        "end": 41
+      }
+    ]
   }
 ]

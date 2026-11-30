@@ -411,7 +411,7 @@ export type ConfigInventoryItemType = z.infer<typeof ConfigInventoryItemType>;
 export const ConfigInventoryRequestItem = InventoryInput.extend({
   objectType: ConfigInventoryItemType,
 }).refine((item) => JSON.stringify(item).length <= CONFIG_INVENTORY_ITEM_MAX_CHARS, {
-  message: `An item may not exceed ${String(CONFIG_INVENTORY_ITEM_MAX_CHARS)} characters.`,
+  error: `An item may not exceed ${String(CONFIG_INVENTORY_ITEM_MAX_CHARS)} characters.`,
 });
 export type ConfigInventoryRequestItem = z.infer<typeof ConfigInventoryRequestItem>;
 
@@ -441,7 +441,7 @@ export const ConfigInventoryRequest = z
   })
   .refine(
     (request) => request.projectKey !== undefined || !request.items.some(isProjectScopedConfigItem),
-    { message: 'Items with project or local scope need a projectKey.', path: ['projectKey'] },
+    { error: 'Items with project or local scope need a projectKey.', path: ['projectKey'] },
   );
 export type ConfigInventoryRequest = z.infer<typeof ConfigInventoryRequest>;
 

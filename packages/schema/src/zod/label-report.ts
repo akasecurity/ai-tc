@@ -69,7 +69,7 @@ export const LabelReportRequest = z
   })
   .strict()
   .refine((r) => r.grants.length + r.dismissals.length > 0, {
-    message: 'a label report carries at least one label',
+    error: 'a label report carries at least one label',
   });
 export type LabelReportRequest = z.infer<typeof LabelReportRequest>;
 

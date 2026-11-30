@@ -669,6 +669,48 @@ describe('getSession', () => {
     );
   });
 
+  it('shows a model refusal', async () => {
+    insertSession({ id: 'R', startedAt: NOW, attributes: { harness: 'claude-code' } });
+    insertEvent({
+      id: 'R1',
+      sessionId: 'R',
+      type: 'model_refusal',
+      startedAt: NOW + 1000,
+      attributes: { model: 'gpt-x', refusal_seam: 'request' },
+    });
+    insertEvent({ id: 'R2', sessionId: 'R', type: 'model_refusal', startedAt: NOW + 2000 });
+    const session = await activity().getSession('R');
+    const refusals = (session?.events ?? []).filter((e) => e.kind === 'refusal');
+    expect(refusals).toEqual([
+      expect.objectContaining({ id: 'R1', title: 'Model refused: gpt-x', detail: 'request' }),
+      expect.objectContaining({ id: 'R2', title: 'Model refused', detail: '' }),
+    ]);
+  });
+
+  it('renders commit and refusal rows whose attributes are not strings', async () => {
+    insertSession({ id: 'N', startedAt: NOW, attributes: { harness: 'claude-code' } });
+    insertEvent({
+      id: 'N1',
+      sessionId: 'N',
+      type: 'git_commit',
+      startedAt: NOW + 1000,
+      attributes: { commit: 12345, kind: 7 },
+    });
+    insertEvent({
+      id: 'N2',
+      sessionId: 'N',
+      type: 'model_refusal',
+      startedAt: NOW + 2000,
+      attributes: { model: 5, refusal_seam: 6 },
+    });
+    const session = await activity().getSession('N');
+    expect(session?.events).toEqual([
+      expect.anything(),
+      expect.objectContaining({ id: 'N1', title: 'Commit', detail: '' }),
+      expect.objectContaining({ id: 'N2', title: 'Model refused', detail: '' }),
+    ]);
+  });
+
   it('returns null for an unknown id', async () => {
     seedSessionA();
     expect(await activity().getSession('nope')).toBeNull();

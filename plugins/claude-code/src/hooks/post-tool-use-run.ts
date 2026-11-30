@@ -171,7 +171,7 @@ export async function runPostToolUse(
       async (text) => {
         const result = await captureStamped(
           runtime,
-          { kind: 'response', sourceTool: SOURCE_TOOL.ClaudeCode, text, metadata },
+          { kind: 'response', sourceTool: SOURCE_TOOL.ClaudeCode, text, metadata, repoKey },
           scopeKey,
           { persist: 'with-findings', ...(forward === undefined ? {} : { forward }) },
         );

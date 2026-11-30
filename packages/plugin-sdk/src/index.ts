@@ -43,6 +43,8 @@ export { computeFindingKey } from './finding-key.ts';
 export type { FingerprintKey } from './fingerprint.ts';
 export {
   fingerprintValue,
+  grantFingerprint,
+  identityFingerprint,
   isCurrentKeyVersion,
   loadOrCreateFingerprintKey,
   readFingerprintKey,

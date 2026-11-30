@@ -362,6 +362,28 @@ describe('scanWorktree — re-scan resolver', () => {
     expect(insertResolution).not.toHaveBeenCalled();
   });
 
+  it('closes a prior at-rest finding an exception now covers as excepted, and does not count it', async () => {
+    write('src/a.ts', 'const owner = "EX_OWN_VALUE";');
+    openAtRestKeysForPath.mockResolvedValue(['key-a']);
+    const excepted = { ruleId: 'core-pii/email', severity: 'medium', category: 'pii' };
+    capture.mockResolvedValue({
+      action: 'log',
+      text: 'const owner = "EX_OWN_VALUE";',
+      findings: [excepted],
+      exceptedFindings: [excepted],
+      findingKeys: [],
+      exceptedFindingKeys: ['key-a'],
+    });
+
+    const summary = await scanWorktree(config, { rootDir: tmp, sourceTool: 'claude-code' });
+
+    expect(insertedResolutions()).toEqual([
+      expect.objectContaining({ findingKey: 'key-a', status: 'resolved', method: 'exception' }),
+    ]);
+    expect(summary.findings).toBe(0);
+    expect(summary.byRule).toEqual({});
+  });
+
   it('resolves a prior at-rest finding when its file has been deleted, with deleted evidence', async () => {
     const gonePath = join(tmp, 'src/gone.ts');
     scanLedger.mockResolvedValue(

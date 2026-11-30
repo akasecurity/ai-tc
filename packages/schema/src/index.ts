@@ -1,6 +1,7 @@
 export * from './drizzle/deferred-migrations.ts';
 export * from './drizzle/sqlite-ddl.ts';
 export * from './exception-scope.ts';
+export * from './grant-value.ts';
 export * from './identity.ts';
 export * from './invisible-padding.ts';
 // Curated model catalog: vendor/platform vocabulary, the builder that declares a

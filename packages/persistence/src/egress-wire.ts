@@ -37,6 +37,7 @@ export {
   respelledRepoKey,
   scopeKeyOfProjectKey,
   supersededProjectKeys,
+  typedRepoKey,
 } from './repo-key.ts';
 
 function wireCredentialRefs(hit: ResolvedEgressHit): EgressCredentialRefT[] {

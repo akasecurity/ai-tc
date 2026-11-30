@@ -76,6 +76,11 @@ export class DuplicateActiveExceptionError extends Error {
   }
 }
 
+/** One input's outcome from {@link SqliteExceptionsRepository.createMany}. */
+export type CreateManyExceptionResult =
+  | { ok: true; exception: DetectionExceptionType }
+  | { ok: false; error: DuplicateActiveExceptionError };
+
 /**
  * Thrown by {@link SqliteExceptionsRepository.getByIdPrefix} when the prefix
  * matches more than one exception. The CLI turns this into "ambiguous id, be
@@ -226,6 +231,36 @@ export class SqliteExceptionsRepository {
       const created = this.createSync(input);
       this.onChange();
       return Promise.resolve(created);
+    } catch (err) {
+      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+
+  /**
+   * Insert several grants in one transaction, with one result per input in
+   * order. An input whose value already has an active grant is refused on its
+   * own; any other failure rolls every grant back and rejects. The change
+   * callback runs once, after the commit.
+   */
+  createMany(inputs: readonly CreateExceptionInput[]): Promise<CreateManyExceptionResult[]> {
+    const results: CreateManyExceptionResult[] = [];
+    try {
+      withTransaction(
+        this.db,
+        () => {
+          for (const input of inputs) {
+            try {
+              results.push({ ok: true, exception: this.createSync(input) });
+            } catch (err) {
+              if (!(err instanceof DuplicateActiveExceptionError)) throw err;
+              results.push({ ok: false, error: err });
+            }
+          }
+        },
+        'IMMEDIATE',
+      );
+      if (results.some((r) => r.ok)) this.onChange();
+      return Promise.resolve(results);
     } catch (err) {
       return Promise.reject(err instanceof Error ? err : new Error(String(err)));
     }

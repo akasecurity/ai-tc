@@ -3,7 +3,11 @@
 import { userInfo } from 'node:os';
 
 import { maskMatch, scan } from '@akasecurity/detections';
-import type { CreateExceptionInput, FingerprintKey } from '@akasecurity/persistence';
+import type {
+  CreateExceptionInput,
+  CreateManyExceptionResult,
+  FingerprintKey,
+} from '@akasecurity/persistence';
 import {
   BLOCKED_DETECTIONS_RETENTION_MS,
   createKeyProvider,
@@ -163,25 +167,18 @@ function isDuplicateActiveException(err: unknown): boolean {
   );
 }
 
-function writeGrant(input: CreateExceptionInput): Promise<ActionResult> {
-  return db()
-    .exceptions.create(input)
-    .then((): ActionResult => ({ ok: true }))
-    .catch((err: unknown): ActionResult => {
-      if (isDuplicateActiveException(err)) {
-        return {
-          ok: false,
-          error: 'An active exception for this value already exists — revoke it first.',
-        };
-      }
-      return { ok: false, error: 'Could not create the exception.' };
-    });
-}
+const DUPLICATE_ERROR = 'An active exception for this value already exists — revoke it first.';
+const BATCH_NOT_WRITTEN_ERROR = 'Could not write the exceptions; none were granted.';
 
 async function createGrant(input: CreateExceptionInput): Promise<ActionResult> {
-  const result = await writeGrant(input);
-  if (result.ok) revalidatePath('/exceptions');
-  return result;
+  try {
+    await db().exceptions.create(input);
+  } catch (err) {
+    if (isDuplicateActiveException(err)) return { ok: false, error: DUPLICATE_ERROR };
+    return { ok: false, error: 'Could not create the exception.' };
+  }
+  revalidatePath('/exceptions');
+  return { ok: true };
 }
 
 /**
@@ -365,11 +362,18 @@ export async function approveBlockedBatch(
     else byValue.set(valueKey, { entry, references: [reference] });
   }
 
-  for (const { entry, references } of byValue.values()) {
-    const result = await writeGrant(grantFromEntry(entry, terms));
-    if (result.ok) granted.push(...references);
-    else
-      failures.push(...references.map((reference) => ({ reference, error: result.error ?? '' })));
+  const groups = [...byValue.values()];
+  let results: CreateManyExceptionResult[];
+  try {
+    results = await db().exceptions.createMany(
+      groups.map(({ entry }) => grantFromEntry(entry, terms)),
+    );
+  } catch {
+    return { ok: false, error: BATCH_NOT_WRITTEN_ERROR, granted: [], failures };
+  }
+  for (const [i, { references }] of groups.entries()) {
+    if (results[i]?.ok) granted.push(...references);
+    else failures.push(...references.map((reference) => ({ reference, error: DUPLICATE_ERROR })));
   }
 
   if (granted.length > 0) revalidatePath('/exceptions');

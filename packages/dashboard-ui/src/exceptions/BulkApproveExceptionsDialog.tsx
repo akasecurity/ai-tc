@@ -71,7 +71,9 @@ export function BulkApproveExceptionsDialog({
   const count = entries.length;
   const noun = count === 1 ? 'detection' : 'detections';
 
+  // Stays open while a submission is in flight, so its result is always shown.
   const close = () => {
+    if (busy) return;
     setScope(null);
     setReason('');
     setMethod(null);
@@ -158,7 +160,7 @@ export function BulkApproveExceptionsDialog({
         </DialogBody>
 
         <DialogFooter>
-          <Button variant="ghost" tone="neutral" size="sm" onClick={close}>
+          <Button variant="ghost" tone="neutral" size="sm" onClick={close} disabled={busy}>
             Cancel
           </Button>
           <Button

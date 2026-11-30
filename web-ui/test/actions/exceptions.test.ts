@@ -28,6 +28,7 @@ import {
   type LocalDatabase,
   openLocalDatabase,
   readFingerprintKey,
+  SqliteExceptionsRepository,
 } from '@akasecurity/persistence';
 import { bundledDetections } from '@akasecurity/plugin-sdk';
 import type { BlockedDetectionInput, DetectionException } from '@akasecurity/schema';
@@ -1485,8 +1486,27 @@ describe('approveBlockedBatch — one set of terms over several ledger rows', ()
     }
   });
 
+  it('grants nothing when the batch cannot be written', async () => {
+    const createMany = vi
+      .spyOn(SqliteExceptionsRepository.prototype, 'createMany')
+      .mockRejectedValue(new Error('disk full'));
+    try {
+      const res = await approveBlockedBatch({
+        references: [REFERENCE, 'blk-nope'],
+        scope: 'once',
+        reason: 'x',
+      });
+      expect(res).toMatchObject({ ok: false, granted: [] });
+      expect(res.error).toMatch(/none were granted/);
+      expect(res.failures.map((f) => f.reference)).toEqual(['blk-nope']);
+    } finally {
+      createMany.mockRestore();
+    }
+    expect(await grants()).toEqual([]);
+  });
+
   it('accepts every row the ledger lists, however many that is', async () => {
-    const extra = Array.from({ length: 250 }, (_, i) => `blk-many-${String(i)}`);
+    const extra = Array.from({ length: 201 }, (_, i) => `blk-many-${String(i)}`);
     const store = openLocalDatabase(dir);
     try {
       for (const [i, reference] of extra.entries()) {

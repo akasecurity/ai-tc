@@ -190,7 +190,7 @@ describe('the bulk grant dialog', () => {
   let submissions: BulkApproveSubmission[];
   let openChanges: boolean[];
 
-  function render(failures: BulkApproveFailure[] = []): void {
+  function render(failures: BulkApproveFailure[] = [], busy = false): void {
     renderRoot(
       mounted.root,
       <BulkApproveExceptionsDialog
@@ -203,6 +203,7 @@ describe('the bulk grant dialog', () => {
           submissions.push(s);
         }}
         failures={failures}
+        busy={busy}
       />,
     );
   }
@@ -266,6 +267,21 @@ describe('the bulk grant dialog', () => {
     const items = [...document.querySelectorAll('[aria-label="Selected detections"] li')];
     expect(items[0]?.textContent).not.toContain('already exists');
     expect(items[1]?.textContent).toContain('already exists');
+  });
+
+  it('cannot be dismissed while a submission is in flight', () => {
+    render([], true);
+    expect(button(/^Cancel$/)?.disabled).toBe(true);
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(openChanges).toEqual([]);
+
+    render([], false);
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(openChanges).toEqual([false]);
   });
 
   it('clears what was entered when cancelled', () => {

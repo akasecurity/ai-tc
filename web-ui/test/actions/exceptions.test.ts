@@ -1485,6 +1485,26 @@ describe('approveBlockedBatch — one set of terms over several ledger rows', ()
     }
   });
 
+  it('accepts every row the ledger lists, however many that is', async () => {
+    const extra = Array.from({ length: 250 }, (_, i) => `blk-many-${String(i)}`);
+    const store = openLocalDatabase(dir);
+    try {
+      for (const [i, reference] of extra.entries()) {
+        await store.exceptions.recordBlocked(
+          otherEntry({ reference, valueFingerprint: String(i).padStart(64, '0') }),
+        );
+      }
+    } finally {
+      store.close();
+    }
+    resetSingleton();
+
+    const references = [REFERENCE, OTHER, ...extra];
+    const res = await approveBlockedBatch({ references, scope: '1h', reason: 'x' });
+    expect(res).toEqual({ ok: true, granted: references, failures: [] });
+    expect(await grants()).toHaveLength(references.length);
+  });
+
   it('grants the rows it can and names each one it cannot, with its reason', async () => {
     const res = await approveBlockedBatch({
       references: [REFERENCE, 'blk-nope'],

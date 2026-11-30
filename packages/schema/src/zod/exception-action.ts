@@ -38,16 +38,14 @@ export const ApproveBlockedInput = z.object({
 });
 export type ApproveBlockedInput = z.infer<typeof ApproveBlockedInput>;
 
-/** The most ledger rows one `approveBlockedBatch` call may grant. */
-export const APPROVE_BATCH_MAX = 200;
-
 /**
  * `approveBlockedBatch` — one scope, reason and label applied to several
- * blocked-ledger rows. A permanent scope carries one retyped masked value per
- * reference, keyed by that reference.
+ * blocked-ledger rows. The number of references is not capped: the ledger lists
+ * without a limit, and every row it lists can be selected. A permanent scope
+ * carries one retyped masked value per reference, keyed by that reference.
  */
 export const ApproveBlockedBatchInput = z.object({
-  references: z.array(z.string()).min(1).max(APPROVE_BATCH_MAX),
+  references: z.array(z.string()).min(1),
   scope: z.string(),
   reason: z.string(),
   confirmations: z.record(z.string(), z.string()).optional(),

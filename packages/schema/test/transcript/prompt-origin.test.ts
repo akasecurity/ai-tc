@@ -31,13 +31,28 @@ describe('promptOrigin', () => {
     expect(promptOrigin('<agent-message from="a">x', 'claude-code').origin).toBe('subagent_report');
   });
 
-  it('reads a subagent report as text nobody typed', () => {
+  it('returns an agent message apart from any context', () => {
     const text = '<agent-message from="a">x</agent-message>';
     expect(promptOrigin(text, 'claude-code')).toEqual({
       origin: 'subagent_report',
-      contextText: text,
-      typedText: '',
+      contextText: null,
+      typedText: text,
     });
+  });
+
+  it('reads an agent message behind reminder blocks as a subagent report', () => {
+    const message = '<agent-message from="a">x';
+    expect(promptOrigin(`\n${REMINDER}\n${REMINDER}\n ${message}`, 'claude-code')).toEqual({
+      origin: 'subagent_report',
+      contextText: `${REMINDER}\n${REMINDER}`,
+      typedText: message,
+    });
+  });
+
+  it('keeps a prompt that mentions an agent message after typed text as the user', () => {
+    const message = '<agent-message from="a">x';
+    expect(promptOrigin(`${REMINDER} see ${message}`, 'claude-code').origin).toBe('user');
+    expect(promptOrigin(`<system-reminder>y ${message}`, 'claude-code').origin).toBe('user');
   });
 
   it('needs the space after the agent message tag name', () => {

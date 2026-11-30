@@ -2,8 +2,9 @@ import { SOURCE_TOOL, type SourceTool } from '../zod/harness-map.ts';
 
 export interface PromptOrigin {
   origin: 'user' | 'context' | 'subagent_report';
-  /** The text nobody typed, or null when there is none. */
+  /** The injected blocks the text begins with, or null when there are none. */
   contextText: string | null;
+  /** What follows the context: the person's text, or the agent message itself. */
   typedText: string;
 }
 
@@ -37,23 +38,25 @@ function reminderEnd(text: string, from: number): number {
  * block that never closes counts as typed, so no typed text is folded away.
  */
 export function promptOrigin(text: string, sourceTool: SourceTool | null): PromptOrigin {
-  const typed: PromptOrigin = { origin: 'user', contextText: null, typedText: text };
-  if (sourceTool !== SOURCE_TOOL.ClaudeCode) return typed;
-
-  const start = skipSpace(text, 0);
-  if (text.startsWith(AGENT_MESSAGE, start)) {
-    return { origin: 'subagent_report', contextText: text, typedText: '' };
+  if (sourceTool !== SOURCE_TOOL.ClaudeCode) {
+    return { origin: 'user', contextText: null, typedText: text };
   }
 
+  const start = skipSpace(text, 0);
   let contextEnd = start;
   let next = start;
   for (let end = reminderEnd(text, next); end !== -1; end = reminderEnd(text, next)) {
     contextEnd = end;
     next = skipSpace(text, end);
   }
-  if (contextEnd === start) return typed;
-  const contextText = text.slice(start, contextEnd);
-  return next === text.length
-    ? { origin: 'context', contextText, typedText: '' }
-    : { origin: 'user', contextText, typedText: text.slice(next) };
+  const contextText = contextEnd === start ? null : text.slice(start, contextEnd);
+  const rest = contextText === null ? text : text.slice(next);
+  if (text.startsWith(AGENT_MESSAGE, next)) {
+    return { origin: 'subagent_report', contextText, typedText: rest };
+  }
+  return {
+    origin: contextText !== null && rest === '' ? 'context' : 'user',
+    contextText,
+    typedText: rest,
+  };
 }

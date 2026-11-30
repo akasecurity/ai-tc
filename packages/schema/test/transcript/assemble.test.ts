@@ -683,6 +683,8 @@ describe('part text', () => {
       ['b', null],
     ]);
     expect(parts({ attributes: { target: 'c' } })).toEqual([['c', null]]);
+    expect(parts({ attributes: { target: 'c', detail: 'd' } })).toEqual([['d', null]]);
+    expect(parts({ attributes: { target: 'c', detail: ' ' } })).toEqual([['c', null]]);
     expect(parts({ expired: true })).toEqual([[null, 'expired']]);
     expect(parts({})).toEqual([]);
   });
@@ -730,7 +732,7 @@ describe('turns', () => {
     expect(turns[0]?.steps.map((s) => s.kind)).toEqual(['context', 'subagent_report']);
   });
 
-  it('covers the time of every row it holds', () => {
+  it('starts at its first step and ends at its latest row', () => {
     const turns = assembleTranscript(
       [
         prompt('a', { occurredAtMs: T0 + 10 }),
@@ -742,9 +744,21 @@ describe('turns', () => {
       opts,
     );
     expect(turns.map((t) => [t.startedAt, t.endedAt])).toEqual([
-      [at(5), at(500)],
+      [at(10), at(500)],
       [at(100), at(100)],
     ]);
+  });
+
+  it('starts a turn with no opener at the time of its first step', () => {
+    const [turn] = assembleTranscript(
+      [
+        use('1', 'x', { occurredAtMs: T0 + 1 }),
+        call('1', {}, { occurredAtMs: T0 + 3 }),
+        result('1', 'y', { occurredAtMs: T0 + 5 }),
+      ],
+      opts,
+    );
+    expect([turn?.startedAt, turn?.endedAt]).toEqual([at(3), at(5)]);
   });
 
   it('counts the findings of its opener and steps after merging', () => {

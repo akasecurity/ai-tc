@@ -218,7 +218,7 @@ function recordParts(row: TranscriptRow): TranscriptPart[] {
   const parts: TranscriptPart[] = [];
   if (row.expired) parts.push(absentPart('input', 'expired'));
   else if (row.content !== null) parts.push(textPart('input', row.content));
-  const detail = textAttribute(row, 'target', 'detail');
+  const detail = textAttribute(row, 'detail', 'target');
   if (detail !== null) parts.push(textPart('input', detail));
   return parts;
 }
@@ -361,7 +361,6 @@ function compareRows(a: TranscriptRow, b: TranscriptRow): number {
 interface Placed {
   step: TranscriptStep;
   anchor: TranscriptRow;
-  fromMs: number;
   toMs: number;
 }
 
@@ -370,7 +369,7 @@ function buildTurn(placed: readonly Placed[], first: Placed): TranscriptTurn {
   const steps = placed.map(({ step }) => step);
   return {
     id: first.step.id,
-    startedAt: epochMillisToIso(placed.reduce((ms, p) => Math.min(ms, p.fromMs), first.fromMs)),
+    startedAt: first.step.occurredAt,
     endedAt: epochMillisToIso(placed.reduce((ms, p) => Math.max(ms, p.toMs), first.toMs)),
     opener,
     steps: opener === null ? steps : steps.slice(1),
@@ -393,7 +392,6 @@ export function assembleTranscript(
     placed.push({
       step: buildStep(group, anchor, opts),
       anchor: anchor.row,
-      fromMs: first.row.occurredAtMs,
       toMs: last.row.occurredAtMs,
     });
   }

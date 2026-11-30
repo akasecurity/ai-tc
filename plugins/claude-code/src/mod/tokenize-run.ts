@@ -207,7 +207,15 @@ async function tokenize(stdin: string): Promise<HelperRun> {
     const metadata = baseMetadata(hookInput);
     if (!isRow || rowDoor === undefined) return metadata;
     const agentId = getString(rowInput as Record<string, unknown>, 'agentId');
-    return { ...metadata, origin: originOfRow(rowDoor, agentId) };
+    const toolUseId =
+      rowDoor === 'tool-result'
+        ? toolUseIdOf((rowInput as Record<string, unknown>).tool_use_id)
+        : undefined;
+    return {
+      ...metadata,
+      origin: originOfRow(rowDoor, agentId),
+      ...(toolUseId === undefined ? {} : { toolUseId }),
+    };
   };
   const decideText = (subject: string) =>
     captureDeferredStamped(

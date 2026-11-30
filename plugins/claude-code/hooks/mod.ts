@@ -342,6 +342,7 @@ async function rewriteWithHelper(
   text: string,
   door?: string,
   event?: object,
+  toolUseId?: string,
 ): Promise<HelperAnswer | null> {
   try {
     const script = helperScript($.plugin.root, 'mod-tokenize.js');
@@ -357,7 +358,15 @@ async function rewriteWithHelper(
         text,
         sessionId,
         cwd: await captureCwd($, event),
-        ...(door === undefined ? {} : { row: { door, ...agentOf(event) } }),
+        ...(door === undefined
+          ? {}
+          : {
+              row: {
+                door,
+                ...agentOf(event),
+                ...(toolUseId === undefined ? {} : { tool_use_id: toolUseId }),
+              },
+            }),
       }),
       timeoutMs: HELPER_TIMEOUT_MS,
     });
@@ -385,11 +394,12 @@ async function rewriteRowText(
   text: string,
   door: string,
   row: object,
+  toolUseId?: string,
 ): Promise<string | null> {
   if (text === '') return null;
   const plan = planRowWith(text, policy);
   if (plan.values.length === 0) return null;
-  const answer = await rewriteWithHelper($, text, door, row);
+  const answer = await rewriteWithHelper($, text, door, row, toolUseId);
   // The widgets update apart: a host call that hangs never holds the row.
   if (answer !== null) void takeFindings($, answer.findings);
   if (answer === null || plan.values.some((value) => answer.text.includes(value))) return null;
@@ -416,9 +426,11 @@ async function backstopRow(
         changed = true;
       }
     } else if (block.type === 'tool_result' && row.door === 'tool-result') {
+      const id = (block as { tool_use_id?: unknown }).tool_use_id;
+      const toolUseId = typeof id === 'string' ? id : undefined;
       const inner = block.content;
       if (typeof inner === 'string') {
-        const text = await rewriteRowText($, policy, inner, row.door, row);
+        const text = await rewriteRowText($, policy, inner, row.door, row, toolUseId);
         if (text === null) content.push(block);
         else {
           content.push({ ...block, content: text });
@@ -430,7 +442,7 @@ async function backstopRow(
         for (const part of inner as { type?: unknown; text?: unknown }[]) {
           const text =
             part.type === 'text' && typeof part.text === 'string'
-              ? await rewriteRowText($, policy, part.text, row.door, row)
+              ? await rewriteRowText($, policy, part.text, row.door, row, toolUseId)
               : null;
           if (text === null) parts.push(part);
           else {
@@ -765,6 +777,7 @@ async function decideToolCallWithHelper(
   input: Record<string, unknown>,
   event?: object,
 ): Promise<ToolCallAnswer | null> {
+  const id = (event as { tool_use_id?: unknown } | undefined)?.tool_use_id;
   try {
     const script = helperScript($.plugin.root, 'mod-tool-call.js');
     let sessionId: string | undefined;
@@ -774,7 +787,14 @@ async function decideToolCallWithHelper(
       sessionId = undefined;
     }
     const run = await $.process.run(['node', script], {
-      stdin: JSON.stringify({ v: 1, tool, input, sessionId, cwd: await captureCwd($, event) }),
+      stdin: JSON.stringify({
+        v: 1,
+        tool,
+        input,
+        ...(typeof id === 'string' ? { tool_use_id: id } : {}),
+        sessionId,
+        cwd: await captureCwd($, event),
+      }),
       timeoutMs: HELPER_TIMEOUT_MS,
     });
     return run.exitCode === 0 ? parseToolCallAnswer(run.stdout) : null;

@@ -93,6 +93,30 @@ describe('the origin of a conversation row', () => {
   });
 });
 
+describe('the id of the call a tool-result row answers', () => {
+  it('is stamped on a tool-result row', async () => {
+    await helper({ door: 'tool-result', tool_use_id: 'toolu_9' });
+    const recorded = attrsOfRecorded();
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]?.tool_use_id).toBe('toolu_9');
+  });
+
+  it('is not stamped on another door', async () => {
+    await helper({ door: 'attachment', tool_use_id: 'toolu_9' });
+    const recorded = attrsOfRecorded();
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).not.toHaveProperty('tool_use_id');
+  });
+
+  it.each([['x'.repeat(201)], ['  '], [7]])('is left off when it is %j', async (id) => {
+    await helper({ door: 'tool-result', tool_use_id: id });
+    const recorded = attrsOfRecorded();
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({ origin: 'tool_output' });
+    expect(recorded[0]).not.toHaveProperty('tool_use_id');
+  });
+});
+
 describe('a forwarded tool result', () => {
   function forwardEverything(): void {
     mkdirSync(dataDir, { recursive: true });

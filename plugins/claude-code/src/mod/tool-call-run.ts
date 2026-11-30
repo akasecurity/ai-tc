@@ -69,6 +69,7 @@ async function toolCall(stdin: string): Promise<HelperRun> {
     {
       tool_name: tool,
       tool_input: toolInput,
+      tool_use_id: input.tool_use_id,
       session_id: sessionId,
       cwd: getString(input, 'cwd'),
       transcript_path: locateSessionTranscript(config, sessionId),

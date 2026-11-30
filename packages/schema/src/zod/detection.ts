@@ -277,7 +277,7 @@ export type ListLibraryResponse = z.infer<typeof ListLibraryResponse>;
 export const ImportDetectionRequest = z
   .object({
     libraryId: z.string().refine((v) => /^[^/]+\/[^/]+$/.test(v), {
-      message: 'libraryId must be in namespace/packId format',
+      error: 'libraryId must be in namespace/packId format',
     }),
   })
   .meta({ id: 'ImportDetectionRequest' });

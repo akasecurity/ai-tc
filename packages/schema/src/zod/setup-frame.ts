@@ -17,7 +17,7 @@ export const CalibrationCounts = z
     routine: z.number().int().nonnegative(),
   })
   .refine((c) => c.total === c.important + c.routine, {
-    message: 'total must equal important + routine',
+    error: 'total must equal important + routine',
     path: ['total'],
   });
 export type CalibrationCounts = z.infer<typeof CalibrationCounts>;
@@ -199,12 +199,12 @@ export const SetupHandoffOffer = z
   .refine(
     (o) => o.options.some((opt) => opt.id === 'enter-remediation') === (o.liveKeys ?? 0) > 0,
     {
-      message: 'the chain-entry option is present exactly when liveKeys > 0',
+      error: 'the chain-entry option is present exactly when liveKeys > 0',
       path: ['options'],
     },
   )
   .refine((o) => (o.liveKeys ?? 0) <= o.worthALook, {
-    message: 'liveKeys is a subset of worthALook and cannot exceed it',
+    error: 'liveKeys is a subset of worthALook and cannot exceed it',
     path: ['liveKeys'],
   });
 export type SetupHandoffOffer = z.infer<typeof SetupHandoffOffer>;

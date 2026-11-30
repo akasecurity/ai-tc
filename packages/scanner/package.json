@@ -15,11 +15,11 @@
   "dependencies": {
     "@akasecurity/plugin-runtime": "workspace:*",
     "@akasecurity/plugin-sdk": "workspace:*",
-    "ignore": "^7.0.16"
+    "ignore": "^7.0.17"
   },
   "devDependencies": {
     "@akasecurity/eslint-config": "workspace:*",
-    "@types/node": "^25.9.9",
+    "@types/node": "^25.9.12",
     "@vitest/coverage-v8": "^4.1.12",
     "eslint": "^9.39.5",
     "typescript": "^5.8.0",

@@ -472,8 +472,12 @@ describe('listSessions', () => {
       attributes: { commit: 'c0ffee12'.repeat(5), kind: 'cherry_pick' },
     });
 
+    const byTitle = await activity().listSessions({ limit: 50, q: 'Commit c0ffee12c' });
+    expect(byTitle.items.map((s) => s.id)).toEqual(['B']);
     const bySha = await activity().listSessions({ limit: 50, q: 'c0ffee12c' });
     expect(bySha.items.map((s) => s.id)).toEqual(['B']);
+    const byFullSha = await activity().listSessions({ limit: 50, q: 'c0ffee12'.repeat(5) });
+    expect(byFullSha.items.map((s) => s.id)).toEqual(['B']);
     const byKind = await activity().listSessions({ limit: 50, q: 'cherry_pick' });
     expect(byKind.items.map((s) => s.id)).toEqual(['B']);
 
@@ -493,6 +497,11 @@ describe('listSessions', () => {
       attributes: { model: 'refused-model-x', refusal_seam: 'seam-y' },
     });
 
+    const byTitle = await activity().listSessions({
+      limit: 50,
+      q: 'Model refused: refused-model-x',
+    });
+    expect(byTitle.items.map((s) => s.id)).toEqual(['B']);
     const byModel = await activity().listSessions({ limit: 50, q: 'refused-model' });
     expect(byModel.items.map((s) => s.id)).toEqual(['B']);
     const bySeam = await activity().listSessions({ limit: 50, q: 'seam-y' });
@@ -748,21 +757,26 @@ describe('getSession', () => {
     ]);
   });
 
-  it('renders commit and refusal rows whose attributes are not strings', async () => {
+  it.each([
+    ['numbers', 7],
+    ['objects', { a: 1 }],
+    ['arrays', ['a']],
+    ['booleans', true],
+  ])('renders commit and refusal rows whose attributes are %s', async (_, value) => {
     insertSession({ id: 'N', startedAt: NOW, attributes: { harness: 'claude-code' } });
     insertEvent({
       id: 'N1',
       sessionId: 'N',
       type: 'git_commit',
       startedAt: NOW + 1000,
-      attributes: { commit: 12345, kind: 7 },
+      attributes: { commit: value, kind: value },
     });
     insertEvent({
       id: 'N2',
       sessionId: 'N',
       type: 'model_refusal',
       startedAt: NOW + 2000,
-      attributes: { model: 5, refusal_seam: 6 },
+      attributes: { model: value, refusal_seam: value },
     });
     const session = await activity().getSession('N');
     expect(session?.events).toEqual([

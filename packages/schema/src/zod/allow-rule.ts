@@ -6,9 +6,9 @@
 // (DetectionException) still covers "this exact value".
 import * as z from 'zod';
 
-import { isRepoShapedScopeKey } from './agent-scope.ts';
 import { ExceptionConditions } from './exception.ts';
 import { DetectionCategory } from './finding.ts';
+import { isRepoShapedScopeKey } from './repo-scope-key.ts';
 
 /** The four facts about yourself an identity rule can hold. */
 export const IdentityAttribute = z.enum(['email', 'phone', 'name', 'address']);

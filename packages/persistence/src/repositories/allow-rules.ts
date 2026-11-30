@@ -165,7 +165,9 @@ export class SqliteAllowRulesRepository {
       });
     } catch (err) {
       // Another process wrote the same rule after the check above.
-      if (!isUniqueConstraintError(err)) return Promise.reject(err);
+      if (!isUniqueConstraintError(err)) {
+        return Promise.reject(err instanceof Error ? err : new Error('allow rule write failed'));
+      }
       const winner = this.findActiveStmt.get({ matcher, conditions }) as { id: string } | undefined;
       return Promise.reject(new DuplicateAllowRuleError(winner?.id ?? id));
     }

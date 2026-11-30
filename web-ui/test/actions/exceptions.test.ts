@@ -24,6 +24,7 @@ import {
   dataDir,
   dbSidecars,
   fingerprintValue,
+  grantFingerprint,
   loadOrCreateFingerprintKey,
   type LocalDatabase,
   openLocalDatabase,
@@ -777,6 +778,115 @@ describe('addException — the reason as a label', () => {
       scope: 'once',
       reason: 'x',
       method: 'redetected',
+    });
+    expect(res.ok).toBe(false);
+    expect(await grants()).toHaveLength(0);
+  });
+});
+
+describe('scoping a grant to one repository', () => {
+  beforeEach(() => {
+    resetSingleton();
+  });
+
+  it('addException narrows the grant to the named repository, trimmed', async () => {
+    const res = await addException({
+      ruleId: RULE_ID,
+      value: VALUE,
+      scope: 'once',
+      reason: 'x',
+      repo: '  github.com/acme/payments-api ',
+    });
+    expect(res.ok).toBe(true);
+    expect((await grants())[0]?.conditions).toEqual({ repo: 'github.com/acme/payments-api' });
+  });
+
+  it.each(['payments-api', 'acme/payments-api', 'src/acme/payments-api'])(
+    'addException refuses %s, which names no one repository',
+    async (repo) => {
+      const res = await addException({
+        ruleId: RULE_ID,
+        value: VALUE,
+        scope: 'once',
+        reason: 'x',
+        repo,
+      });
+      expect(res.ok).toBe(false);
+      expect(res.error).toMatch(/Name one repository/);
+      expect(await grants()).toHaveLength(0);
+    },
+  );
+
+  it('approveBlocked refuses blocked-repo for a bare name an older build recorded', async () => {
+    await seedBlocked(ledgerEntry({ repo: 'payments-api' }));
+    resetSingleton();
+    const res = await approveBlocked({
+      reference: REFERENCE,
+      scope: 'once',
+      reason: 'x',
+      where: 'blocked-repo',
+    });
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/^No repository is recorded/);
+    expect(await grants()).toHaveLength(0);
+  });
+
+  it('addException leaves a blank repository as no narrowing at all', async () => {
+    const res = await addException({
+      ruleId: RULE_ID,
+      value: VALUE,
+      scope: 'once',
+      reason: 'x',
+      repo: '  ',
+    });
+    expect(res.ok).toBe(true);
+    expect((await grants())[0]?.conditions).toBeNull();
+  });
+
+  it('approveBlocked with blocked-repo narrows to the repository the block was recorded in', async () => {
+    await seedBlocked(ledgerEntry({ repo: 'github.com/acme/payments-api' }));
+    resetSingleton();
+    const res = await approveBlocked({
+      reference: REFERENCE,
+      scope: 'once',
+      reason: 'x',
+      where: 'blocked-repo',
+    });
+    expect(res.ok).toBe(true);
+    expect((await grants())[0]?.conditions).toEqual({ repo: 'github.com/acme/payments-api' });
+  });
+
+  it('approveBlocked refuses blocked-repo for a block recorded outside any repository', async () => {
+    await seedBlocked(ledgerEntry({ repo: null }));
+    resetSingleton();
+    const res = await approveBlocked({
+      reference: REFERENCE,
+      scope: 'once',
+      reason: 'x',
+      where: 'blocked-repo',
+    });
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/^No repository is recorded/);
+    expect(await grants()).toHaveLength(0);
+  });
+
+  it('approveBlocked without where grants everywhere, as before', async () => {
+    await seedBlocked(ledgerEntry({ repo: 'github.com/acme/payments-api' }));
+    resetSingleton();
+    expect((await approveBlocked({ reference: REFERENCE, scope: 'once', reason: 'x' })).ok).toBe(
+      true,
+    );
+    expect((await grants())[0]?.conditions).toBeNull();
+  });
+
+  it('approveBlocked refuses a where it does not know, writing nothing', async () => {
+    await seedBlocked(ledgerEntry({ repo: 'github.com/acme/payments-api' }));
+    resetSingleton();
+    const res = await approveBlocked({
+      reference: REFERENCE,
+      scope: 'once',
+      reason: 'x',
+      where: 'everywhere-else' as never,
     });
     expect(res.ok).toBe(false);
     expect(await grants()).toHaveLength(0);
@@ -2116,4 +2226,28 @@ describe('the untyped wire — every mutating action parses its whole input', ()
       expect(await grants()).toHaveLength(0);
     },
   );
+});
+
+describe('addException — email grants cover every spelling', () => {
+  beforeEach(() => {
+    resetSingleton();
+  });
+
+  it('fingerprints the canonical form of the address it is given', async () => {
+    // Built from parts so no address sits in this file as a literal.
+    const at = String.fromCharCode(64);
+    const mixed = ['Alice', at, 'Example.COM'].join('');
+    const lower = ['alice', at, 'example.com'].join('');
+    const res = await addException({
+      ruleId: 'core-pii/email',
+      value: mixed,
+      scope: 'once',
+      reason: 'x',
+    });
+    expect(res.ok).toBe(true);
+    const key = loadOrCreateFingerprintKey(dir);
+    expect((await grants())[0]?.valueFingerprint).toBe(
+      grantFingerprint(key, 'core-pii/email', lower),
+    );
+  });
 });

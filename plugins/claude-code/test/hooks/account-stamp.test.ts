@@ -385,6 +385,7 @@ describe('a scoped attachment with no work-subscription setting, signed in to a 
       expect(recorded).toHaveLength(1);
       expect(isAgentKeyFor(recorded[0]?.scopeKey, dev.workOrg)).toBe(true);
       expect(forwarded()).toBe(1);
+      expect(dev.ledgerRepos()).toEqual([PERSONAL_KEY]);
       expect(dev.learnedKeys()).toEqual([`claude:${dev.workOrg}`]);
       expect(failOpen.count).not.toHaveBeenCalled();
       expect(workViews(t.sessionId)).toBe(viewsBefore + 1);
@@ -446,6 +447,7 @@ describe('a scoped attachment with no work-subscription setting, signed in to a 
     expect(recorded).toHaveLength(1);
     expect(isAgentKeyFor(recorded[0]?.scopeKey, dev.workOrg)).toBe(true);
     expect(forwarded()).toBe(1);
+    expect(dev.ledgerRepos()).toEqual([PERSONAL_KEY]);
     expect(dev.learnedKeys()).toEqual([`claude:${dev.workOrg}`]);
   });
 

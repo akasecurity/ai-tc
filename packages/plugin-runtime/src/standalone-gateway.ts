@@ -403,11 +403,20 @@ export class StandaloneDataGateway
     // absent key simply means no grants to ship. Minting here would put a key
     // file on every install that pulls a bundle, exceptions user or not.
     let exceptions: PolicyBundle['exceptions'];
+    let keyVersion: number | null = null;
     try {
       const key = this.dataDir ? readFingerprintKey(this.dataDir) : null;
+      keyVersion = key?.version ?? null;
       exceptions = key ? await this.db.exceptions.activeBundleEntries(key.version) : undefined;
     } catch {
       exceptions = undefined;
+    }
+    // Fail secure the same way: a read error ships no allow rules.
+    let allowRules: PolicyBundle['allowRules'];
+    try {
+      allowRules = await this.db.allowRules.activeBundleEntries(keyVersion);
+    } catch {
+      allowRules = undefined;
     }
     return {
       version: 'local',
@@ -421,6 +430,7 @@ export class StandaloneDataGateway
       ...(installed ? { rulesComplete: true } : {}),
       ...(installed ? { ruleVersions: Object.fromEntries(installed.ruleVersions) } : {}),
       ...(exceptions !== undefined ? { exceptions } : {}),
+      ...(allowRules !== undefined && allowRules.length > 0 ? { allowRules } : {}),
       customKeywords,
       fetchedAt: new Date().toISOString(),
     };
@@ -435,6 +445,10 @@ export class StandaloneDataGateway
 
   recordBlockedDetection(entry: BlockedDetectionInput): Promise<void> {
     return this.db.exceptions.recordBlocked(entry);
+  }
+
+  recordAllowRuleUse(ids: readonly string[]): Promise<void> {
+    return this.db.allowRules.recordUse(ids);
   }
 
   // Retention sweep over TERMINAL exception rows (revoked / expired / budget

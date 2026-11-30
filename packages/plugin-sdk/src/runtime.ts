@@ -4,6 +4,7 @@ import type { MatchResult, ScanContext } from '@akasecurity/detections';
 import { getLoadedRules, maskMatch, redact, withVariableNames } from '@akasecurity/detections';
 import type {
   ActionTaken,
+  AllowRuleBundleEntry,
   DetectedFindingWithKey,
   EventMetadata,
   ExceptedHit,
@@ -15,11 +16,14 @@ import type {
 } from '@akasecurity/schema';
 import {
   builtinPolicyToAction,
+  CANONICAL_GRANT_RULES,
   isActionAtLeast,
+  isRepoShapedScopeKey,
   strongerAction,
   strongerRedactFallback,
 } from '@akasecurity/schema';
 
+import { conditionsMatch, matchAllowRules } from './allow-rule-match.ts';
 import type { AtRestVault } from './at-rest-vault.ts';
 import { composeAtRestContent, isScanVaultable } from './at-rest-vault.ts';
 import type { DataGateway } from './data-gateway.ts';
@@ -28,7 +32,12 @@ import { buildIngestEvent, contentHashOf } from './events.ts';
 import { createFindingLocator, evidenceLookup } from './finding-context.ts';
 import { computeFindingKey } from './finding-key.ts';
 import type { FingerprintKey } from './fingerprint.ts';
-import { fingerprintValue, loadOrCreateFingerprintKey, readFingerprintKey } from './fingerprint.ts';
+import {
+  fingerprintValue,
+  grantFingerprint,
+  loadOrCreateFingerprintKey,
+  readFingerprintKey,
+} from './fingerprint.ts';
 import { cutForForward, reviewCandidatesOf } from './forward-cut.ts';
 import type { GuardedScanDependencies, GuardedScanner } from './guarded-scan.ts';
 import { createGuardedScanner } from './guarded-scan.ts';
@@ -138,6 +147,9 @@ function elapsedMs(startedAt: number | undefined): number | undefined {
 interface ExceptionEvalContext {
   sourceTool?: SourceTool | undefined;
   metadata?: EventMetadata | undefined;
+  // The repository identity a `repo` condition is compared with: the capture's
+  // `repoKey`, else its `scopeKey`.
+  repoKey?: string | undefined;
   // Grant ids whose use was ALREADY spent by this same capture's pointer
   // crossing. A matching entry suppresses without consuming and without the
   // budget re-check — the budget was spent by the crossing that revealed the
@@ -152,21 +164,6 @@ interface ExceptionEvalContext {
 function entryIsActive(entry: ExceptionBundleEntry, now: number): boolean {
   if (entry.expiresAt !== null && Date.parse(entry.expiresAt) <= now) return false;
   if (entry.maxUses !== null && entry.useCount >= entry.maxUses) return false;
-  return true;
-}
-
-// Every PRESENT condition must match the capture context. A condition with no
-// corresponding fact (processText has no metadata; nothing carries a provider
-// yet) is a NON-match: an absent fact never satisfies a narrowing the approver
-// asked for.
-function conditionsMatch(
-  conditions: ExceptionBundleEntry['conditions'],
-  ctx: ExceptionEvalContext,
-): boolean {
-  if (conditions === null) return true;
-  if (conditions.repo !== undefined && conditions.repo !== ctx.metadata?.repo) return false;
-  if (conditions.sourceTool !== undefined && conditions.sourceTool !== ctx.sourceTool) return false;
-  if (conditions.provider !== undefined) return false;
   return true;
 }
 
@@ -383,6 +380,7 @@ export function createPluginRuntime(
   // is known (see ensureInitialized).
   let scanner: GuardedScanner | undefined;
   let bundleExceptions: ExceptionBundleEntry[] = [];
+  let bundleAllowRules: AllowRuleBundleEntry[] = [];
   let initialized = false;
   // The bundle's enforcement decisions, read through the one shared resolver
   // (see policy-resolver.ts) and rebuilt wholesale in ensureInitialized, so a
@@ -519,6 +517,7 @@ export function createPluginRuntime(
     nameOf = new Map(rules.map((rule) => [rule.id, rule.name]));
     scanner = await scannerFor(verified, unverified);
     bundleExceptions = bundle.exceptions ?? [];
+    bundleAllowRules = bundle.allowRules ?? [];
     // Raise-only, over the one enforcement ladder: an organization can tighten
     // what happens where masking is impossible and can never loosen it. Absent
     // on the bundle leaves the device's own setting in force.
@@ -717,8 +716,7 @@ export function createPluginRuntime(
 
   // Compute (and memoize per call) the keyed identity fingerprint of a finding's
   // raw match (invisible padding characters removed; `rawMatch` itself stays
-  // byte-exact) — at most once per finding, shared between exception matching and
-  // the blocked-detections ledger.
+  // byte-exact) — at most once per finding.
   function fingerprintOf(
     key: FingerprintKey,
     finding: MatchResult,
@@ -727,6 +725,22 @@ export function createPluginRuntime(
     let fp = cache.get(finding);
     if (fp === undefined) {
       fp = fingerprintValue(key, finding.rawMatch);
+      cache.set(finding, fp);
+    }
+    return fp;
+  }
+
+  // The fingerprint grants and the blocked-detections ledger key a finding by:
+  // its canonical value's, so every spelling of one email address or phone
+  // number is one grant. Memoized per call like `fingerprintOf`.
+  function grantFingerprintOf(
+    key: FingerprintKey,
+    finding: MatchResult,
+    cache: Map<MatchResult, string>,
+  ): string {
+    let fp = cache.get(finding);
+    if (fp === undefined) {
+      fp = grantFingerprint(key, finding.ruleId, finding.rawMatch);
       cache.set(finding, fp);
     }
     return fp;
@@ -741,6 +755,7 @@ export function createPluginRuntime(
     findings: MatchResult[],
     ctx: ExceptionEvalContext,
     fpCache: Map<MatchResult, string>,
+    text: string,
   ): Promise<{ excepted: Map<MatchResult, string>; exceptionIds: string[] }> {
     const excepted = new Map<MatchResult, string>();
     const exceptionIds: string[] = [];
@@ -754,67 +769,125 @@ export function createPluginRuntime(
         const action = policyActionFor(f);
         return action === 'block' || action === 'redact';
       });
-      // Short-circuits, in order: nothing enforced, then no grants at all —
-      // the permanent state of most machines, kept at zero added work.
-      if (enforced.length === 0 || bundleExceptions.length === 0) {
-        return { excepted, exceptionIds };
+      // A grant spends a use, so it applies only where something is enforced. An
+      // allow rule spends nothing and also keeps a recorded-only detection out
+      // of the findings.
+      if (enforced.length > 0 && bundleExceptions.length > 0) {
+        await applyGrants(enforced, ctx, fpCache, excepted, exceptionIds);
       }
-      const key = keyForEvaluation();
-      if (!key) return { excepted, exceptionIds };
-
-      // Grants written under a rotated-away key version never match. Key
-      // collisions cannot shadow one another here: uq_exceptions_active
-      // guarantees at most ONE active grant per (rule, fingerprint,
-      // keyVersion), and the bundle carries active grants only.
-      const entries = new Map<string, ExceptionBundleEntry>();
-      for (const entry of bundleExceptions) {
-        if (entry.keyVersion === key.version) {
-          entries.set(`${entry.ruleId}:${entry.valueFingerprint}`, entry);
-        }
-      }
-      if (entries.size === 0) return { excepted, exceptionIds };
-
-      // Group enforced findings by (ruleId, fingerprint) so one consume covers
-      // every span of the same value in this capture.
-      const groups = new Map<string, MatchResult[]>();
-      for (const finding of enforced) {
-        const pair = `${finding.ruleId}:${fingerprintOf(key, finding, fpCache)}`;
-        const group = groups.get(pair);
-        if (group) group.push(finding);
-        else groups.set(pair, [finding]);
-      }
-
-      const now = Date.now();
-      const preAuthorized = new Set(ctx.preAuthorizedGrantIds ?? []);
-      for (const [pair, group] of groups) {
-        const entry = entries.get(pair);
-        if (!entry) continue;
-        // A crossing this capture already spent: apply without consuming and
-        // without re-checking the budget the crossing just used up.
-        if (preAuthorized.has(entry.id)) {
-          if (!conditionsMatch(entry.conditions, ctx)) continue;
-          for (const finding of group) excepted.set(finding, entry.id);
-          exceptionIds.push(entry.id);
-          continue;
-        }
-        if (!entryIsActive(entry, now) || !conditionsMatch(entry.conditions, ctx)) {
-          continue;
-        }
-        // Fail-secure consume: a throw counts as "does not apply".
-        let consumed = false;
-        try {
-          consumed = await gateway.consumeException(entry.id);
-        } catch {
-          consumed = false;
-        }
-        if (!consumed) continue;
-        for (const finding of group) excepted.set(finding, entry.id);
-        exceptionIds.push(entry.id);
+      if (findings.length > 0 && bundleAllowRules.length > 0) {
+        applyAllowRules(findings, ctx, text, excepted);
       }
       return { excepted, exceptionIds };
     } catch {
       // Any evaluation error → no exceptions applied; enforcement proceeds.
       return { excepted: new Map<MatchResult, string>(), exceptionIds: [] };
+    }
+  }
+
+  // The allow rules step: each finding no grant covered is let
+  // through by the first allow rule that matches it. Uses are counted best
+  // effort and never change the decision.
+  function applyAllowRules(
+    findings: readonly MatchResult[],
+    ctx: ExceptionEvalContext,
+    text: string,
+    excepted: Map<MatchResult, string>,
+  ): void {
+    const remaining = findings.filter((finding) => !excepted.has(finding));
+    if (remaining.length === 0) return;
+    const matched = matchAllowRules(remaining, bundleAllowRules, ctx, text, keyForEvaluation());
+    if (matched.size === 0) return;
+    for (const [finding, id] of matched) excepted.set(finding, id);
+    // Inside an async function, so a store that throws synchronously is caught too.
+    const count = async (): Promise<void> => {
+      await gateway.recordAllowRuleUse?.([...new Set(matched.values())]);
+    };
+    count().catch(() => undefined);
+  }
+
+  // The per-value grants step: matches by (rule, fingerprint) and consumes one
+  // use of each grant it applies.
+  async function applyGrants(
+    enforced: readonly MatchResult[],
+    ctx: ExceptionEvalContext,
+    fpCache: Map<MatchResult, string>,
+    excepted: Map<MatchResult, string>,
+    exceptionIds: string[],
+  ): Promise<void> {
+    const key = keyForEvaluation();
+    if (!key) return;
+
+    // Grants written under a rotated-away key version never match. Key
+    // collisions cannot shadow one another here: uq_exceptions_active
+    // guarantees at most ONE active grant per (rule, fingerprint,
+    // keyVersion), and the bundle carries active grants only.
+    const entries = new Map<string, ExceptionBundleEntry>();
+    for (const entry of bundleExceptions) {
+      if (entry.keyVersion === key.version) {
+        entries.set(`${entry.ruleId}:${entry.valueFingerprint}`, entry);
+      }
+    }
+    if (entries.size === 0) return;
+
+    // Group enforced findings by (ruleId, grant fingerprint) so one consume
+    // covers every span of the same value in this capture.
+    const groups = new Map<string, MatchResult[]>();
+    for (const finding of enforced) {
+      const pair = `${finding.ruleId}:${grantFingerprintOf(key, finding, fpCache)}`;
+      const group = groups.get(pair);
+      if (group) group.push(finding);
+      else groups.set(pair, [finding]);
+    }
+
+    // A grant written before its rule had a canonical form carries the exact
+    // fingerprint, and still covers that one spelling only.
+    const candidates: [ExceptionBundleEntry, MatchResult[]][] = [];
+    for (const [pair, group] of groups) {
+      const canonical = entries.get(pair);
+      if (canonical) {
+        candidates.push([canonical, group]);
+        continue;
+      }
+      if (!CANONICAL_GRANT_RULES.includes(group[0]?.ruleId ?? '')) continue;
+      const exact = new Map<string, MatchResult[]>();
+      for (const finding of group) {
+        const exactPair = `${finding.ruleId}:${fingerprintValue(key, finding.rawMatch)}`;
+        if (exactPair === pair || !entries.has(exactPair)) continue;
+        const spelled = exact.get(exactPair);
+        if (spelled) spelled.push(finding);
+        else exact.set(exactPair, [finding]);
+      }
+      for (const [exactPair, spelled] of exact) {
+        const entry = entries.get(exactPair);
+        if (entry) candidates.push([entry, spelled]);
+      }
+    }
+
+    const now = Date.now();
+    const preAuthorized = new Set(ctx.preAuthorizedGrantIds ?? []);
+    for (const [entry, group] of candidates) {
+      // A crossing this capture already spent: apply without consuming and
+      // without re-checking the budget the crossing just used up.
+      if (preAuthorized.has(entry.id)) {
+        if (!conditionsMatch(entry.conditions, ctx)) continue;
+        for (const finding of group) excepted.set(finding, entry.id);
+        exceptionIds.push(entry.id);
+        continue;
+      }
+      if (!entryIsActive(entry, now) || !conditionsMatch(entry.conditions, ctx)) {
+        continue;
+      }
+      // Fail-secure consume: a throw counts as "does not apply".
+      let consumed: boolean;
+      try {
+        consumed = await gateway.consumeException(entry.id);
+      } catch {
+        consumed = false;
+      }
+      if (!consumed) continue;
+      for (const finding of group) excepted.set(finding, entry.id);
+      exceptionIds.push(entry.id);
     }
   }
 
@@ -842,7 +915,7 @@ export function createPluginRuntime(
         // (excepted findings resolve to 'allow' and are skipped here).
         const action = actionForFinding(finding, excepted, rewritable);
         if (action !== 'block' && action !== 'redact') continue;
-        const fp = fingerprintOf(key, finding, fpCache);
+        const fp = grantFingerprintOf(key, finding, fpCache);
         const pair = `${finding.ruleId}:${fp}`;
         if (seen.has(pair)) continue;
         seen.add(pair);
@@ -857,7 +930,7 @@ export function createPluginRuntime(
             keyVersion: key.version,
             maskedValue,
             sessionId: ctx.metadata?.sessionId ?? null,
-            repo: ctx.metadata?.repo ?? null,
+            repo: isRepoShapedScopeKey(ctx.repoKey) ? (ctx.repoKey ?? null) : null,
           });
           // The rich ref keeps the adapter's masked preview aligned BY
           // CONSTRUCTION with the ledger row the reference points at — the
@@ -929,7 +1002,12 @@ export function createPluginRuntime(
       const unshielded = dropShieldedFindings(matched, shielded.spans);
       const findings = variableNames ? withVariableNames(unshielded, shielded.text) : unshielded;
       const fpCache = new Map<MatchResult, string>();
-      const { excepted, exceptionIds } = await applyExceptions(findings, ctx, fpCache);
+      const { excepted, exceptionIds } = await applyExceptions(
+        findings,
+        ctx,
+        fpCache,
+        shielded.text,
+      );
       const decision = decide(findings, text, excepted, rewritable);
       const ruleNames = ruleNamesOf(findings);
       if (ruleNames !== undefined) decision.ruleNames = ruleNames;
@@ -1014,6 +1092,7 @@ export function createPluginRuntime(
       {
         sourceTool: input.sourceTool,
         metadata: input.metadata,
+        repoKey: input.repoKey ?? input.scopeKey,
         preAuthorizedGrantIds: opts.preAuthorizedGrantIds,
       },
       opts.rewritable,

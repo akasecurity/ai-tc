@@ -16,7 +16,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { removeTree } from '../../../test/helpers/remove-tree.ts';
 import type { AtRestVault } from '../src/at-rest-vault.ts';
 import type { CaptureRecord, DataGateway } from '../src/data-gateway.ts';
-import { fingerprintValue, loadOrCreateFingerprintKey } from '../src/fingerprint.ts';
+import {
+  fingerprintValue,
+  grantFingerprint,
+  loadOrCreateFingerprintKey,
+} from '../src/fingerprint.ts';
 import { registerRulePack } from '../src/rule-packs.ts';
 import { createPluginRuntime } from '../src/runtime.ts';
 
@@ -462,11 +466,11 @@ describe('exception evaluation — fail secure', () => {
 });
 
 describe('exception evaluation — conditions', () => {
-  it('applies when conditions.repo matches the capture metadata', async () => {
+  it('applies when conditions.repo is the capture’s repository identity', async () => {
     const key = loadOrCreateFingerprintKey(dir);
     const ex = entry({
       valueFingerprint: fingerprintValue(key, 'EX_SECRET_MARKER'),
-      conditions: { repo: 'org/payments' },
+      conditions: { repo: 'github.com/acme/payments' },
     });
     const b = bundle([ex]);
     b.policies = [
@@ -485,18 +489,51 @@ describe('exception evaluation — conditions', () => {
       kind: 'prompt',
       sourceTool: 'claude-code',
       text: 'EX_SECRET_MARKER',
-      metadata: { repo: 'org/payments' },
+      scopeKey: 'github.com/acme/payments',
+      metadata: { repo: 'payments' },
     });
     await rt.close();
     expect(result.action).toBe('log');
     expect(gw.consumed).toEqual([ex.id]);
   });
 
-  it('never matches on a repo mismatch, or when the condition has no capture fact', async () => {
+  it('applies in the repository of a capture keyed by its account', async () => {
     const key = loadOrCreateFingerprintKey(dir);
     const ex = entry({
       valueFingerprint: fingerprintValue(key, 'EX_SECRET_MARKER'),
-      conditions: { repo: 'org/payments' },
+      conditions: { repo: 'github.com/acme/payments' },
+    });
+    const b = bundle([ex]);
+    b.policies = [
+      {
+        id: randomUUID(),
+        scope: 'global',
+        target: { ruleId: 'ex/secret-marker' },
+        action: 'block',
+        enabled: true,
+      },
+    ];
+    const gw = fakeGateway(b);
+    const rt = createPluginRuntime(gw, settings(), { dataDir: dir });
+
+    const result = await rt.capture({
+      kind: 'prompt',
+      sourceTool: 'claude-code',
+      text: 'EX_SECRET_MARKER',
+      scopeKey: 'agent:work:acme',
+      repoKey: 'github.com/acme/payments',
+      metadata: { repo: 'payments' },
+    });
+    await rt.close();
+    expect(result.action).toBe('log');
+    expect(gw.consumed).toEqual([ex.id]);
+  });
+
+  it('never matches another repository of the same name, or when the condition has no capture fact', async () => {
+    const key = loadOrCreateFingerprintKey(dir);
+    const ex = entry({
+      valueFingerprint: fingerprintValue(key, 'EX_SECRET_MARKER'),
+      conditions: { repo: 'github.com/acme/payments' },
     });
     const b = bundle([ex]);
     b.policies = [
@@ -515,9 +552,20 @@ describe('exception evaluation — conditions', () => {
       kind: 'prompt',
       sourceTool: 'claude-code',
       text: 'EX_SECRET_MARKER',
-      metadata: { repo: 'org/other' },
+      scopeKey: 'github.com/other/payments',
+      metadata: { repo: 'payments' },
     });
     expect(mismatch.action).toBe('block');
+
+    // The same name with no identity: a checkout with no remote, or any folder
+    // called by it.
+    const nameOnly = await rt.capture({
+      kind: 'prompt',
+      sourceTool: 'claude-code',
+      text: 'EX_SECRET_MARKER',
+      metadata: { repo: 'github.com/acme/payments' },
+    });
+    expect(nameOnly.action).toBe('block');
 
     // Condition present but no metadata at all (e.g. the processText path):
     // an absent fact never satisfies a narrowing — NO match.
@@ -593,7 +641,8 @@ describe('blocked-detections ledger', () => {
       kind: 'prompt',
       sourceTool: 'claude-code',
       text: 'EX_SECRET_MARKER twice: EX_SECRET_MARKER',
-      metadata: { sessionId: 'sess-1', repo: 'org/payments' },
+      scopeKey: 'github.com/acme/payments',
+      metadata: { sessionId: 'sess-1', repo: 'payments' },
     });
     await rt.close();
 
@@ -607,11 +656,64 @@ describe('blocked-detections ledger', () => {
     expect(row?.keyVersion).toBe(key.version);
     expect(row?.maskedValue).not.toContain('EX_SECRET_MARKER');
     expect(row?.sessionId).toBe('sess-1');
-    expect(row?.repo).toBe('org/payments');
+    expect(row?.repo).toBe('github.com/acme/payments');
     expect(row?.reference).toMatch(/^[0-9a-f]{6}$/);
     expect(result.blockedReferences).toEqual([
       { reference: row?.reference, ruleId: row?.ruleId, maskedValue: row?.maskedValue },
     ]);
+  });
+
+  it.each([
+    ['no identity', undefined],
+    ['an account key', 'agent:work:acme'],
+  ])('records no repository for a capture with %s', async (_, scopeKey) => {
+    loadOrCreateFingerprintKey(dir);
+    const b = bundle();
+    b.policies = [
+      {
+        id: randomUUID(),
+        scope: 'global',
+        target: { ruleId: 'ex/secret-marker' },
+        action: 'block',
+        enabled: true,
+      },
+    ];
+    const gw = fakeGateway(b);
+    const rt = createPluginRuntime(gw, settings(), { dataDir: dir });
+    await rt.capture({
+      kind: 'prompt',
+      sourceTool: 'claude-code',
+      text: 'EX_SECRET_MARKER',
+      scopeKey,
+      metadata: { repo: 'payments' },
+    });
+    await rt.close();
+    expect(gw.blocked[0]?.repo).toBeNull();
+  });
+
+  it('records the repository an account-keyed capture came from, not the account', async () => {
+    loadOrCreateFingerprintKey(dir);
+    const b = bundle();
+    b.policies = [
+      {
+        id: randomUUID(),
+        scope: 'global',
+        target: { ruleId: 'ex/secret-marker' },
+        action: 'block',
+        enabled: true,
+      },
+    ];
+    const gw = fakeGateway(b);
+    const rt = createPluginRuntime(gw, settings(), { dataDir: dir });
+    await rt.capture({
+      kind: 'prompt',
+      sourceTool: 'claude-code',
+      text: 'EX_SECRET_MARKER',
+      scopeKey: 'agent:work:acme',
+      repoKey: 'github.com/acme/payments',
+    });
+    await rt.close();
+    expect(gw.blocked[0]?.repo).toBe('github.com/acme/payments');
   });
 
   it('processText: a block records a ledger row too (no event write, null provenance)', async () => {
@@ -865,5 +967,87 @@ describe('exception evaluation — at-rest vault', () => {
     expect(result.findingKeys).toEqual([]);
     expect(result.exceptedFindingKeys).toEqual([hit?.findingKey]);
     expect(gw.records[0]?.event.content).toBe('use POINTER here\n');
+  });
+});
+
+describe('grants on email and phone rules cover every spelling of the value', () => {
+  // Built from parts so no address or number sits in this file as a literal.
+  const AT = String.fromCharCode(64);
+  const LOWER_EMAIL = ['alice', AT, 'example.com'].join('');
+  const MIXED_EMAIL = ['Alice', AT, 'Example.COM'].join('');
+  const DIGITS = ['415', '555', '0142'];
+  const DASHED_PHONE = DIGITS.join('-');
+  const BRACKETED_PHONE = `(${DIGITS[0] ?? ''}) ${DIGITS[1] ?? ''}-${DIGITS[2] ?? ''}`;
+
+  function blocking(ruleId: string, exceptions: ExceptionBundleEntry[]): PolicyBundle {
+    const b = bundle(exceptions);
+    b.policies = [
+      { id: randomUUID(), scope: 'global', target: { ruleId }, action: 'block', enabled: true },
+    ];
+    return b;
+  }
+
+  async function actionFor(b: PolicyBundle, text: string): Promise<string> {
+    const rt = createPluginRuntime(fakeGateway(b), settings(), { dataDir: dir });
+    try {
+      return (await rt.processText(text)).action;
+    } finally {
+      await rt.close();
+    }
+  }
+
+  it('blocks both spellings with no grant, so the cases below test the grant', async () => {
+    expect(await actionFor(blocking('core-pii/email', []), `write to ${MIXED_EMAIL}`)).toBe(
+      'block',
+    );
+    expect(await actionFor(blocking('core-pii/phone-us', []), `call ${BRACKETED_PHONE}`)).toBe(
+      'block',
+    );
+  });
+
+  it('a grant on the lowercase address lets a mixed-case spelling pass', async () => {
+    const key = loadOrCreateFingerprintKey(dir);
+    const grant = entry({
+      ruleId: 'core-pii/email',
+      keyVersion: key.version,
+      valueFingerprint: grantFingerprint(key, 'core-pii/email', LOWER_EMAIL),
+    });
+    expect(await actionFor(blocking('core-pii/email', [grant]), `write to ${MIXED_EMAIL}`)).toBe(
+      'log',
+    );
+  });
+
+  it('a grant on a dashed number lets the bracketed spelling pass', async () => {
+    const key = loadOrCreateFingerprintKey(dir);
+    const grant = entry({
+      ruleId: 'core-pii/phone-us',
+      keyVersion: key.version,
+      valueFingerprint: grantFingerprint(key, 'core-pii/phone-us', DASHED_PHONE),
+    });
+    expect(await actionFor(blocking('core-pii/phone-us', [grant]), `call ${BRACKETED_PHONE}`)).toBe(
+      'log',
+    );
+  });
+
+  it('a grant on the exact spelling, written before canonical forms, covers that spelling only', async () => {
+    const key = loadOrCreateFingerprintKey(dir);
+    const legacy = entry({
+      ruleId: 'core-pii/email',
+      keyVersion: key.version,
+      valueFingerprint: fingerprintValue(key, MIXED_EMAIL),
+    });
+    const b = blocking('core-pii/email', [legacy]);
+    expect(await actionFor(b, `write to ${MIXED_EMAIL}`)).toBe('log');
+    expect(await actionFor(b, `write to ${LOWER_EMAIL}`)).toBe('block');
+  });
+
+  it('records the canonical fingerprint in the blocked ledger, so approving it covers every spelling', async () => {
+    const key = loadOrCreateFingerprintKey(dir);
+    const gw = fakeGateway(blocking('core-pii/email', []));
+    const rt = createPluginRuntime(gw, settings(), { dataDir: dir });
+    await rt.processText(`write to ${MIXED_EMAIL}`);
+    await rt.close();
+    const row = gw.blocked.find((b) => b.ruleId === 'core-pii/email');
+    expect(row?.valueFingerprint).toBe(grantFingerprint(key, 'core-pii/email', LOWER_EMAIL));
   });
 });

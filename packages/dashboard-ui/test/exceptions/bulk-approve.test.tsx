@@ -3,6 +3,7 @@
 // Multi-select on the blocked ledger and the bulk grant dialog, driven through
 // real clicks and typing.
 import type { BlockedDetectionDescriptor } from '@akasecurity/schema';
+import { KEYWORD_GRANT_NOTE } from '@akasecurity/schema';
 import { act, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -293,5 +294,28 @@ describe('the bulk grant dialog', () => {
     expect(openChanges).toEqual([false]);
     expect(reasonInput()?.value).toBe('');
     expect(grantButton()?.disabled).toBe(true);
+  });
+});
+
+describe('a keyword rule in a bulk grant', () => {
+  const notes = () => document.body.textContent.split(KEYWORD_GRANT_NOTE).length - 1;
+  const open = (keywordRuleIds: string[]) => {
+    renderRoot(
+      mounted.root,
+      <BulkApproveExceptionsDialog
+        entries={[ROW_A, { ...ROW_B, ruleId: 'core-pii/name' }]}
+        open
+        onOpenChange={() => undefined}
+        onSubmit={() => undefined}
+        keywordRuleIds={keywordRuleIds}
+      />,
+    );
+  };
+
+  it('says what the grant excepts, on that row only', () => {
+    open(['core-pii/name']);
+    expect(notes()).toBe(1);
+    open([]);
+    expect(notes()).toBe(0);
   });
 });

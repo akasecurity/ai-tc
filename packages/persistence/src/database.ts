@@ -52,6 +52,7 @@ import type { ModPolicySources } from './mod-policy-snapshot.ts';
 import { refreshModPolicySnapshot } from './mod-policy-snapshot.ts';
 import { DB_FILENAME, ensureDataDirSync, tightenPerms } from './paths.ts';
 import { SqliteActivityRepository } from './repositories/activity.ts';
+import { SqliteAllowRulesRepository } from './repositories/allow-rules.ts';
 import { SqliteAuditEventsRepository } from './repositories/audit-events.ts';
 import { SqliteBodyRetentionRepository } from './repositories/body-retention.ts';
 import { SqliteCaptureStatusRepository } from './repositories/capture-status.ts';
@@ -154,6 +155,8 @@ export interface LocalDatabase {
   // consumed at enforcement time) + the short-lived blocked-detections ledger
   // the CLI approve flow reads.
   readonly exceptions: SqliteExceptionsRepository;
+  // Allow rules: the exceptions a person writes for data they own.
+  readonly allowRules: SqliteAllowRulesRepository;
   // finding_resolution writer/reader (a user's disposition of a finding, keyed
   // by finding_key so it survives a later re-scan's fresh row id) — a
   // plugin-local table like scan_ledger, outside the canonical drizzle schema
@@ -517,6 +520,7 @@ function openAndInitialize(
     const installedPacks = new SqliteInstalledPacksRepository(db, base, onPolicyStateChange);
     const ruleProbeCache = new SqliteRuleProbeCacheRepository(db);
     const exceptions = new SqliteExceptionsRepository(db, undefined, onPolicyStateChange);
+    const allowRules = new SqliteAllowRulesRepository(db, undefined, onPolicyStateChange);
     const repositories = {
       events: new SqliteEventsRepository(db),
       findings: new SqliteFindingsRepository(db),
@@ -526,6 +530,7 @@ function openAndInitialize(
       historySync: new SqliteHistorySyncRepository(db),
       secretVault: new SqliteSecretVaultRepository(db),
       exceptions,
+      allowRules,
       resolutions: new SqliteResolutionsRepository(db),
       ruleProbeCache,
       bodyRetention: new SqliteBodyRetentionRepository(db),
@@ -549,7 +554,10 @@ function openAndInitialize(
     modPolicy.current = {
       installedRuleset: () => installedPacks.installedRuleset(),
       readPolicies: () => policies.listPolicies(),
-      activeExceptionRuleIds: () => exceptions.activeRuleIds(),
+      activeExceptionRuleIds: () => [
+        ...exceptions.activeRuleIds(),
+        ...allowRules.coveredRuleIds(installedPacks.installedRuleset().rules),
+      ],
       probeVerdict: (key) => ruleProbeCache.getVerdict(key)?.verdict,
       bundledRegexMatchers: () => shippedRegexMatchers,
     };
@@ -648,6 +656,7 @@ export function openLocalDatabase(
     inspectionDefinitions,
     inspectionFindings,
     exceptedHits,
+    allowRules,
     configInventory,
   } = openAndInitialize(
     file,
@@ -1106,6 +1115,7 @@ export function openLocalDatabase(
     inspectionDefinitions,
     inspectionFindings,
     exceptedHits,
+    allowRules,
     recordCapture,
     dismissOpenFindingsForRule,
     markCaptureDelivered,

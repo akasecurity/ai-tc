@@ -40,5 +40,37 @@
     "text": "query = sql.raw(user_input)",
     "filePath": "app/models/report.rb",
     "shouldMatch": false
+  },
+  {
+    "label": "Razor Html.Raw",
+    "text": "@Html.Raw(Model.Comment)",
+    "shouldMatch": true
+  },
+  {
+    "label": "Razor Html.Raw through this",
+    "text": "@this.Html.Raw(Model.Comment)",
+    "shouldMatch": true
+  },
+  {
+    "label": "Rails raw through helpers",
+    "text": "helpers.raw(user_comment)",
+    "shouldMatch": true,
+    "filePath": "app/components/comment.rb"
+  },
+  {
+    "label": "Rails raw through view_context",
+    "text": "view_context.raw(user_comment)",
+    "shouldMatch": true,
+    "filePath": "app/presenters/comment.rb"
+  },
+  {
+    "label": "String.raw call",
+    "text": "const s = String.raw(strings, value);",
+    "shouldMatch": false
+  },
+  {
+    "label": "receiver name as a suffix",
+    "text": "toHtml.raw(value)",
+    "shouldMatch": false
   }
 ]

@@ -28,5 +28,65 @@
     "label": "database exec of a query",
     "text": "db.exec(query);",
     "shouldMatch": false
+  },
+  {
+    "label": "window.eval of user input",
+    "text": "window.eval(user_input);",
+    "shouldMatch": true
+  },
+  {
+    "label": "globalThis.eval of a request body",
+    "text": "globalThis.eval(request.body);",
+    "shouldMatch": true
+  },
+  {
+    "label": "optional chained window eval",
+    "text": "window?.eval(user_input);",
+    "shouldMatch": true
+  },
+  {
+    "label": "self.eval of user input in a worker",
+    "text": "self.eval(user_input);",
+    "shouldMatch": true
+  },
+  {
+    "label": "child_process.exec of a request query",
+    "text": "child_process.exec(req.query.cmd);",
+    "shouldMatch": true
+  },
+  {
+    "label": "required child_process exec",
+    "text": "require('node:child_process').exec(req.query.cmd);",
+    "shouldMatch": true
+  },
+  {
+    "label": "Python builtins exec",
+    "text": "builtins.exec(user_input)",
+    "shouldMatch": true
+  },
+  {
+    "label": "Ruby Kernel eval",
+    "text": "Kernel.eval(user_input)",
+    "shouldMatch": true
+  },
+  {
+    "label": "self.eval without an argument",
+    "text": "self.eval()\noutput = self.forward(input)",
+    "shouldMatch": false
+  },
+  {
+    "label": "method named exec on self",
+    "text": "self.exec(query)",
+    "shouldMatch": false
+  },
+  {
+    "label": "receiver name as a property",
+    "text": "obj.mywindow.eval(user_input)",
+    "shouldMatch": false
+  },
+  {
+    "label": "window.eval of a literal",
+    "text": "window.eval('2 + 2'); // user",
+    "shouldMatch": false
   }
 ]

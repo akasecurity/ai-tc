@@ -628,7 +628,7 @@ async function runApprove(argv: string[], io: Prompter): Promise<void> {
     const conditions = repoConditions(
       values,
       () => entry.repo,
-      `${entry.reference} was not blocked inside a repository with a remote, so --this-repo has nothing to scope to — name one with --repo <repository>`,
+      `no repository is recorded for ${entry.reference}, so --this-repo has nothing to scope to — name one with --repo <repository>`,
     );
     noteKeywordRule(io, entry.ruleId);
 

@@ -9,9 +9,9 @@ import {
   AllowRuleRefusedError,
   dataDir,
   DuplicateAllowRuleError,
-  enrollableRepoKey,
   identityFingerprint,
   loadOrCreateFingerprintKey,
+  typedRepoKey,
 } from '@akasecurity/persistence';
 import type {
   AllowRuleMatcher,
@@ -152,7 +152,7 @@ export async function createAllowRule(raw: AddAllowRuleSubmission): Promise<Acti
   const reason = input.reason.trim();
   if (reason === '') return { ok: false, error: 'A reason is required — it is the audit trail.' };
   const repo = input.repo?.trim() ?? '';
-  const repoKey = repo === '' ? undefined : enrollableRepoKey(repo);
+  const repoKey = repo === '' ? undefined : typedRepoKey(repo);
   if (repo !== '' && repoKey === undefined) {
     return {
       ok: false,

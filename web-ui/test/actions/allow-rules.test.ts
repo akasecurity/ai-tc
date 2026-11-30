@@ -188,7 +188,7 @@ describe('createAllowRule', () => {
     expect(rule?.conditions).toEqual({ repo: 'github.com/acme/app' });
   });
 
-  it.each(['app', 'acme/app'])(
+  it.each(['app', 'acme/app', 'src/acme/app'])(
     'refuses the repository %s, which names no one repository',
     async (repo) => {
       const res = await createAllowRule({

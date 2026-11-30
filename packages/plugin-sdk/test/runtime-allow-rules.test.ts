@@ -144,6 +144,7 @@ async function capture(
   text: string,
   metadata?: { repo?: string; filePath?: string },
   scopeKey?: string,
+  repoKey?: string,
 ) {
   const gw = fakeGateway(b);
   const rt = createPluginRuntime(gw, settings(), { dataDir: dir });
@@ -153,6 +154,7 @@ async function capture(
     text,
     ...(metadata ? { metadata } : {}),
     ...(scopeKey === undefined ? {} : { scopeKey }),
+    ...(repoKey === undefined ? {} : { repoKey }),
   });
   await rt.close();
   return { result, gw };
@@ -261,6 +263,19 @@ describe('allow rules — path', () => {
       scopeKey,
     );
     expect(result.action).toBe('block');
+  });
+
+  it('lets it through in that repository when the capture is keyed by its account', async () => {
+    const run = (repoKey: string) =>
+      capture(
+        bundle([fixtures]),
+        'key = ALLOW_SECRET_MARKER',
+        { filePath: FILE },
+        'agent:work:acme',
+        repoKey,
+      );
+    expect((await run(REPO)).result.action).toBe('log');
+    expect((await run('github.com/fork/payments-api')).result.action).toBe('block');
   });
 
   it('matches a Windows path', async () => {

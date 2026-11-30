@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 
-import { enrollableRepoKey } from '@akasecurity/persistence';
+import { typedRepoKey } from '@akasecurity/persistence';
 import type { ExceptionConditions } from '@akasecurity/schema';
 import { isRepoShapedScopeKey } from '@akasecurity/schema';
 
@@ -31,7 +31,7 @@ export function repoConditions(
     throw new Error('pick one of --repo <repository> or --this-repo');
   }
   if (named !== undefined) {
-    const key = existsSync(named) ? undefined : enrollableRepoKey(named);
+    const key = existsSync(named) ? undefined : typedRepoKey(named);
     if (key === undefined) throw new Error(REPO_ARGUMENT);
     return { repo: key };
   }

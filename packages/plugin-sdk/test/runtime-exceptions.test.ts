@@ -497,6 +497,38 @@ describe('exception evaluation — conditions', () => {
     expect(gw.consumed).toEqual([ex.id]);
   });
 
+  it('applies in the repository of a capture keyed by its account', async () => {
+    const key = loadOrCreateFingerprintKey(dir);
+    const ex = entry({
+      valueFingerprint: fingerprintValue(key, 'EX_SECRET_MARKER'),
+      conditions: { repo: 'github.com/acme/payments' },
+    });
+    const b = bundle([ex]);
+    b.policies = [
+      {
+        id: randomUUID(),
+        scope: 'global',
+        target: { ruleId: 'ex/secret-marker' },
+        action: 'block',
+        enabled: true,
+      },
+    ];
+    const gw = fakeGateway(b);
+    const rt = createPluginRuntime(gw, settings(), { dataDir: dir });
+
+    const result = await rt.capture({
+      kind: 'prompt',
+      sourceTool: 'claude-code',
+      text: 'EX_SECRET_MARKER',
+      scopeKey: 'agent:work:acme',
+      repoKey: 'github.com/acme/payments',
+      metadata: { repo: 'payments' },
+    });
+    await rt.close();
+    expect(result.action).toBe('log');
+    expect(gw.consumed).toEqual([ex.id]);
+  });
+
   it('never matches another repository of the same name, or when the condition has no capture fact', async () => {
     const key = loadOrCreateFingerprintKey(dir);
     const ex = entry({
@@ -657,6 +689,31 @@ describe('blocked-detections ledger', () => {
     });
     await rt.close();
     expect(gw.blocked[0]?.repo).toBeNull();
+  });
+
+  it('records the repository an account-keyed capture came from, not the account', async () => {
+    loadOrCreateFingerprintKey(dir);
+    const b = bundle();
+    b.policies = [
+      {
+        id: randomUUID(),
+        scope: 'global',
+        target: { ruleId: 'ex/secret-marker' },
+        action: 'block',
+        enabled: true,
+      },
+    ];
+    const gw = fakeGateway(b);
+    const rt = createPluginRuntime(gw, settings(), { dataDir: dir });
+    await rt.capture({
+      kind: 'prompt',
+      sourceTool: 'claude-code',
+      text: 'EX_SECRET_MARKER',
+      scopeKey: 'agent:work:acme',
+      repoKey: 'github.com/acme/payments',
+    });
+    await rt.close();
+    expect(gw.blocked[0]?.repo).toBe('github.com/acme/payments');
   });
 
   it('processText: a block records a ledger row too (no event write, null provenance)', async () => {

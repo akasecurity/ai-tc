@@ -1608,7 +1608,7 @@ describe('aka exception — scoping a grant to one repository', () => {
         ['approve', '7c1d23', '--home', home, '--this-repo', '--once', '--reason', 'x'],
         scriptedIo(),
       ),
-    ).rejects.toThrow(/not blocked inside a repository/);
+    ).rejects.toThrow(/no repository is recorded/);
     const db = openLocalDatabase(dir);
     try {
       expect(await db.exceptions.list()).toHaveLength(0);
@@ -1624,7 +1624,7 @@ describe('aka exception — scoping a grant to one repository', () => {
         ['approve', '7c1d26', '--home', home, '--this-repo', '--once', '--reason', 'x'],
         scriptedIo(),
       ),
-    ).rejects.toThrow(/not blocked inside a repository with a remote/);
+    ).rejects.toThrow(/no repository is recorded/);
   });
 
   it.each(['payments-api', 'acme/payments-api', 'github.com/Acme/payments-api', ''])(

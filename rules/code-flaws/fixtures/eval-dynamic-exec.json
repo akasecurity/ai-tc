@@ -80,13 +80,48 @@
     "shouldMatch": false
   },
   {
-    "label": "receiver name as a property",
-    "text": "obj.mywindow.eval(user_input)",
+    "label": "window.eval of a literal",
+    "text": "window.eval('2 + 2'); // user",
     "shouldMatch": false
   },
   {
-    "label": "window.eval of a literal",
-    "text": "window.eval('2 + 2'); // user",
+    "label": "script engine eval of a request parameter",
+    "text": "engine.eval(request.getParameter(\"expr\"));",
+    "shouldMatch": true
+  },
+  {
+    "label": "sandbox context eval",
+    "text": "ctx.eval(request.params.script); // user script",
+    "shouldMatch": true
+  },
+  {
+    "label": "this.eval of user input",
+    "text": "this.eval(user_input)",
+    "shouldMatch": true
+  },
+  {
+    "label": "nested receiver eval",
+    "text": "window.top.eval(user_input)",
+    "shouldMatch": true
+  },
+  {
+    "label": "eval on a call result",
+    "text": "getEngine().eval(user_input)",
+    "shouldMatch": true
+  },
+  {
+    "label": "model eval without an argument",
+    "text": "model.eval()\noutput = model(input)",
+    "shouldMatch": false
+  },
+  {
+    "label": "member eval of a literal",
+    "text": "engine.eval( '2 + 2' ); // user",
+    "shouldMatch": false
+  },
+  {
+    "label": "method named exec on a nested receiver",
+    "text": "this.db.exec(query)",
     "shouldMatch": false
   }
 ]

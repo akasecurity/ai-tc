@@ -98,42 +98,50 @@
   {
     "label": "reserved .test name",
     "text": "CONTROL_PLANE_URL=https://cp.example.test",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "property access on a .test field",
     "text": "if (delivery.test) return label;",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "property access on a .private field",
     "text": "const isPrivate = repo.private === true;",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "Qatar country domain",
     "text": "see https://news.qa/today",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "keyword followed by a hyphen",
     "text": "open host-status.test-d.ts and the staging-plan",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "documentation example host",
     "text": "placeholder: 'https://fleet.example.internal'",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "Docker host alias",
     "text": "URL=http://host.docker.internal:4790",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "GCE metadata host",
     "text": "GET http://metadata.google.internal/computeMetadata/v1",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "code_change"
   },
   {
     "label": "internal host in a prompt",
@@ -158,5 +166,53 @@
     "text": "DB: db.internal.com",
     "filePath": "config/app.yaml",
     "shouldMatch": false
+  },
+  {
+    "label": "hyphenated .private host",
+    "text": "replica is pg-mirror.private now",
+    "shouldMatch": true,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private host in a URL",
+    "text": "curl https://vault.private/v1/sys",
+    "shouldMatch": true,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private host after user info",
+    "text": "ssh deploy@vault.private",
+    "shouldMatch": true,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private host with a port",
+    "text": "connect to vault.private:5432",
+    "shouldMatch": true,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private field passed as an argument",
+    "text": "render(pkg.private, name)",
+    "shouldMatch": false,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private field in a ternary",
+    "text": "const v = repo.private ? 1 : 2;",
+    "shouldMatch": false,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private decorator",
+    "text": "@attr.private",
+    "shouldMatch": false,
+    "eventKind": "code_change"
+  },
+  {
+    "label": "reserved .test name with a hyphen",
+    "text": "host zt-core12.test",
+    "shouldMatch": false,
+    "eventKind": "code_change"
   }
 ]

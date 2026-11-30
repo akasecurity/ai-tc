@@ -6,7 +6,7 @@
   "severity": "critical",
   "matcher": {
     "type": "regex",
-    "pattern": "(?:(?<![.\\w$])|\\b(?:window|globalThis|global|builtins|__builtins__|Kernel)\\s*\\??\\.\\s*|\\bself\\s*\\??\\.\\s*(?=eval\\s*\\(\\s*[^\\s)])|(?:\\b(?:(?:node_)?child_process|childProcess|cp)|\\brequire\\s*\\(\\s*['\"](?:node:)?child_process['\"]\\s*\\))\\s*\\??\\.\\s*(?=exec\\b))((?:eval|exec)\\s*\\(\\s*)(?!['\"`])",
+    "pattern": "(?:(?<![.\\w$])|\\.\\s*(?=eval\\s*\\(\\s*[^\\s)'\"`])|(?:\\b(?:builtins|__builtins__|Kernel|(?:node_)?child_process|childProcess|cp)|\\brequire\\s*\\(\\s*['\"](?:node:)?child_process['\"]\\s*\\))\\s*\\??\\.\\s*(?=exec\\b))((?:eval|exec)\\s*\\(\\s*)(?!['\"`])",
     "flags": "g",
     "captureGroup": 1
   },

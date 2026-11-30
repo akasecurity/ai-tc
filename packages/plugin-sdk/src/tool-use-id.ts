@@ -1,5 +1,6 @@
-/** The longest tool call id the capture wire accepts. */
-export const MAX_TOOL_USE_ID_LEN = 200;
+import { EventMetadata } from '@akasecurity/schema';
+
+const TOOL_USE_ID = EventMetadata.shape.toolUseId.unwrap();
 
 /**
  * A host's tool call id as a capture may carry it, or undefined. The wire rejects an
@@ -7,7 +8,6 @@ export const MAX_TOOL_USE_ID_LEN = 200;
  * string is left off rather than sent.
  */
 export function toolUseIdOf(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  if (value.trim() === '' || value.length > MAX_TOOL_USE_ID_LEN) return undefined;
-  return value;
+  const parsed = TOOL_USE_ID.safeParse(value);
+  return parsed.success && parsed.data.trim() !== '' ? parsed.data : undefined;
 }

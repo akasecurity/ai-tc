@@ -134,7 +134,7 @@ async function main(): Promise<void> {
   try {
     result = await captureStamped(
       runtime,
-      { kind: 'prompt', sourceTool: SOURCE_TOOL.Codex, text: prompt, metadata },
+      { kind: 'prompt', sourceTool: SOURCE_TOOL.Codex, text: prompt, metadata, repoKey },
       stampFor(gateway, repoKey, accountKey),
     );
   } finally {

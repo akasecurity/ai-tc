@@ -166,7 +166,13 @@ async function main(): Promise<void> {
   try {
     const decided = await captureDeferredStamped(
       runtime,
-      { kind: 'prompt', sourceTool: SOURCE_TOOL.ClaudeCode, text: prompt, metadata },
+      {
+        kind: 'prompt',
+        sourceTool: SOURCE_TOOL.ClaudeCode,
+        text: prompt,
+        metadata,
+        repoKey: scopeKey,
+      },
       stampFor(gateway, account, scopeKey),
     );
     result = decided.result;
@@ -187,7 +193,13 @@ async function main(): Promise<void> {
       try {
         const swapped = await captureDeferredStamped(
           runtime,
-          { kind: 'prompt', sourceTool: SOURCE_TOOL.ClaudeCode, text: pasted.text, metadata },
+          {
+            kind: 'prompt',
+            sourceTool: SOURCE_TOOL.ClaudeCode,
+            text: pasted.text,
+            metadata,
+            repoKey: scopeKey,
+          },
           stampFor(gateway, account, scopeKey),
         );
         result = swapped.result;

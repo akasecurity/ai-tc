@@ -121,7 +121,7 @@ async function forwardToolResult(
     if (tool !== undefined) metadata.toolName = tool;
     const deferred = await captureDeferredStamped(
       runtime,
-      { kind: 'response', sourceTool: SOURCE_TOOL.ClaudeCode, text, metadata },
+      { kind: 'response', sourceTool: SOURCE_TOOL.ClaudeCode, text, metadata, repoKey },
       stampFor(opened.gateway, account, repoKey),
       {
         persist: 'with-findings',
@@ -161,6 +161,7 @@ async function tokenize(stdin: string): Promise<HelperRun> {
     session_id: sessionId,
     cwd: getString(input, 'cwd'),
   };
+  const repoKey = captureScopeKey(hookInput);
   const config = loadConfig();
   const opened = openGateway(config);
   if (opened.gateway === null) return { code: 1, stdout: '' };
@@ -189,8 +190,9 @@ async function tokenize(stdin: string): Promise<HelperRun> {
         sourceTool: SOURCE_TOOL.ClaudeCode,
         text: subject,
         metadata: baseMetadata(hookInput),
+        repoKey,
       },
-      stampFor(opened.gateway, account, captureScopeKey(hookInput)),
+      stampFor(opened.gateway, account, repoKey),
       isRow ? { persist: 'with-findings' } : undefined,
     );
   try {

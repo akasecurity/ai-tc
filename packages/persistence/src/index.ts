@@ -110,6 +110,7 @@ export {
   scopeKeyOfProjectKey,
   supersededProjectKeys,
   toEgressIngestRequest,
+  typedRepoKey,
 } from './egress-wire.ts';
 export type { EnrolmentRespellOutcome } from './enrolment-respell.ts';
 export { respellStoredEnrolments } from './enrolment-respell.ts';
@@ -123,6 +124,8 @@ export type { FingerprintKey } from './fingerprint.ts';
 export {
   EXCEPTION_KEY_FILENAME,
   fingerprintValue,
+  grantFingerprint,
+  identityFingerprint,
   isCurrentKeyVersion,
   keyStateOf,
   loadOrCreateFingerprintKey,
@@ -242,6 +245,12 @@ export type {
   SharesReadPort,
 } from './ports.ts';
 export { SqliteActivityRepository } from './repositories/activity.ts';
+export {
+  AllowRuleRefusedError,
+  AmbiguousAllowRuleIdError,
+  DuplicateAllowRuleError,
+  SqliteAllowRulesRepository,
+} from './repositories/allow-rules.ts';
 export { SqliteAuditEventsRepository } from './repositories/audit-events.ts';
 export type { BodyExpiryOptions, BodyExpiryOutcome } from './repositories/body-retention.ts';
 export { SqliteBodyRetentionRepository } from './repositories/body-retention.ts';
@@ -250,10 +259,12 @@ export { SqliteClassifiedDataRepository } from './repositories/classified-data.t
 export { SqliteConfigInventoryRepository } from './repositories/config-inventory.ts';
 export { SqliteDetectionsRepository } from './repositories/detections.ts';
 export { SqliteEventsRepository } from './repositories/events.ts';
+export { SqliteExceptedHitsRepository } from './repositories/excepted-hits.ts';
 export type {
   BlockedDetection,
   BlockedDetectionInput,
   CreateExceptionInput,
+  CreateManyExceptionResult,
 } from './repositories/exceptions.ts';
 export {
   AmbiguousExceptionIdError,

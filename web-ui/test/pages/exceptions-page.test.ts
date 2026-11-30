@@ -369,6 +369,43 @@ describe('the exception detail route captures its render instant per request', (
     return [];
   }
 
+  it('hands the client only the fields of a match it shows', async () => {
+    const id = await seedGrant();
+    const store = openLocalDatabase(dir);
+    try {
+      store.exceptedHits.insert(
+        {
+          id: 'hit-1',
+          exceptionId: id,
+          eventId: 'event-1',
+          ruleId: RULE_ID,
+          category: 'secret',
+          severity: 'high',
+          span: { start: 0, end: 4 },
+          maskedMatch: maskMatch(VALUE),
+          line: 3,
+          findingKey: 'finding-key-1',
+          detectedAt: '2026-08-01T00:00:00.000Z',
+        },
+        'event-1',
+      );
+    } finally {
+      store.close();
+    }
+
+    const { hits } = await renderDetail(id.slice(0, 8));
+
+    expect(hits).toEqual([
+      {
+        id: 'hit-1',
+        ruleId: RULE_ID,
+        maskedMatch: maskMatch(VALUE),
+        line: 3,
+        detectedAt: '2026-08-01T00:00:00.000Z',
+      },
+    ]);
+  });
+
   it('hands the client the clock as it stood for THIS render', async () => {
     const id = await seedGrant();
     const at = Date.parse('2026-08-01T00:30:00.000Z');

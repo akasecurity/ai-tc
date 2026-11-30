@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
@@ -241,29 +242,70 @@ describe('aka findings prune', () => {
     },
   );
 
-  it('says what is already deleted when a later batch fails', async () => {
-    seedFolderScan('/Users/jane/app/a.ts');
-    const prune = vi
-      .spyOn(SqliteStaleFindingsRepository.prototype, 'prune')
-      .mockImplementation((_opts, { onBatch } = {}) => {
-        onBatch?.({ findings: 9_999, events: 1 });
-        onBatch?.({ findings: 10_000, events: 2 });
-        onBatch?.({ findings: 10_500, events: 3 });
+  describe('stopped partway', () => {
+    async function pruneFrom(
+      batches: () => Generator<{ findings: number; events: number }, void>,
+      signals: EventEmitter,
+    ): Promise<{ io: ReturnType<typeof recorder>; error: unknown }> {
+      seedFolderScan('/Users/jane/app/a.ts');
+      const spy = vi
+        .spyOn(SqliteStaleFindingsRepository.prototype, 'pruneBatches')
+        .mockImplementation(batches);
+      const io = recorder();
+      let error: unknown;
+      try {
+        await runFindings(['prune', '--apply', '--yes', '--home', base], io, {
+          rules: [scopedRule()],
+          home: '/Users/jane',
+          managed: null,
+          signals,
+        });
+      } catch (err) {
+        error = err;
+      } finally {
+        spy.mockRestore();
+      }
+      expect(signals.eventNames()).toEqual([]);
+      return { io, error };
+    }
+
+    it('says what is already deleted when a later batch fails', async () => {
+      const { io, error } = await pruneFrom(function* () {
+        yield { findings: 9_999, events: 1 };
+        yield { findings: 10_000, events: 2 };
+        yield { findings: 10_500, events: 3 };
         throw new Error('disk trouble');
-      });
-    const io = recorder();
-    await expect(
-      runFindings(['prune', '--apply', '--yes', '--home', base], io, {
-        rules: [scopedRule()],
-        home: '/Users/jane',
-        managed: null,
-      }),
-    ).rejects.toThrow('disk trouble');
-    prune.mockRestore();
-    expect(io.errors()).toBe(
-      'Deleted 10000 findings and 2 empty scan events so far.\n' +
-        'Stopped early. Deleted 10500 findings and 3 empty scan events, which cannot be undone.\n',
-    );
+      }, new EventEmitter());
+      expect(error).toMatchObject({ message: 'disk trouble' });
+      expect(io.errors()).toBe(
+        'Deleted 10000 findings and 2 empty scan events so far.\n' +
+          'Stopped early. Deleted 10500 findings and 3 empty scan events, which cannot be undone.\n',
+      );
+    });
+
+    it.each([
+      ['SIGINT', 130],
+      ['SIGTERM', 143],
+      ['SIGHUP', 129],
+    ] as const)('stops after the batch %s arrives in', async (signal, code) => {
+      const signals = new EventEmitter();
+      let finished = false;
+      const { io, error } = await pruneFrom(function* () {
+        yield { findings: 500, events: 400 };
+        // Delivered by the event loop, as a real signal is.
+        setImmediate(() => signals.emit(signal, signal));
+        yield { findings: 1_000, events: 800 };
+        finished = true;
+        yield { findings: 1_500, events: 1_200 };
+      }, signals);
+      expect(error).toBeUndefined();
+      expect(finished).toBe(false);
+      expect(process.exitCode).toBe(code);
+      expect(io.output()).not.toContain('Deleted ');
+      expect(io.errors()).toBe(
+        'Stopped early. Deleted 1000 findings and 800 empty scan events, which cannot be undone.\n',
+      );
+    });
   });
 
   it.each([

@@ -1,6 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { constants, homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
 import type { RuleKindScope, StaleFindingsOutcome } from '@akasecurity/persistence';
@@ -71,15 +72,28 @@ function expandHome(path: string, home: string): string {
 
 const PROGRESS_EVERY = 10_000;
 
+const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+
+/** Where the signals that stop a deletion between batches come from. */
+export type SignalSource = Pick<NodeJS.EventEmitter, 'on' | 'off'>;
+
 const plural = (n: number, noun: string): string => `${String(n)} ${noun}${n === 1 ? '' : 's'}`;
 
 const deletedText = (out: StaleFindingsOutcome): string =>
   `${plural(out.findings, 'finding')} and ${plural(out.events, 'empty scan event')}`;
 
+const stoppedText = (out: StaleFindingsOutcome): string =>
+  `Stopped early. Deleted ${deletedText(out)}, which cannot be undone.\n`;
+
 export async function runFindings(
   argv: string[],
   io: Prompter = terminalPrompter(),
-  deps: { rules?: readonly Rule[]; home?: string; managed?: ManagedSettings | null } = {},
+  deps: {
+    rules?: readonly Rule[];
+    home?: string;
+    managed?: ManagedSettings | null;
+    signals?: SignalSource;
+  } = {},
 ): Promise<void> {
   let values: {
     home?: string | undefined;
@@ -198,18 +212,34 @@ export async function runFindings(
     }
     let deleted: StaleFindingsOutcome = { findings: 0, events: 0 };
     let nextProgress = PROGRESS_EVERY;
+    const stopped: NodeJS.Signals[] = [];
+    const onSignal = (signal: NodeJS.Signals): void => {
+      stopped.push(signal);
+    };
+    const signals = deps.signals ?? process;
+    for (const signal of STOP_SIGNALS) signals.on(signal, onSignal);
     try {
-      deleted = db.staleFindings.prune(opts, {
-        onBatch: (sofar) => {
-          deleted = sofar;
-          if (sofar.findings < nextProgress) return;
+      for (const sofar of db.staleFindings.pruneBatches(opts)) {
+        deleted = sofar;
+        if (sofar.findings >= nextProgress) {
           nextProgress = sofar.findings + PROGRESS_EVERY;
           io.err(`Deleted ${deletedText(sofar)} so far.\n`);
-        },
-      });
+        }
+        // A batch is synchronous, so a signal is only seen between two of them.
+        await nextTurn();
+        if (stopped.length > 0) break;
+      }
     } catch (err) {
-      io.err(`Stopped early. Deleted ${deletedText(deleted)}, which cannot be undone.\n`);
+      io.err(stoppedText(deleted));
       throw err;
+    } finally {
+      for (const signal of STOP_SIGNALS) signals.off(signal, onSignal);
+    }
+    const [signal] = stopped;
+    if (signal !== undefined) {
+      io.err(stoppedText(deleted));
+      process.exitCode = 128 + constants.signals[signal];
+      return;
     }
     io.out(`Deleted ${deletedText(deleted)}.\n`);
     io.out('Freed pages are reused by new captures; the file itself does not shrink.\n');

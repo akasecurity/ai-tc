@@ -159,18 +159,22 @@ export class SqliteStaleFindingsRepository {
     };
   }
 
+  /** Delete every stale finding. */
+  prune(opts: StaleFindingsOptions, batchSize?: number): StaleFindingsOutcome {
+    let total: StaleFindingsOutcome = { findings: 0, events: 0 };
+    for (const deleted of this.pruneBatches(opts, batchSize)) total = deleted;
+    return total;
+  }
+
   /**
-   * Delete every stale finding, in one short transaction per batch. A batch stays
-   * deleted when a later one fails; `onBatch` is told the running totals after
-   * each one commits.
+   * Delete stale findings in one short transaction per batch, yielding the
+   * running totals after each one commits. A committed batch stays deleted when
+   * the caller stops or a later batch fails.
    */
-  prune(
+  *pruneBatches(
     opts: StaleFindingsOptions,
-    {
-      batchSize = DEFAULT_BATCH_SIZE,
-      onBatch,
-    }: { batchSize?: number; onBatch?: (deleted: StaleFindingsOutcome) => void } = {},
-  ): StaleFindingsOutcome {
+    batchSize: number = DEFAULT_BATCH_SIZE,
+  ): Generator<StaleFindingsOutcome, void> {
     const params = paramsOf(opts);
     const candidates = this.db.prepare(
       `SELECT f.rowid AS rowid, f.id AS id, f.audit_event_id AS eventId
@@ -205,7 +209,7 @@ export class SqliteStaleFindingsRepository {
         limit: batchSize,
       });
       const last = batch.at(-1);
-      if (last === undefined) return { findings, events };
+      if (last === undefined) return;
       after = last.rowid;
       withTransaction(
         this.db,
@@ -221,7 +225,7 @@ export class SqliteStaleFindingsRepository {
         },
         'IMMEDIATE',
       );
-      onBatch?.({ findings, events });
+      yield { findings, events };
     }
   }
 

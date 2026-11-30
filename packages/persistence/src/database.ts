@@ -76,6 +76,7 @@ import { SqliteSecretVaultRepository } from './repositories/secret-vault.ts';
 import { selectOpenFindingKeysForRule, SqliteSecurityRepository } from './repositories/security.ts';
 import { SqliteSharesRepository } from './repositories/shares.ts';
 import { SqliteSourceProjectRepository } from './repositories/source-project.ts';
+import { SqliteStaleFindingsRepository } from './repositories/stale-findings.ts';
 import { purgeSampleData } from './sample-purge.ts';
 import { describeStoreSkew, isSchemaShapedFailure, StoreAheadOfBuildError } from './store-skew.ts';
 
@@ -166,6 +167,8 @@ export interface LocalDatabase {
   // keeping the row and its findings. Never runs on its own — a caller decides
   // the horizon and whether the sync lane is safe to touch.
   readonly bodyRetention: SqliteBodyRetentionRepository;
+  // Deletes findings the current rules and folder-scan walk do not produce.
+  readonly staleFindings: SqliteStaleFindingsRepository;
   // Read-only Security dashboard aggregations (severity/enforcement/timeseries/
   // top-sources/scan-coverage) over events+findings. Read by the OSS web-ui + CLI.
   readonly security: SqliteSecurityRepository;
@@ -520,6 +523,7 @@ function openAndInitialize(
       resolutions: new SqliteResolutionsRepository(db),
       ruleProbeCache,
       bodyRetention: new SqliteBodyRetentionRepository(db),
+      staleFindings: new SqliteStaleFindingsRepository(db),
       security: new SqliteSecurityRepository(db),
       detections: new SqliteDetectionsRepository(db),
       shares: new SqliteSharesRepository(db),
@@ -619,6 +623,7 @@ export function openLocalDatabase(
     scanLedger,
     historySync,
     bodyRetention,
+    staleFindings,
     secretVault,
     exceptions,
     resolutions,
@@ -1075,6 +1080,7 @@ export function openLocalDatabase(
     scanLedger,
     historySync,
     bodyRetention,
+    staleFindings,
     secretVault,
     exceptions,
     resolutions,

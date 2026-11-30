@@ -306,6 +306,13 @@ export {
   withoutDroppedFiles,
 } from './repositories/shares.ts';
 export { SqliteSourceProjectRepository } from './repositories/source-project.ts';
+export type {
+  RuleKindScope,
+  StaleFindingsOptions,
+  StaleFindingsOutcome,
+  StaleFindingsReport,
+} from './repositories/stale-findings.ts';
+export { SqliteStaleFindingsRepository } from './repositories/stale-findings.ts';
 export { compareBinaryVersions, isParseableBinaryVersion } from './semver.ts';
 export {
   clearSessionAccountState,

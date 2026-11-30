@@ -63,7 +63,7 @@ for (const tool of ['Read', 'Grep', 'Glob', 'Bash', 'WebFetch', 'mcp__files__rea
 
     expect(appended()[0]?.message.content).toEqual(asString(`line 1\nkey=${POINTER}\nline 3`));
     expect(asked).toHaveLength(1);
-    expect(asked[0]?.stdin.row).toEqual({ door: 'tool-result' });
+    expect(asked[0]?.stdin.row).toEqual({ door: 'tool-result', tool_use_id: 'toolu_1' });
   });
 }
 

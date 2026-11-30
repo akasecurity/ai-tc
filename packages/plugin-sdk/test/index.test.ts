@@ -266,6 +266,7 @@ const PUBLIC_VALUE_EXPORTS = [
   'tokenizeText',
   'tokenizeValue',
   'toolCallScopeKey',
+  'toolUseIdOf',
   'truncateTarget',
   'uniqueRuleIds',
   'usageChannelLabel',

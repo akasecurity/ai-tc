@@ -35,6 +35,8 @@ export const ApproveBlockedInput = z.object({
   reason: z.string(),
   confirmation,
   method,
+  // `blocked-repo` narrows the grant to the repository the block was recorded in.
+  where: z.enum(['anywhere', 'blocked-repo']).optional(),
 });
 export type ApproveBlockedInput = z.infer<typeof ApproveBlockedInput>;
 
@@ -61,6 +63,9 @@ export const AddExceptionInput = z.object({
   reason: z.string(),
   confirmation,
   method,
+  // A clone URL or canonical `host/owner/repo` narrows the grant to captures
+  // from that repository.
+  repo: z.string().optional(),
 });
 export type AddExceptionInput = z.infer<typeof AddExceptionInput>;
 

@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { AttachmentScopeEntry } from '@akasecurity/schema';
 import { describe, expect, it } from 'vitest';
 
-import { canonicalRepoUrl, enrollableRepoKey } from '../src/egress-wire.ts';
+import { canonicalRepoUrl, enrollableRepoKey, typedRepoKey } from '../src/egress-wire.ts';
 
 // The key for a repository named by hand. Keys are compared byte for byte
 // against what a checkout stamps on its events, so a key that is almost right is
@@ -138,4 +138,20 @@ describe('enrollableRepoKey', () => {
       ).toBe(true);
     },
   );
+});
+
+describe('typedRepoKey', () => {
+  it.each(ACCEPTED)('reads %s as enrollableRepoKey does', (_, input, key) => {
+    expect(typedRepoKey(input)).toBe(key);
+  });
+
+  it('refuses a bare path, which reads as a key whose host has no dot', () => {
+    expect(enrollableRepoKey('src/acme/payments-api')).toBe('src/acme/payments-api');
+    expect(typedRepoKey('src/acme/payments-api')).toBeUndefined();
+    expect(typedRepoKey(' src/acme/payments-api ')).toBeUndefined();
+  });
+
+  it('takes a dotless host from a clone URL', () => {
+    expect(typedRepoKey('ssh://forge/acme/payments-api.git')).toBe('forge/acme/payments-api');
+  });
 });

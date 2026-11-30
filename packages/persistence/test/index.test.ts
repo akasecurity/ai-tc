@@ -227,6 +227,7 @@ const PUBLIC_VALUE_EXPORTS = [
   'toolCallId',
   'turnWorkSubscriptionsOff',
   'turnWorkSubscriptionsOn',
+  'typedRepoKey',
   'verifyPointerTag',
   'vetRulesForMod',
   'webChatWithholding',

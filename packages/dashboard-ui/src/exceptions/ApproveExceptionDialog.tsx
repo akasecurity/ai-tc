@@ -1,5 +1,6 @@
 'use client';
 import type { BlockedDetectionDescriptor, DismissMethod } from '@akasecurity/schema';
+import { isRepoShapedScopeKey, KEYWORD_GRANT_NOTE } from '@akasecurity/schema';
 import {
   Button,
   Dialog,
@@ -13,6 +14,7 @@ import {
 } from '@akasecurity/ui-kit';
 import { useState } from 'react';
 
+import { ChoiceGroup } from '../shared/ChoiceGroup.tsx';
 import { GRANT_FIELD_LABEL, GrantTermsFields } from './GrantTermsFields.tsx';
 import type { ScopeAnswer } from './meta.ts';
 
@@ -25,6 +27,8 @@ export interface ApproveSubmission {
   // Present when scope is permanent: the retyped masked value. The server
   // action re-checks it (the client gate is a convenience, not the control).
   confirmation?: string;
+  // Present when the grant is narrowed to the repository the block came from.
+  where?: 'blocked-repo';
 }
 
 export interface ApproveExceptionDialogProps {
@@ -34,7 +38,11 @@ export interface ApproveExceptionDialogProps {
   onSubmit: (submission: ApproveSubmission) => void;
   busy?: boolean;
   error?: string | null;
+  // The entry's rule matches a keyword rather than a value.
+  keywordRule?: boolean;
 }
+
+type Where = 'anywhere' | 'blocked-repo';
 
 /**
  * Grant an exception from a blocked-ledger entry — the web twin of
@@ -49,11 +57,13 @@ export function ApproveExceptionDialog({
   onSubmit,
   busy,
   error,
+  keywordRule,
 }: ApproveExceptionDialogProps) {
   const [scope, setScope] = useState<ScopeAnswer | null>(null);
   const [reason, setReason] = useState('');
   const [method, setMethod] = useState<DismissMethod | null>(null);
   const [confirmation, setConfirmation] = useState('');
+  const [where, setWhere] = useState<Where>('anywhere');
 
   const needsConfirmation = scope === 'permanent';
   const ready =
@@ -71,6 +81,7 @@ export function ApproveExceptionDialog({
           setReason('');
           setMethod(null);
           setConfirmation('');
+          setWhere('anywhere');
         }
         onOpenChange(next);
       }}
@@ -91,6 +102,35 @@ export function ApproveExceptionDialog({
                 <div className="font-mono font-semibold text-text">{entry.ruleId}</div>
                 <div className="mt-1 font-mono text-text-2">{entry.maskedValue}</div>
               </div>
+
+              {keywordRule === true && <p className="text-xs text-text-2">{KEYWORD_GRANT_NOTE}</p>}
+
+              {entry.repo !== null && isRepoShapedScopeKey(entry.repo) && (
+                <div>
+                  <div id="approve-exception-where-label" className={GRANT_FIELD_LABEL}>
+                    Applies
+                  </div>
+                  <ChoiceGroup
+                    name="approve-exception-where"
+                    labelledBy="approve-exception-where-label"
+                    choices={[
+                      {
+                        value: 'anywhere',
+                        label: 'Anywhere',
+                        description: 'The value may pass in every repository.',
+                      },
+                      {
+                        value: 'blocked-repo',
+                        label: `Only in ${entry.repo}`,
+                        description:
+                          'Enforcement continues for this value in every other repository.',
+                      },
+                    ]}
+                    value={where}
+                    onChange={setWhere}
+                  />
+                </div>
+              )}
 
               <GrantTermsFields
                 idPrefix="approve-exception"
@@ -148,6 +188,7 @@ export function ApproveExceptionDialog({
                 reason: reason.trim(),
                 ...(method !== null ? { method } : {}),
                 ...(needsConfirmation ? { confirmation } : {}),
+                ...(where === 'blocked-repo' && isRepoShapedScopeKey(entry.repo) ? { where } : {}),
               });
             }}
           >

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { parseArgs } from 'node:util';
 
@@ -12,6 +13,7 @@ import {
   openLocalDatabase,
   readWorkspaceSettings,
   SecretVault,
+  typedRepoKey,
 } from '@akasecurity/persistence';
 import type { FingerprintKey } from '@akasecurity/plugin-sdk';
 import {
@@ -21,14 +23,24 @@ import {
   loadOrCreateFingerprintKey,
   readFingerprintKey,
   registerBundledPacks,
+  resolveRepoAttribution,
   rotateFingerprintKey,
 } from '@akasecurity/plugin-sdk';
-import type { DetectionException, FingerprintKeyState, ResolvedScope } from '@akasecurity/schema';
+import type {
+  DetectionException,
+  ExceptionConditions,
+  FingerprintKeyState,
+  ResolvedScope,
+} from '@akasecurity/schema';
 import {
   DetectionCategory,
   DismissMethod,
+  exceptionAppliesWhere,
+  isKeywordRule,
   isMatchableUnder,
+  isRepoShapedScopeKey,
   isVaultConsentValid,
+  KEYWORD_GRANT_NOTE,
   PointerToken,
   resolveScopeFlags,
   rotationBlockedLedgerNote,
@@ -53,6 +65,7 @@ Review / undo:            aka exception list · show <id> · revoke <id>
 Key hygiene:              aka exception rotate-key         invalidates every grant
 
 Scopes (required, pick one):  --once | --for 30m|1h|24h | --permanent
+One repository only:          --this-repo | --repo <repository>
 Every exception needs --reason "<why>" — it is the audit trail.
 Run 'aka exception <verb> --help' for flags.
 `;
@@ -80,6 +93,9 @@ Flags:
   --reveal-to-model   grant reveal-to-model instead of suppression (required with a
                       pointer selector; --reveal is accepted as shorthand)
   --once | --for <30m|1h|24h> | --permanent   scope (required, pick one)
+  --this-repo         apply only in the repository the block was recorded in
+  --repo <repository> apply only in that repository: a clone URL or host/owner/name
+                      (not with --reveal-to-model)
   --reason "<why>"    required; prompted on a terminal if omitted
   --method <m>        the reason as a label: acknowledged, false-positive or
                       test-or-example (optional)
@@ -99,6 +115,8 @@ Flags:
   --rule <ruleId>     the detection rule to except (required)
   --stdin             read the value from stdin (otherwise: hidden prompt)
   --once | --for <30m|1h|24h> | --permanent   scope (required, pick one)
+  --this-repo         apply only in the repository of the working directory
+  --repo <repository> apply only in that repository: a clone URL or host/owner/name
   --reason "<why>"    required; prompted on a terminal if omitted
   --method <m>        the reason as a label: acknowledged, false-positive or
                       test-or-example (optional)
@@ -106,6 +124,7 @@ Flags:
   --home <dir>        alternate AKA home (default: ~/.aka)
 
 Example: aka exception add --rule secrets/aws-access-key --stdin --once --reason "rotating today" < key.txt
+Example: aka exception add --rule core-pii/email --this-repo --permanent --reason "my own address in my resume"
 `,
   list: `Usage: aka exception list [--all]
 
@@ -308,8 +327,62 @@ async function createGrant(
 
 function printGranted(io: Prompter, ex: DetectionException): void {
   io.out(
-    `Exception granted: ${shortId(ex.id)}  ${ex.ruleId}  ${ex.maskedValue}  ${scopeSummary(ex)}\n`,
+    `Exception granted: ${shortId(ex.id)}  ${ex.ruleId}  ${ex.maskedValue}  ${scopeSummary(ex)}  · applies ${exceptionAppliesWhere(ex.conditions)}\n`,
   );
+}
+
+interface RepoFlags {
+  repo?: string | undefined;
+  'this-repo'?: boolean | undefined;
+}
+
+const REPO_ARGUMENT =
+  '--repo needs one repository: a clone URL, or host/owner/name such as github.com/acme/payments';
+
+const REPO_OPTIONS = {
+  repo: { type: 'string' },
+  'this-repo': { type: 'boolean' },
+} as const;
+
+// `--this-repo` resolves through `thisRepo`, which differs per verb: approve
+// uses the repository the block was recorded in, add uses the working
+// directory's. The key is the one the hooks stamp on a capture, so the grant's
+// condition compares equal at enforcement and no other checkout matches it.
+function repoConditions(
+  flags: RepoFlags,
+  thisRepo: () => string | null,
+  noRepoMessage: string,
+): ExceptionConditions | null {
+  const named = flags.repo?.trim();
+  if (flags['this-repo'] === true && named !== undefined) {
+    throw new Error('pick one of --repo <repository> or --this-repo');
+  }
+  if (named !== undefined) {
+    const key = existsSync(named) ? undefined : typedRepoKey(named);
+    if (key === undefined) throw new Error(REPO_ARGUMENT);
+    return { repo: key };
+  }
+  if (flags['this-repo'] !== true) return null;
+  const repo = thisRepo();
+  // A ledger row an older build wrote holds a bare name, which names no one repository.
+  if (repo === null || !isRepoShapedScopeKey(repo)) throw new Error(noRepoMessage);
+  return { repo };
+}
+
+// The reveal path matches grants without conditions only, so a repo-scoped
+// reveal grant would never reveal anything.
+function refuseRepoOnReveal(flags: RepoFlags): void {
+  if (flags.repo !== undefined || flags['this-repo'] === true) {
+    throw new Error(
+      'a reveal-to-model grant cannot be scoped to a repository — drop --repo/--this-repo',
+    );
+  }
+}
+
+function noteKeywordRule(io: Prompter, ruleId: string): void {
+  ensurePacks();
+  const rule = getLoadedRules().find((r) => r.id === ruleId);
+  if (rule !== undefined && isKeywordRule(rule)) io.out(`Note: ${KEYWORD_GRANT_NOTE}\n`);
 }
 
 // ---------------------------------------------------------------------------
@@ -541,6 +614,7 @@ async function runApprove(argv: string[], io: Prompter): Promise<void> {
     options: {
       ...HOME_OPTION,
       ...SCOPE_OPTIONS,
+      ...REPO_OPTIONS,
       'reveal-to-model': { type: 'boolean' },
       // Shorthand for --reveal-to-model.
       reveal: { type: 'boolean' },
@@ -553,6 +627,7 @@ async function runApprove(argv: string[], io: Prompter): Promise<void> {
   }
   const base = homeBase(values.home);
   const wantsReveal = values['reveal-to-model'] === true || values.reveal === true;
+  if (wantsReveal) refuseRepoOnReveal(values);
   // A pointer selector routes to the vault, not the blocked-detections ledger.
   const candidate = positionals[0]?.trim();
   const pointer = candidate === undefined ? undefined : PointerToken.safeParse(candidate);
@@ -589,6 +664,12 @@ async function runApprove(argv: string[], io: Prompter): Promise<void> {
     // this rejects stays unusable whatever the user answers, and asking for a
     // reason first spends the answer on a grant that is never written.
     const grant = grantFieldsFrom(entry, key);
+    const conditions = repoConditions(
+      values,
+      () => entry.repo,
+      `no repository is recorded for ${entry.reference}, so --this-repo has nothing to scope to — name one with --repo <repository>`,
+    );
+    noteKeywordRule(io, entry.ruleId);
 
     const { scope, reason, method } = await resolveScopeAndReason(values, io);
     if (scope.scope === 'permanent') {
@@ -605,7 +686,7 @@ async function runApprove(argv: string[], io: Prompter): Promise<void> {
       ...scope,
       justification: reason,
       method,
-      conditions: null,
+      conditions,
       createdBy: resolveCreatedBy(),
       createdVia: 'cli-approve',
     });
@@ -693,6 +774,7 @@ async function runAdd(argv: string[], io: Prompter): Promise<void> {
       options: {
         ...HOME_OPTION,
         ...SCOPE_OPTIONS,
+        ...REPO_OPTIONS,
         rule: { type: 'string' },
         stdin: { type: 'boolean' },
       },
@@ -726,6 +808,13 @@ async function runAdd(argv: string[], io: Prompter): Promise<void> {
     throw new Error(`unknown rule '${ruleId}' — known rules: ${known}`);
   }
 
+  const conditions = repoConditions(
+    values,
+    () => resolveRepoAttribution(process.cwd()).scopeKey ?? null,
+    'the working directory is not inside a git repository with a remote, so --this-repo has nothing to scope to — name one with --repo <repository>',
+  );
+  if (isKeywordRule(rule)) io.out(`Note: ${KEYWORD_GRANT_NOTE}\n`);
+
   const dir = dataDir(homeBase(values.home));
   const grant = await fingerprintForRule(ruleId, values.stdin === true, dir, io);
   const { scope, reason, method } = await resolveScopeAndReason(values, io);
@@ -742,7 +831,7 @@ async function runAdd(argv: string[], io: Prompter): Promise<void> {
       ...scope,
       justification: reason,
       method,
-      conditions: null,
+      conditions,
       createdBy: resolveCreatedBy(),
       createdVia: 'cli-add',
     });
@@ -785,6 +874,8 @@ async function runList(argv: string[], io: Prompter): Promise<void> {
       return;
     }
     const headers = ['ID', 'RULE', 'VALUE', 'SCOPE', 'EXPIRES', 'USES', 'CREATED BY'];
+    const anyNarrowed = exceptions.some((ex) => ex.conditions !== null);
+    if (anyNarrowed) headers.push('APPLIES');
     if (includeTerminal) headers.push('STATE');
     const rows = exceptions.map((ex) => {
       const state = stateOf(ex);
@@ -806,6 +897,7 @@ async function runList(argv: string[], io: Prompter): Promise<void> {
         ex.maxUses !== null ? `${String(ex.useCount)}/${String(ex.maxUses)}` : String(ex.useCount),
         ex.createdBy,
       ];
+      if (anyNarrowed) row.push(exceptionAppliesWhere(ex.conditions));
       if (includeTerminal) row.push(state);
       return row;
     });
@@ -867,6 +959,7 @@ async function runShow(argv: string[], io: Prompter): Promise<void> {
       `${label('Rule')}${ruleLine}`,
       `${label('Value')}${ex.maskedValue} (fingerprint key v${String(ex.keyVersion)})`,
       `${label('Scope')}${scopeSummary(ex)}${ex.maxUses !== null ? ` · max ${String(ex.maxUses)} use${ex.maxUses === 1 ? '' : 's'}` : ''}`,
+      `${label('Applies')}${exceptionAppliesWhere(ex.conditions)}`,
       `${label('Reason')}"${ex.justification}"`,
       `${label('Created')}${formatTimestamp(ex.createdAt)} by ${ex.createdBy} via ${viaLabel(ex.createdVia)}`,
       `${label('Used')}${

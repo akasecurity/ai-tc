@@ -110,6 +110,7 @@ export {
   scopeKeyOfProjectKey,
   supersededProjectKeys,
   toEgressIngestRequest,
+  typedRepoKey,
 } from './egress-wire.ts';
 export type { EnrolmentRespellOutcome } from './enrolment-respell.ts';
 export { respellStoredEnrolments } from './enrolment-respell.ts';

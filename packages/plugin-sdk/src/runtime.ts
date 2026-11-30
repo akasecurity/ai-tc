@@ -16,6 +16,7 @@ import type {
 import {
   builtinPolicyToAction,
   isActionAtLeast,
+  isRepoShapedScopeKey,
   strongerAction,
   strongerRedactFallback,
 } from '@akasecurity/schema';
@@ -138,6 +139,9 @@ function elapsedMs(startedAt: number | undefined): number | undefined {
 interface ExceptionEvalContext {
   sourceTool?: SourceTool | undefined;
   metadata?: EventMetadata | undefined;
+  // The repository identity a `repo` condition is compared with: the capture's
+  // `repoKey`, else its `scopeKey`.
+  repoKey?: string | undefined;
   // Grant ids whose use was ALREADY spent by this same capture's pointer
   // crossing. A matching entry suppresses without consuming and without the
   // budget re-check — the budget was spent by the crossing that revealed the
@@ -164,7 +168,7 @@ function conditionsMatch(
   ctx: ExceptionEvalContext,
 ): boolean {
   if (conditions === null) return true;
-  if (conditions.repo !== undefined && conditions.repo !== ctx.metadata?.repo) return false;
+  if (conditions.repo !== undefined && conditions.repo !== ctx.repoKey) return false;
   if (conditions.sourceTool !== undefined && conditions.sourceTool !== ctx.sourceTool) return false;
   if (conditions.provider !== undefined) return false;
   return true;
@@ -857,7 +861,7 @@ export function createPluginRuntime(
             keyVersion: key.version,
             maskedValue,
             sessionId: ctx.metadata?.sessionId ?? null,
-            repo: ctx.metadata?.repo ?? null,
+            repo: isRepoShapedScopeKey(ctx.repoKey) ? (ctx.repoKey ?? null) : null,
           });
           // The rich ref keeps the adapter's masked preview aligned BY
           // CONSTRUCTION with the ledger row the reference points at — the
@@ -1014,6 +1018,7 @@ export function createPluginRuntime(
       {
         sourceTool: input.sourceTool,
         metadata: input.metadata,
+        repoKey: input.repoKey ?? input.scopeKey,
         preAuthorizedGrantIds: opts.preAuthorizedGrantIds,
       },
       opts.rewritable,

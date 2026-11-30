@@ -1,5 +1,6 @@
 'use client';
 import type { BlockedDetectionDescriptor, DismissMethod } from '@akasecurity/schema';
+import { KEYWORD_GRANT_NOTE } from '@akasecurity/schema';
 import {
   Button,
   Dialog,
@@ -40,6 +41,8 @@ export interface BulkApproveExceptionsDialogProps {
   error?: string | null;
   /** Rows the last submission could not grant, each with its reason. */
   failures?: BulkApproveFailure[];
+  /** Rules that match a keyword rather than a value. */
+  keywordRuleIds?: readonly string[];
 }
 
 /**
@@ -55,6 +58,7 @@ export function BulkApproveExceptionsDialog({
   busy,
   error,
   failures = [],
+  keywordRuleIds = [],
 }: BulkApproveExceptionsDialogProps) {
   const [scope, setScope] = useState<ScopeAnswer | null>(null);
   const [reason, setReason] = useState('');
@@ -118,6 +122,9 @@ export function BulkApproveExceptionsDialog({
                       <span className="font-mono text-text-2">{entry.maskedValue}</span>
                       <span className="ml-auto font-mono text-text-3">{entry.reference}</span>
                     </div>
+                    {keywordRuleIds.includes(entry.ruleId) && (
+                      <p className="mt-1.5 text-text-2">{KEYWORD_GRANT_NOTE}</p>
+                    )}
                     {needsConfirmation && (
                       <Input
                         aria-label={`Retype ${entry.maskedValue} to confirm ${entry.reference}`}

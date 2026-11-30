@@ -1,5 +1,6 @@
 'use client';
 import type { ExceptedHitDescriptor, ExceptionDescriptor } from '@akasecurity/schema';
+import { exceptionAppliesWhere } from '@akasecurity/schema';
 import { Button, Input } from '@akasecurity/ui-kit';
 import { useState } from 'react';
 
@@ -75,6 +76,7 @@ export function ExceptionDetailView({
           {SCOPE_LABEL[exception.scope]}
           {exception.scope === 'permanent' && ' — until revoked'}
         </MetaItem>
+        <MetaItem label="Applies">{exceptionAppliesWhere(exception.conditions)}</MetaItem>
         <MetaItem label="Expires">
           {exception.expiresAt === null ? '—' : relativeTime(exception.expiresAt, renderedAt)}
         </MetaItem>

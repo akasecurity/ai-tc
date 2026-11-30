@@ -21,6 +21,7 @@ import {
   readWorkspaceSettings,
   rotateFingerprintKey,
   SecretVault,
+  typedRepoKey,
 } from '@akasecurity/persistence';
 import type {
   ActionInputFailure,
@@ -28,6 +29,7 @@ import type {
   ApproveBlockedBatchInput,
   ApproveBlockedInput,
   BlockedDetection,
+  ExceptionConditions,
   GrantRevealInput,
   PointerDescriptor,
   PointerIdentity,
@@ -41,6 +43,7 @@ import {
   DetectionCategory,
   DismissMethod,
   GrantRevealInput as GrantRevealInputSchema,
+  isRepoShapedScopeKey,
   isVaultConsentValid,
   parseActionInput,
   PointerToken,
@@ -225,7 +228,11 @@ const LEDGER_EXPIRED_ERROR =
 const PERMANENT_CONFIRMATION_ERROR =
   'Permanent grants require retyping the masked value exactly as shown.';
 
-function grantFromEntry(entry: BlockedDetection, terms: GrantTerms): CreateExceptionInput {
+function grantFromEntry(
+  entry: BlockedDetection,
+  terms: GrantTerms,
+  conditions: ExceptionConditions | null = null,
+): CreateExceptionInput {
   return {
     ruleId: entry.ruleId,
     category: entry.category,
@@ -235,7 +242,7 @@ function grantFromEntry(entry: BlockedDetection, terms: GrantTerms): CreateExcep
     ...terms.scope,
     justification: terms.reason,
     method: terms.method,
-    conditions: null,
+    conditions,
     createdBy: resolveCreatedBy(),
     createdVia: 'web-approve',
   };
@@ -278,7 +285,19 @@ export async function approveBlocked(raw: ApproveBlockedInput): Promise<ActionRe
     return { ok: false, error: PERMANENT_CONFIRMATION_ERROR };
   }
 
-  return createGrant(grantFromEntry(entry, terms));
+  let conditions: ExceptionConditions | null = null;
+  if (input.where === 'blocked-repo') {
+    if (entry.repo === null || !isRepoShapedScopeKey(entry.repo)) {
+      return {
+        ok: false,
+        error:
+          'No repository is recorded for that detection, so there is no repository to scope the grant to.',
+      };
+    }
+    conditions = { repo: entry.repo };
+  }
+
+  return createGrant(grantFromEntry(entry, terms, conditions));
 }
 
 export interface BatchApproveFailure {
@@ -406,6 +425,16 @@ export async function addException(raw: AddExceptionInput): Promise<ActionResult
   const method = resolveMethod(input.method);
   if (method !== null && typeof method === 'object') return { ok: false, error: method.error };
   if (input.value === '') return { ok: false, error: 'No value supplied — nothing to except.' };
+  const repo = input.repo?.trim() ?? '';
+  const repoKey = repo === '' ? undefined : typedRepoKey(repo);
+  if (repo !== '' && repoKey === undefined) {
+    return {
+      ok: false,
+      error:
+        'Name one repository: a clone URL, or host/owner/name such as github.com/acme/payments.',
+    };
+  }
+  const conditions: ExceptionConditions | null = repoKey === undefined ? null : { repo: repoKey };
   if (scope.scope === 'permanent' && input.confirmation !== input.value) {
     return { ok: false, error: 'Permanent grants require retyping the value exactly.' };
   }
@@ -470,7 +499,7 @@ export async function addException(raw: AddExceptionInput): Promise<ActionResult
     ...scope,
     justification: reason,
     method,
-    conditions: null,
+    conditions,
     createdBy: resolveCreatedBy(),
     createdVia: 'web-add',
   });

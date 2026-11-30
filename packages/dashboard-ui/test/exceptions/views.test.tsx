@@ -3,6 +3,7 @@ import { toExceptionDescriptor } from '@akasecurity/schema';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AddExceptionForm } from '../../src/exceptions/AddExceptionForm.tsx';
 import { ExceptionDetailView } from '../../src/exceptions/ExceptionDetailView.tsx';
 import { ExceptionsTableView } from '../../src/exceptions/ExceptionsTableView.tsx';
 
@@ -284,6 +285,49 @@ describe('the exceptions views read the instant they are given', () => {
       />,
     );
     expect(html).toContain('30 minutes ago');
+  });
+});
+
+describe('where a grant applies', () => {
+  it('the table and the detail name the repository a narrowed grant is limited to', () => {
+    const narrowed = exception({ conditions: { repo: 'payments-api' } });
+    const table = renderToStaticMarkup(
+      <ExceptionsTableView
+        items={[narrowed]}
+        includeTerminal={false}
+        onSelect={noop}
+        renderedAt={RENDERED_AT}
+      />,
+    );
+    expect(table).toContain('only in repo payments-api');
+    const detail = renderToStaticMarkup(
+      <ExceptionDetailView exception={narrowed} renderedAt={RENDERED_AT} />,
+    );
+    expect(detail).toContain('only in repo payments-api');
+  });
+
+  it('the detail says anywhere, and the table says nothing, for a grant with no narrowing', () => {
+    const broad = exception({ conditions: null });
+    const table = renderToStaticMarkup(
+      <ExceptionsTableView
+        items={[broad]}
+        includeTerminal={false}
+        onSelect={noop}
+        renderedAt={RENDERED_AT}
+      />,
+    );
+    expect(table).not.toContain('only in');
+    const detail = renderToStaticMarkup(
+      <ExceptionDetailView exception={broad} renderedAt={RENDERED_AT} />,
+    );
+    expect(detail).toContain('anywhere');
+  });
+});
+
+describe('AddExceptionForm', () => {
+  it('offers an optional repository field', () => {
+    const markup = renderToStaticMarkup(<AddExceptionForm rules={[]} onSubmit={noop} />);
+    expect(markup).toContain('Only in repository (optional)');
   });
 });
 

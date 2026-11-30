@@ -162,7 +162,7 @@ const DETAIL_PROBES: readonly Probe[] = [
   },
   {
     name: 'commits',
-    statement: (sql) => sql.includes("event_type = 'commit'"),
+    statement: (sql) => sql.includes("event_type IN ('commit', 'git_commit')"),
     mustUse: [/USING (COVERING )?INDEX idx_audit_session \(root_session_id=\?\)/],
     mustNotUse: [/idx_audit_(type_t|events_sync)/],
   },

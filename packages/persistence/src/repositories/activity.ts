@@ -135,6 +135,7 @@ const DB_EVENT_TYPE_TO_KIND: Partial<Record<string, AuditEventKind>> = {
   share: 'share',
   permission: 'permission',
   commit: 'commit',
+  git_commit: 'commit',
   error: 'error',
   active: 'active',
 };
@@ -272,7 +273,13 @@ interface TimelineRow {
   target_id: string | null;
   internal: number | null;
   flagged: number | null;
+  commit_sha: string | null;
+  commit_kind: string | null;
   content_expired_at: number | null;
+}
+
+function commitTitle(sha: string | null): string {
+  return sha ? `Commit ${sha.slice(0, 9)}` : 'Commit';
 }
 
 /** Map one raw timeline row onto the contract AuditEvent, or null when its
@@ -284,13 +291,14 @@ function buildAuditEvent(row: TimelineRow): AuditEvent | null {
 
   const severityParsed = row.severity ? eventSeverity.safeParse(row.severity) : null;
   const linkParsed = row.link ? ActivityLink.safeParse(row.link) : null;
+  const isGitCommit = row.event_type === 'git_commit';
 
   return {
     id: row.id,
     occurredAt: epochMillisToIso(row.started_at),
     kind,
-    title: row.title ?? '',
-    detail: row.detail ?? '',
+    title: isGitCommit ? commitTitle(row.commit_sha) : (row.title ?? ''),
+    detail: isGitCommit ? (row.commit_kind ?? '') : (row.detail ?? ''),
     tool: row.tool,
     severity: severityParsed?.success ? severityParsed.data : null,
     link: linkParsed?.success ? linkParsed.data : null,
@@ -322,7 +330,9 @@ const TIMELINE_COLUMNS = `
   json_extract(attributes, '$.link') AS link,
   json_extract(attributes, '$.targetId') AS target_id,
   json_extract(attributes, '$.internal') AS internal,
-  json_extract(attributes, '$.flagged') AS flagged`;
+  json_extract(attributes, '$.flagged') AS flagged,
+  CASE WHEN event_type = 'git_commit' THEN json_extract(attributes, '$.commit') END AS commit_sha,
+  CASE WHEN event_type = 'git_commit' THEN json_extract(attributes, '$.kind') END AS commit_kind`;
 
 /**
  * One `llm_call` group: every call in one session on one
@@ -830,7 +840,7 @@ export class SqliteActivityRepository implements ActivityReadPort {
     const commits = countScalar(
       this.db,
       `SELECT count(*) AS n FROM audit_events INDEXED BY idx_audit_session
-           WHERE root_session_id = ? AND event_type = 'commit'`,
+           WHERE root_session_id = ? AND event_type IN ('commit', 'git_commit')`,
       [sessionId],
     );
 

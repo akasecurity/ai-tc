@@ -646,6 +646,29 @@ describe('getSession', () => {
     expect(internalShare?.internal).toBe(true);
   });
 
+  it('shows a git_commit row and counts it with legacy commit rows', async () => {
+    insertSession({ id: 'G', startedAt: NOW, attributes: { harness: 'claude-code' } });
+    insertEvent({
+      id: 'G1',
+      sessionId: 'G',
+      type: 'git_commit',
+      startedAt: NOW + 1000,
+      attributes: { commit: 'a'.repeat(40), kind: 'merge', attribution: 'command_window' },
+    });
+    insertEvent({ id: 'G2', sessionId: 'G', type: 'commit', startedAt: NOW + 2000, title: 'c1' });
+    insertEvent({ id: 'G3', sessionId: 'G', type: 'git_commit', startedAt: NOW + 3000 });
+    const session = await activity().getSession('G');
+    expect(session?.commits).toBe(3);
+    const commits = (session?.events ?? []).filter((e) => e.kind === 'commit');
+    expect(commits).toContainEqual(
+      expect.objectContaining({ id: 'G1', title: 'Commit aaaaaaaaa', detail: 'merge' }),
+    );
+    expect(commits).toContainEqual(expect.objectContaining({ id: 'G2', title: 'c1' }));
+    expect(commits).toContainEqual(
+      expect.objectContaining({ id: 'G3', title: 'Commit', detail: '' }),
+    );
+  });
+
   it('returns null for an unknown id', async () => {
     seedSessionA();
     expect(await activity().getSession('nope')).toBeNull();

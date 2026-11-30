@@ -31,8 +31,18 @@
 import { redact } from '@akasecurity/detections';
 import { readHookCaptureSettings, toolOutputForwardFor } from '@akasecurity/plugin-runtime';
 import type { CaptureResult } from '@akasecurity/plugin-sdk';
-import { createPluginRuntime, createVaultGlue, loadConfig } from '@akasecurity/plugin-sdk';
-import type { ModFinding, ModFindingWhere } from '@akasecurity/schema';
+import {
+  createPluginRuntime,
+  createVaultGlue,
+  loadConfig,
+  toolUseIdOf,
+} from '@akasecurity/plugin-sdk';
+import type {
+  CaptureOrigin,
+  EventMetadata,
+  ModFinding,
+  ModFindingWhere,
+} from '@akasecurity/schema';
 import { isVaultConsentValid, SOURCE_TOOL } from '@akasecurity/schema';
 
 import { pastedCredentialNote, swapPastedCredentialsOnMachine } from '../credentials/pasted.ts';
@@ -60,6 +70,15 @@ function whereOfRow(door: string, agentId: string | undefined): ModFindingWhere 
   if (door === 'tool-result') return 'tool-output';
   if (door === 'attachment') return 'attachment';
   return 'memory';
+}
+
+// Who wrote a conversation row, from the door the mod found it at. A subagent's
+// own tool results and replies keep the door's origin; its other rows are its.
+function originOfRow(door: string, agentId: string | undefined): CaptureOrigin {
+  if (door === 'tool-result') return 'tool_output';
+  if (door === 'response') return 'assistant';
+  if (agentId !== undefined) return 'subagent';
+  return 'context';
 }
 
 // `[[aka:<category>:...]]` -> the category segment. Callers pass only tokens the
@@ -119,6 +138,9 @@ async function forwardToolResult(
     const metadata = baseMetadata(hookInput) ?? {};
     const tool = getString(row, 'tool');
     if (tool !== undefined) metadata.toolName = tool;
+    metadata.origin = 'tool_output';
+    const toolUseId = toolUseIdOf(row.tool_use_id);
+    if (toolUseId !== undefined) metadata.toolUseId = toolUseId;
     const deferred = await captureDeferredStamped(
       runtime,
       { kind: 'response', sourceTool: SOURCE_TOOL.ClaudeCode, text, metadata },
@@ -181,6 +203,12 @@ async function tokenize(stdin: string): Promise<HelperRun> {
     cwd: getString(input, 'cwd'),
   });
   let answer: { text: string; note: string | null; findings: ModFinding[] } | null;
+  const rowMetadata = (): EventMetadata | undefined => {
+    const metadata = baseMetadata(hookInput);
+    if (!isRow || rowDoor === undefined) return metadata;
+    const agentId = getString(rowInput as Record<string, unknown>, 'agentId');
+    return { ...metadata, origin: originOfRow(rowDoor, agentId) };
+  };
   const decideText = (subject: string) =>
     captureDeferredStamped(
       runtime,
@@ -188,7 +216,7 @@ async function tokenize(stdin: string): Promise<HelperRun> {
         kind: isRow ? 'response' : 'prompt',
         sourceTool: SOURCE_TOOL.ClaudeCode,
         text: subject,
-        metadata: baseMetadata(hookInput),
+        metadata: rowMetadata(),
       },
       stampFor(opened.gateway, account, captureScopeKey(hookInput)),
       isRow ? { persist: 'with-findings' } : undefined,

@@ -4,7 +4,12 @@
 // implementation is how the two cannot decide a response differently. What the
 // hook does and how it behaves are described in post-tool-use.ts.
 import type { CaptureResult } from '@akasecurity/plugin-sdk';
-import { createPluginRuntime, createVaultGlue, loadConfig } from '@akasecurity/plugin-sdk';
+import {
+  createPluginRuntime,
+  createVaultGlue,
+  loadConfig,
+  toolUseIdOf,
+} from '@akasecurity/plugin-sdk';
 import { isVaultConsentValid, SOURCE_TOOL } from '@akasecurity/schema';
 
 import type { PointersByText } from '../mod/findings-log.ts';
@@ -79,6 +84,9 @@ export async function runPostToolUse(
   // still carry a display location.
   const metadata = baseMetadata(input) ?? {};
   if (rawToolName) metadata.toolName = rawToolName;
+  metadata.origin = 'tool_output';
+  const toolUseId = toolUseIdOf(input.tool_use_id);
+  if (toolUseId !== undefined) metadata.toolUseId = toolUseId;
   const rawToolInput = input.tool_input;
   const toolInput =
     typeof rawToolInput === 'object' && rawToolInput !== null

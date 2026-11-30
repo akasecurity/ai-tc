@@ -514,18 +514,22 @@ function cutToolOutput(text: string, maxChars: number): string {
   return text.slice(0, last >= 0xd800 && last <= 0xdbff ? maxChars - 1 : maxChars);
 }
 
-// Every text a tool-result row holds, in order.
-function toolResultTexts(row: Parameters<Hook<'session.append'>>[1]): string[] {
-  const texts: string[] = [];
+// Every text a tool-result row holds, in order, with the id of the call it answers.
+function toolResultTexts(
+  row: Parameters<Hook<'session.append'>>[1],
+): { text: string; toolUseId?: string }[] {
+  const texts: { text: string; toolUseId?: string }[] = [];
   for (const block of row.message.content) {
     if (block.type !== 'tool_result') continue;
+    const id = (block as { tool_use_id?: unknown }).tool_use_id;
+    const call = typeof id === 'string' ? { toolUseId: id } : {};
     const inner = block.content;
     if (typeof inner === 'string') {
-      if (inner !== '') texts.push(inner);
+      if (inner !== '') texts.push({ text: inner, ...call });
     } else if (Array.isArray(inner)) {
       for (const part of inner as { type?: unknown; text?: unknown }[]) {
         if (part.type === 'text' && typeof part.text === 'string' && part.text !== '') {
-          texts.push(part.text);
+          texts.push({ text: part.text, ...call });
         }
       }
     }
@@ -552,7 +556,7 @@ async function forwardToolResult(
     const script = helperScript($.plugin.root, 'mod-tokenize.js');
     const sessionId = await $.session.id();
     const cwd = await captureCwd($, row);
-    for (const text of texts) {
+    for (const { text, toolUseId } of texts) {
       await $.process.run(['node', script], {
         stdin: JSON.stringify({
           v: 1,
@@ -563,6 +567,7 @@ async function forwardToolResult(
             door: 'tool-result',
             ...agentOf(row),
             ...toolOf(row),
+            ...(toolUseId === undefined ? {} : { tool_use_id: toolUseId }),
             forward: { maxChars, ...(text.length > maxChars ? { length: text.length } : {}) },
           },
         }),

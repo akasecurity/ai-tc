@@ -16,6 +16,7 @@ import {
   LARGE_INPUT_THRESHOLD_CHARS,
   loadConfig,
   realpathBestEffort,
+  toolUseIdOf,
 } from '@akasecurity/plugin-sdk';
 import {
   isVaultConsentValid,
@@ -333,6 +334,8 @@ export async function runPreToolUse(
   // MCP payload) still carry a display location.
   const metadata = baseMetadata(input) ?? {};
   if (toolName) metadata.toolName = toolName;
+  const toolUseId = toolUseIdOf(input.tool_use_id);
+  if (toolUseId !== undefined) metadata.toolUseId = toolUseId;
   const filePath = inputFilePath(toolInput);
   if (filePath) metadata.filePath = filePath;
   // Keyed by the file this call names (a Write, Edit, MultiEdit or NotebookEdit

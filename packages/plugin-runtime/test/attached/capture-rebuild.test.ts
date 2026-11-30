@@ -127,6 +127,39 @@ describe('rebuildCapture', () => {
     expect(rebuilt?.metadata?.conversationId).toBe('conv_9');
   });
 
+  it('carries the call id and origin on a drained resend', () => {
+    const stored = row({
+      attributes: JSON.stringify({
+        source_tool: 'claude-code',
+        tool_use_id: 'toolu_1',
+        origin: 'tool_output',
+      }),
+    });
+    expect(rebuildCapture(stored)?.metadata).toMatchObject({
+      toolUseId: 'toolu_1',
+      origin: 'tool_output',
+    });
+  });
+
+  it('drops an origin it does not know rather than the event', () => {
+    const stored = row({
+      attributes: JSON.stringify({ source_tool: 'claude-code', origin: 'x', tool_use_id: '' }),
+    });
+    const rebuilt = rebuildCapture(stored);
+    expect(rebuilt).toBeDefined();
+    expect(rebuilt?.metadata).not.toHaveProperty('origin');
+    expect(rebuilt?.metadata).not.toHaveProperty('toolUseId');
+  });
+
+  it('drops a call id over the wire limit rather than the event', () => {
+    const stored = row({
+      attributes: JSON.stringify({ source_tool: 'claude-code', tool_use_id: 'x'.repeat(201) }),
+    });
+    const rebuilt = rebuildCapture(stored);
+    expect(rebuilt).toBeDefined();
+    expect(rebuilt?.metadata).not.toHaveProperty('toolUseId');
+  });
+
   // A refused capture is stored with '' as its content, so the marker is the
   // only thing that tells the deployment it was refused rather than empty.
   it('round-trips a refused capture with its scanIncomplete marker', () => {

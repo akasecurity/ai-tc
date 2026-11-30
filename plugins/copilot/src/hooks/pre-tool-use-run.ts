@@ -38,7 +38,7 @@
  * it, and `runHookFailOpen` there is what guarantees the exit code — see
  * ./shared.ts for the limit of that guarantee, which is everything that yields.
  */
-import { createPluginRuntime, loadConfig } from '@akasecurity/plugin-sdk';
+import { createPluginRuntime, loadConfig, toolUseIdOf } from '@akasecurity/plugin-sdk';
 import { SOURCE_TOOL } from '@akasecurity/schema';
 
 import { detectDialect, readSessionId, readToolCall } from './dialect.ts';
@@ -145,6 +145,10 @@ export const runPreToolUse: HookHandler = async (event, stdin, options = {}) => 
   const kind = callKind(dialect, call.name);
   const metadata = baseMetadata(dialect, input) ?? {};
   metadata.toolName = call.name;
+  if (dialect === 'vscode') {
+    const toolUseId = toolUseIdOf(input.tool_use_id);
+    if (toolUseId !== undefined) metadata.toolUseId = toolUseId;
+  }
   // A VS Code single-file write by its own target, a patch or any other
   // code_change by nothing, every other call by the payload cwd only; see
   // callScopeKey. Resolved once, outside the field loop.

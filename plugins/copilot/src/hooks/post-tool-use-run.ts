@@ -47,7 +47,7 @@
  * token nor stdin, and never exits. `./post-tool-use.ts` is the entry that
  * feeds it, and `runHookFailOpen` there is what guarantees the exit 0.
  */
-import { createPluginRuntime, loadConfig } from '@akasecurity/plugin-sdk';
+import { createPluginRuntime, loadConfig, toolUseIdOf } from '@akasecurity/plugin-sdk';
 import { SOURCE_TOOL } from '@akasecurity/schema';
 
 import { detectDialect, readSessionId, readToolCall } from './dialect.ts';
@@ -142,6 +142,11 @@ export const runPostToolUse: HookHandler = async (event, stdin, options = {}) =>
   });
   const metadata = baseMetadata(dialect, input) ?? {};
   metadata.toolName = call.name;
+  if (dialect === 'vscode') {
+    metadata.origin = 'tool_output';
+    const toolUseId = toolUseIdOf(input.tool_use_id);
+    if (toolUseId !== undefined) metadata.toolUseId = toolUseId;
+  }
   const scopeKey = callScopeKey(callKind(dialect, call.name), dialect, input, call);
 
   let outcome;

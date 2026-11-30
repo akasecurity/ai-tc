@@ -250,6 +250,7 @@ export { SqliteClassifiedDataRepository } from './repositories/classified-data.t
 export { SqliteConfigInventoryRepository } from './repositories/config-inventory.ts';
 export { SqliteDetectionsRepository } from './repositories/detections.ts';
 export { SqliteEventsRepository } from './repositories/events.ts';
+export { SqliteExceptedHitsRepository } from './repositories/excepted-hits.ts';
 export type {
   BlockedDetection,
   BlockedDetectionInput,

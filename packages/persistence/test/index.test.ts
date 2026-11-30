@@ -56,6 +56,7 @@ const PUBLIC_VALUE_EXPORTS = [
   'SqliteConfigInventoryRepository',
   'SqliteDetectionsRepository',
   'SqliteEventsRepository',
+  'SqliteExceptedHitsRepository',
   'SqliteExceptionsRepository',
   'SqliteFindingsRepository',
   'SqliteHistorySyncRepository',

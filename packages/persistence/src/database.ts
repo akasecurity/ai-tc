@@ -8,6 +8,7 @@ import type {
   ConfigInventoryReport,
   ConfigScanRecord,
   DetectedFindingWithKey,
+  ExceptedHit,
   IngestEvent,
   InventoryContext,
   InventoryFacets,
@@ -58,6 +59,7 @@ import { SqliteClassifiedDataRepository } from './repositories/classified-data.t
 import { SqliteConfigInventoryRepository } from './repositories/config-inventory.ts';
 import { SqliteDetectionsRepository } from './repositories/detections.ts';
 import { SqliteEventsRepository } from './repositories/events.ts';
+import { SqliteExceptedHitsRepository } from './repositories/excepted-hits.ts';
 import { SqliteExceptionsRepository } from './repositories/exceptions.ts';
 import { SqliteFindingsRepository } from './repositories/findings.ts';
 import { SqliteHistorySyncRepository } from './repositories/history-sync.ts';
@@ -201,6 +203,9 @@ export interface LocalDatabase {
   readonly classifiedData: SqliteClassifiedDataRepository;
   readonly inspectionDefinitions: SqliteInspectionDefinitionsRepository;
   readonly inspectionFindings: SqliteInspectionFindingsRepository;
+  // The detections an exception grant let through, kept per grant and never
+  // counted as findings.
+  readonly exceptedHits: SqliteExceptedHitsRepository;
   // Atomic capture write: one audit_events row (event_type = the capture's
   // kind) plus one inspection_findings row per already-masked
   // DetectedFinding[] (the SDK masks before calling), resolving each finding's
@@ -218,11 +223,15 @@ export interface LocalDatabase {
   // `vaulted` names the values this capture's content holds as vault pointers.
   // A row for the same capture written before the vault held them still
   // carries them verbatim, so each is replaced with its pointer there too.
+  //
+  // `excepted` are the detections an exception grant let through. They are
+  // written to excepted_hits under the same event, never as findings.
   recordCapture(
     event: IngestEvent,
     findings: DetectedFindingWithKey[],
     scopeKey?: string,
     vaulted?: readonly VaultedValue[],
+    excepted?: readonly ExceptedHit[],
   ): void;
   // Close every open at-rest finding of one rule with a `dismissed`
   // disposition, and return how many finding keys that wrote. The keys are
@@ -534,6 +543,7 @@ function openAndInitialize(
       classifiedData: new SqliteClassifiedDataRepository(db),
       inspectionDefinitions: new SqliteInspectionDefinitionsRepository(db),
       inspectionFindings: new SqliteInspectionFindingsRepository(db),
+      exceptedHits: new SqliteExceptedHitsRepository(db),
       configInventory: new SqliteConfigInventoryRepository(db),
     };
     modPolicy.current = {
@@ -637,6 +647,7 @@ export function openLocalDatabase(
     classifiedData,
     inspectionDefinitions,
     inspectionFindings,
+    exceptedHits,
     configInventory,
   } = openAndInitialize(
     file,
@@ -780,6 +791,7 @@ export function openLocalDatabase(
     detected: DetectedFindingWithKey[],
     scopeKey?: string,
     vaulted?: readonly VaultedValue[],
+    excepted?: readonly ExceptedHit[],
   ): void {
     // Fail-open: dropping telemetry is acceptable; breaking the host session
     // is not. A locked/corrupt DB or a bad row leaves the session untouched.
@@ -881,6 +893,7 @@ export function openLocalDatabase(
               }),
         });
       }
+      for (const hit of excepted ?? []) exceptedHits.insert(hit, auditEventId);
     });
   }
 
@@ -1092,6 +1105,7 @@ export function openLocalDatabase(
     classifiedData,
     inspectionDefinitions,
     inspectionFindings,
+    exceptedHits,
     recordCapture,
     dismissOpenFindingsForRule,
     markCaptureDelivered,

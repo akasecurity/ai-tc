@@ -12,11 +12,22 @@ export interface RuleKindScope {
   readonly eventKinds: readonly EventKind[];
 }
 
+export interface SkippedDirs {
+  /** Home directories whose application data a folder scan skips (see HOME_DATA_DIRS). */
+  readonly homes: readonly string[];
+  /** Absolute paths of files and directories whose findings are not judged by location. */
+  readonly keep: readonly string[];
+}
+
 export interface StaleFindingsOptions {
   /** Findings of these rules are stale on every kind outside the scope, and on folder scans. */
   readonly ruleScopes: readonly RuleKindScope[];
-  /** Home directories whose application data a folder scan skips (see HOME_DATA_DIRS). */
-  readonly homes: readonly string[];
+  /**
+   * Also treat folder-scan findings in directories that a scan from above skips
+   * as stale. An event does not record the scanned directory, so a scan aimed
+   * inside one of them matches too, unless `keep` names it. Omitted, none is.
+   */
+  readonly skippedDirs?: SkippedDirs | undefined;
   /**
    * Whether a deployment could still claim unsent activity. Holds every finding
    * on an undelivered event of a kind that is sent, marked owed or not.
@@ -27,7 +38,7 @@ export interface StaleFindingsOptions {
 export interface StaleFindingsReport {
   /** Stale findings from a rule on a capture it does not run on. */
   readonly ruleScoped: number;
-  /** The other stale findings: folder-scan findings in skipped directories. */
+  /** The other stale findings: folder-scan findings in skipped directories, when asked for. */
   readonly skippedDirs: number;
   /** Stale findings kept because their event is not yet delivered to a deployment. */
   readonly held: number;
@@ -53,7 +64,10 @@ const FOLDER_SCAN_SQL = `(e.event_type = '${EventKind.enum.code_change}'
    AND e.source_tool = '${SOURCE_TOOL.Cli}'
    AND e.root_session_id IS NULL)`;
 
-const SKIPPED_DIR_SQL = `(${FOLDER_SCAN_SQL}
+const SKIPPED_DIR_SQL = `(:skippedDirs = '1' AND ${FOLDER_SCAN_SQL}
+   AND NOT EXISTS (SELECT 1 FROM json_each(:except) x
+                    WHERE replace(e.file_path, '\\', '/') = x.value
+                       OR substr(replace(e.file_path, '\\', '/'), 1, length(x.value) + 1) = x.value || '/')
    AND (instr(replace(e.file_path, '\\', '/'), '/.claude/worktrees/') > 0
         OR EXISTS (SELECT 1 FROM json_each(:prefixes) p
                     WHERE substr(e.file_path, 1, length(p.value)) = p.value
@@ -83,6 +97,8 @@ interface Params {
   readonly [key: string]: string;
   readonly staleKinds: string;
   readonly scopedRules: string;
+  readonly skippedDirs: string;
+  readonly except: string;
   readonly prefixes: string;
   readonly kept: string;
   readonly holdUnsent: string;
@@ -222,10 +238,18 @@ function changesOf(stmt: StatementSync, params: Record<string, string>): number 
   return Number(stmt.run(params).changes);
 }
 
+function trimSlash(path: string): string {
+  return path.replace(/[/\\]+$/, '');
+}
+
 function paramsOf(opts: StaleFindingsOptions): Params {
-  const roots = opts.homes.map((home) => home.replace(/[/\\]+$/, '')).filter((root) => root !== '');
+  const roots = (opts.skippedDirs?.homes ?? []).map(trimSlash).filter((root) => root !== '');
   return {
     holdUnsent: opts.holdUnsent ? '1' : '0',
+    skippedDirs: opts.skippedDirs === undefined ? '0' : '1',
+    except: JSON.stringify(
+      (opts.skippedDirs?.keep ?? []).map((path) => trimSlash(path).replaceAll('\\', '/')),
+    ),
     staleKinds: JSON.stringify(
       opts.ruleScopes.flatMap(({ ruleId, eventKinds }) =>
         ALL_KINDS.filter((kind) => !eventKinds.some((k) => k === kind)).map(

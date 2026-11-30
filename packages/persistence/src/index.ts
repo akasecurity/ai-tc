@@ -308,6 +308,7 @@ export {
 export { SqliteSourceProjectRepository } from './repositories/source-project.ts';
 export type {
   RuleKindScope,
+  SkippedDirs,
   StaleFindingsOptions,
   StaleFindingsOutcome,
   StaleFindingsReport,

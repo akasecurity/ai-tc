@@ -1,6 +1,6 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 import { applyOnboarding, dataDir, openLocalDatabase } from '@akasecurity/persistence';
 import { bundledDetections } from '@akasecurity/plugin-sdk';
@@ -47,7 +47,7 @@ function scopedRule(): Rule {
   return { ...bundledRule(RULE_ID), appliesTo: { eventKinds: ['code_change'] } };
 }
 
-function seedFolderScan(filePath: string): void {
+function seedFolderScan(filePath: string, ruleId = RULE_ID): void {
   const db = openLocalDatabase(dataDir(base));
   try {
     db.recordCapture(
@@ -64,7 +64,7 @@ function seedFolderScan(filePath: string): void {
         {
           id: `f-${filePath}`,
           eventId: filePath,
-          ruleId: RULE_ID,
+          ruleId,
           category: 'code_context',
           severity: 'low',
           span: { start: 0, end: 1 },
@@ -129,12 +129,44 @@ describe('aka findings prune', () => {
     expect(run(['prune', '--apply']).output()).toContain('No findings to delete.');
   });
 
+  it('leaves skipped directories alone unless asked', async () => {
+    seedFolderScan('/Users/jane/Library/b.ts', 'other/rule');
+    expect(run(['prune']).output()).toContain('No findings to delete.');
+    expect(run(['prune', '--apply']).output()).toContain('No findings to delete.');
+    expect(await findingCount()).toBe(1);
+
+    const report = run(['prune', '--skipped-dirs']).output();
+    expect(report).toContain('1 in directories a home or repository scan skips');
+    expect(report).toContain('a scan aimed inside one');
+    expect(await findingCount()).toBe(1);
+    expect(run(['prune', '--skipped-dirs', '--apply']).output()).toContain('Deleted 1 finding');
+    expect(await findingCount()).toBe(0);
+  });
+
+  it('keeps a named directory, as spelled and as it is on disk', async () => {
+    const worktrees = join(realpathSync.native(base), '.claude', 'worktrees');
+    const scanned = join(worktrees, 'x');
+    const link = join(worktrees, 'link');
+    mkdirSync(scanned, { recursive: true });
+    symlinkSync(scanned, link, 'junction');
+    for (const dir of [scanned, link, join(worktrees, 'y')]) {
+      seedFolderScan(join(dir, 'a.ts'), 'other/rule');
+    }
+    const keep = relative(process.cwd(), link);
+    expect(run(['prune', '--skipped-dirs', '--apply', '--keep', keep]).output()).toContain(
+      'Deleted 1 finding and',
+    );
+    expect(await findingCount()).toBe(2);
+  });
+
   it.each([
     [[]],
     [['list']],
     [['prune', 'extra']],
     [['prune', '--apply', '--dry-run']],
     [['prune', '--bogus']],
+    [['prune', '--keep', '/x']],
+    [['prune', '--skipped-dirs', '--keep', '']],
   ])('refuses %j without touching the store', async (args) => {
     seedFolderScan('/Users/jane/app/a.ts');
     expect(run(args).errors()).toContain('Usage: aka findings prune');

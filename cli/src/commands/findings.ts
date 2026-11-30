@@ -1,5 +1,6 @@
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import type { RuleKindScope } from '@akasecurity/persistence';
@@ -13,19 +14,24 @@ import { HOME_OPTION, homeBase } from '../lib/args.ts';
 import type { Prompter } from '../lib/prompter.ts';
 import { terminalPrompter } from '../lib/prompter.ts';
 
-const USAGE = `Usage: aka findings prune [--apply]
+const USAGE = `Usage: aka findings prune [--apply] [--skipped-dirs [--keep <dir>]...]
 
-Find findings the current rules and folder scan do not produce:
-  - code-context findings on a kind of capture their rule does not run on
-  - medium and low folder-scan findings under ~/Library, ~/AppData and
-    .claude/worktrees, except secrets and editors' local history and chats
+Find code-context findings on a kind of capture their rule does not run on.
+
+With --skipped-dirs, also find medium and low folder-scan findings under
+~/Library, ~/AppData and .claude/worktrees, except editors' local history and
+chats. A scan of your home folder or a repository skips those directories, but a
+scan aimed inside one does not, and a stored finding does not say which scan it
+came from. Use --keep for each directory there that you scan on purpose.
 
 Never touches a secret, or a high or critical finding. Changes nothing without
 --apply, and a deletion cannot be undone.
 
-  --apply       Delete them. Without it, only report.
-  --dry-run     Only report (the default).
-  --home <dir>  Use this AKA home instead of ~/.aka.
+  --apply         Delete them. Without it, only report.
+  --dry-run       Only report (the default).
+  --skipped-dirs  Include the directories above.
+  --keep <dir>    Leave this directory out of --skipped-dirs. Can be repeated.
+  --home <dir>    Use this AKA home instead of ~/.aka.
 `;
 
 // The rules whose stored findings are judged by the kinds the rule runs on.
@@ -46,11 +52,12 @@ export function staleRuleScopes(rules: readonly Rule[]): RuleKindScope[] {
   });
 }
 
-function homeDirs(home: string): string[] {
+// A path as spelled and as it is on disk: a stored path can be either.
+function spellings(path: string): string[] {
   try {
-    return [...new Set([home, realpathSync(home)])];
+    return [...new Set([path, realpathSync(path), realpathSync.native(path)])];
   } catch {
-    return [home];
+    return [path];
   }
 }
 
@@ -65,12 +72,20 @@ export function runFindings(
     home?: string | undefined;
     apply?: boolean | undefined;
     'dry-run'?: boolean | undefined;
+    'skipped-dirs'?: boolean | undefined;
+    keep?: string[] | undefined;
   };
   let positionals: string[];
   try {
     ({ values, positionals } = parseArgs({
       args: argv,
-      options: { ...HOME_OPTION, apply: { type: 'boolean' }, 'dry-run': { type: 'boolean' } },
+      options: {
+        ...HOME_OPTION,
+        apply: { type: 'boolean' },
+        'dry-run': { type: 'boolean' },
+        'skipped-dirs': { type: 'boolean' },
+        keep: { type: 'string', multiple: true },
+      },
       allowPositionals: true,
     }));
   } catch {
@@ -79,10 +94,14 @@ export function runFindings(
     return;
   }
   const apply = values.apply === true;
+  const skippedDirs = values['skipped-dirs'] === true;
+  const keep = values.keep ?? [];
   if (
     positionals.length !== 1 ||
     positionals[0] !== 'prune' ||
-    (apply && values['dry-run'] === true)
+    (apply && values['dry-run'] === true) ||
+    (keep.length > 0 && !skippedDirs) ||
+    keep.some((dir) => dir === '')
   ) {
     io.err(USAGE);
     process.exitCode = 1;
@@ -93,7 +112,14 @@ export function runFindings(
   const { settings } = readEffectiveSettings(base, deps.managed);
   const opts = {
     ruleScopes: staleRuleScopes(deps.rules ?? bundledDetections().flatMap((pack) => pack.rules)),
-    homes: homeDirs(deps.home ?? homedir()),
+    ...(skippedDirs
+      ? {
+          skippedDirs: {
+            homes: spellings(deps.home ?? homedir()),
+            keep: keep.flatMap((dir) => spellings(resolve(dir))),
+          },
+        }
+      : {}),
     holdUnsent: syncLaneRetentionFor(settings, base).kind !== 'sweep',
   };
   const db = openLocalDatabase(dataDir(base));
@@ -111,7 +137,12 @@ export function runFindings(
     } else {
       io.out(`Would delete ${plural(total, 'finding')}:\n`);
       io.out(`  ${String(report.ruleScoped)} from rules that do not run on that capture\n`);
-      io.out(`  ${String(report.skippedDirs)} in directories a folder scan skips\n`);
+      if (skippedDirs) {
+        io.out(
+          `  ${String(report.skippedDirs)} in directories a home or repository scan skips, ` +
+            'including any from a scan aimed inside one\n',
+        );
+      }
       io.out(`and ${plural(report.events, 'scan event')} left empty by it.\n`);
     }
     if (report.keptSevere > 0) {

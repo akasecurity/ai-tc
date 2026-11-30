@@ -23,7 +23,7 @@ beforeEach(() => {
 const FILE_PATH_RULE = 'core-code-context/file-path';
 const OPTS: StaleFindingsOptions = {
   ruleScopes: [{ ruleId: FILE_PATH_RULE, eventKinds: ['code_change'] }],
-  homes: ['/Users/jane'],
+  skippedDirs: { homes: ['/Users/jane'], keep: [] },
   holdUnsent: false,
 };
 
@@ -213,7 +213,7 @@ describe('skipped directories', () => {
       const [id] = seed({ filePath: [home, ...parts].join(sep), findings: [otherLow] });
       return id;
     });
-    const opts = { ...OPTS, homes: [home] };
+    const opts = { ...OPTS, skippedDirs: { homes: [home], keep: [] } };
     expect(db.staleFindings.preview(opts)).toMatchObject({ skippedDirs: 0, events: 0 });
     expect(db.staleFindings.prune(opts)).toEqual({ findings: 0, events: 0 });
     expect(ids.every(has)).toBe(true);
@@ -236,7 +236,10 @@ describe('skipped directories', () => {
       filePath: `C:\\Users\\jane\\${rel.replaceAll('/', '\\')}`,
       findings: [otherLow],
     });
-    db.staleFindings.prune({ ...OPTS, homes: ['/Users/jane', 'C:\\Users\\jane'] });
+    db.staleFindings.prune({
+      ...OPTS,
+      skippedDirs: { homes: ['/Users/jane', 'C:\\Users\\jane'], keep: [] },
+    });
     expect(has(posix)).toBe(false);
     expect(has(win)).toBe(false);
   });
@@ -255,8 +258,46 @@ describe('skipped directories', () => {
 
   it('matches a home whose name holds LIKE wildcards literally', () => {
     const [id] = seed({ filePath: '/Users/jXne/Library/a.js', findings: [otherLow] });
-    db.staleFindings.prune({ ...OPTS, homes: ['/Users/j_ne'] });
+    db.staleFindings.prune({ ...OPTS, skippedDirs: { homes: ['/Users/j_ne'], keep: [] } });
     expect(has(id)).toBe(true);
+  });
+
+  it.each(['/Users/jane/Library/Caches/a.js', '/work/app/.claude/worktrees/x/a.ts'])(
+    'keeps one in %s when skipped directories are not asked for',
+    (filePath) => {
+      const [id] = seed({ filePath, findings: [otherLow] });
+      const [scoped] = seed({ filePath, findings: [contextFinding] });
+      const opts = { ...OPTS, skippedDirs: undefined };
+      expect(db.staleFindings.preview(opts)).toMatchObject({
+        ruleScoped: 1,
+        skippedDirs: 0,
+        keptSevere: 0,
+        events: 1,
+      });
+      expect(db.staleFindings.prune(opts)).toEqual({ findings: 1, events: 1 });
+      expect(has(id)).toBe(true);
+      expect(has(scoped)).toBe(false);
+    },
+  );
+
+  it.each([
+    ['/Users/jane/Library/App_1', '/Users/jane/Library/App_1/x/a.js', true],
+    ['/Users/jane/Library/App_1/', '/Users/jane/Library/App_1/x/a.js', true],
+    ['/Users/jane/Library/App_1/a.js', '/Users/jane/Library/App_1/a.js', true],
+    ['/Users/jane/Library/App_1', '/Users/jane/Library/AppX1/a.js', false],
+    ['/Users/jane/Library/App_1', '/Users/jane/Library/App_12/a.js', false],
+    ['/work/.claude/worktrees/x', '/work/.claude/worktrees/x/a.ts', true],
+    ['/work/.claude/worktrees/x', '/work/.claude/worktrees/y/a.ts', false],
+    ['C:\\w\\.claude\\worktrees\\x\\', 'C:\\w\\.claude\\worktrees\\x\\a.ts', true],
+    ['/', '/work/.claude/worktrees/y/a.ts', true],
+  ])('with %s named to keep, keeps %s: %s', (keep, filePath, kept) => {
+    const [id] = seed({ filePath, findings: [otherLow] });
+    const [scoped] = seed({ filePath, findings: [contextFinding] });
+    const opts = { ...OPTS, skippedDirs: { homes: ['/Users/jane'], keep: [keep] } };
+    expect(db.staleFindings.preview(opts).skippedDirs).toBe(kept ? 0 : 1);
+    db.staleFindings.prune(opts);
+    expect(has(id)).toBe(kept);
+    expect(has(scoped)).toBe(false);
   });
 
   it('keeps a worktree scan and a live write there', () => {

@@ -11,7 +11,7 @@
  * A result with findings is recorded; a clean one is not. This module is the
  * handler and nothing else; `./post-tool-use.ts` is the entry that feeds it.
  */
-import { createPluginRuntime, loadConfig } from '@akasecurity/plugin-sdk';
+import { createPluginRuntime, loadConfig, toolUseIdOf } from '@akasecurity/plugin-sdk';
 import { SOURCE_TOOL } from '@akasecurity/schema';
 
 import { isOwnEvent } from './event-name.ts';
@@ -66,6 +66,9 @@ export const runPostToolUse: HookHandler = async (event, stdin, options = {}) =>
   });
   const metadata = baseMetadata(input);
   metadata.toolName = call.name;
+  metadata.origin = 'tool_output';
+  const toolUseId = toolUseIdOf(input.tool_use_id);
+  if (toolUseId !== undefined) metadata.toolUseId = toolUseId;
   const scopeKey = callScopeKey(callKind(call.name), input, call);
 
   let outcome;

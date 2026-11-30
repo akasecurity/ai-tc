@@ -13,7 +13,7 @@
  * reads as allowed and hands to its own permission flow. This module is the
  * handler and nothing else; `./pre-tool-use.ts` is the entry that feeds it.
  */
-import { createPluginRuntime, loadConfig } from '@akasecurity/plugin-sdk';
+import { createPluginRuntime, loadConfig, toolUseIdOf } from '@akasecurity/plugin-sdk';
 import { SOURCE_TOOL } from '@akasecurity/schema';
 
 import { isOwnEvent } from './event-name.ts';
@@ -114,6 +114,8 @@ export const runPreToolUse: HookHandler = async (event, stdin, options = {}) => 
   const kind = callKind(call.name);
   const metadata = baseMetadata(input);
   metadata.toolName = call.name;
+  const toolUseId = toolUseIdOf(input.tool_use_id);
+  if (toolUseId !== undefined) metadata.toolUseId = toolUseId;
   const scopeKey = callScopeKey(kind, input, call);
 
   const scanned: ScannedField[] = [];

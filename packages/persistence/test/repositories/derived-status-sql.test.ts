@@ -81,6 +81,51 @@ describe('derivedFindingStatusSql', () => {
     }
   });
 
+  // The fragment takes no keyedLifecycle, so a keyed in-flight row that sets it
+  // is the one input the two answer separately. Both sides are pinned, so a
+  // change to either fails here.
+  it.each([undefined, false, true])(
+    'parts from deriveFindingStatus only on a keyed in-flight row with keyedLifecycle true (%s)',
+    (keyedLifecycle) => {
+      const db = new DatabaseSync(':memory:');
+      try {
+        const separate = new Set<string>();
+        for (const kind of EVENT_KINDS) {
+          for (const findingKey of FINDING_KEYS) {
+            for (const latestStatus of LATEST_STATUSES) {
+              const row = { kind, findingKey, latestResolutionStatus: latestStatus };
+              const derived = deriveFindingStatus({ ...row, keyedLifecycle });
+              const actual = runFragment(db, kind, findingKey, latestStatus);
+              const tuple = describeTuple(kind, findingKey, latestStatus);
+              if (
+                keyedLifecycle === true &&
+                kind !== EventKind.enum.code_change &&
+                findingKey !== null
+              ) {
+                expect(actual, tuple).toBe(FindingStatus.enum.handled);
+                expect(derived, tuple).toBe(
+                  deriveFindingStatus({ ...row, kind: EventKind.enum.code_change }),
+                );
+                separate.add(derived);
+              } else {
+                expect(actual, tuple).toBe(derived);
+              }
+            }
+          }
+        }
+        expect(separate).toEqual(
+          new Set(
+            keyedLifecycle === true
+              ? [FindingStatus.enum.open, FindingStatus.enum.resolved, FindingStatus.enum.dismissed]
+              : [],
+          ),
+        );
+      } finally {
+        db.close();
+      }
+    },
+  );
+
   it('the CASE is total: never NULL for any tuple', () => {
     const db = new DatabaseSync(':memory:');
     try {

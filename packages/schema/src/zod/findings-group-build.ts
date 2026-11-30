@@ -233,6 +233,13 @@ export interface FindingStatusInput {
    * When true, a row with a `findingKey` takes its status from its latest
    * resolution whatever its `kind`. A row with no key is unaffected. Absent or
    * false, only a `code_change` row does.
+   *
+   * For a store that keys findings of other kinds and classifies them with
+   * {@link deriveFindingStatus}. The local SQLite store never sets it: it gives
+   * a `findingKey` only to `code_change` findings, and its reads supply no such
+   * field. A store that sets it must do so on every read of the row, and must
+   * not classify the row in SQL with `@akasecurity/persistence`'s
+   * derivedFindingStatusSql, which does not take it.
    */
   keyedLifecycle?: boolean | undefined;
 }
@@ -240,8 +247,8 @@ export interface FindingStatusInput {
 /**
  * Per-FINDING lifecycle status from the raw classification inputs — the ONE
  * classifier every store uses (e.g. SqliteFindingsRepository), so no two read
- * paths can disagree
- * on what a row's Status column reads:
+ * paths that pass the same input can disagree on what a row's Status column
+ * reads:
  *   - in-flight (kind != 'code_change') is born 'handled' — enforcement
  *     already ran at the boundary. A keyed in-flight row that sets
  *     keyedLifecycle is classified as an at-rest, tracked one instead.

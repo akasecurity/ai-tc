@@ -53,7 +53,7 @@ export const PatchInstalledPackRequest = z
     policyId: z.string().nullable().optional(),
   })
   .refine((v) => Object.keys(v).some((k) => v[k as keyof typeof v] !== undefined), {
-    message: 'At least one field must be provided',
+    error: 'At least one field must be provided',
   })
   .meta({ id: 'PatchInstalledPackRequest' });
 export type PatchInstalledPackRequest = z.infer<typeof PatchInstalledPackRequest>;

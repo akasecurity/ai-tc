@@ -34,7 +34,7 @@ export const ModFinding = z
   })
   .refine((f) => (f.action === 'vaulted') === (f.pointer !== undefined), {
     path: ['pointer'],
-    message: 'pointer is present only for a vaulted finding, and a vaulted finding has one',
+    error: 'pointer is present only for a vaulted finding, and a vaulted finding has one',
   })
   .meta({ id: 'ModFinding' });
 export type ModFinding = z.infer<typeof ModFinding>;

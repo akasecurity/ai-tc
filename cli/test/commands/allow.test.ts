@@ -95,6 +95,7 @@ describe('aka allow me', () => {
     expect(written.map((r) => r.matcher.kind === 'identity' && r.matcher.attribute).sort()).toEqual(
       ['email', 'phone'],
     );
+    expect(written.map((r) => r.justification).sort()).toEqual(['my own email', 'my own phone']);
     const phone = written.find(
       (r) => r.matcher.kind === 'identity' && r.matcher.attribute === 'phone',
     );
@@ -135,7 +136,7 @@ describe('aka allow domain', () => {
     await runAllow(['domain', '@Example.COM', '--reason', 'our domain', '--home', home], terminal);
     const [rule] = await rules();
     expect(rule?.matcher).toEqual({ kind: 'email-domain', domain: 'example.com' });
-    expect(terminal.output()).toContain('email addresses at example.com');
+    expect(terminal.output()).toContain('email addresses at example.com and its subdomains');
   });
 
   it('refuses a public mailbox provider', async () => {
@@ -203,7 +204,7 @@ describe('aka allow list / show / revoke', () => {
 
     const listed = io([], false);
     await runAllow(['list', '--home', home], listed);
-    expect(listed.output()).toContain('email addresses at example.com');
+    expect(listed.output()).toContain('email addresses at example.com and its subdomains');
 
     const shown = io([], false);
     await runAllow(['show', id, '--home', home], shown);

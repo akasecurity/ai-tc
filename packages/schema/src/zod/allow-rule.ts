@@ -362,7 +362,7 @@ export function describeAllowRule(rule: {
     case 'identity':
       return `your ${matcher.attribute} ${rule.label}`;
     case 'email-domain':
-      return `email addresses at ${matcher.domain}`;
+      return `email addresses at ${matcher.domain} and its subdomains`;
     case 'path':
       return `${matcher.ruleId ?? matcher.category} detections in ${matcher.glob}`;
   }

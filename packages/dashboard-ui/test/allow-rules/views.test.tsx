@@ -67,7 +67,7 @@ describe('AllowRulesTableView', () => {
     );
     expect(html).toContain('Me');
     expect(html).toContain(`your email ${MASKED_EMAIL}`);
-    expect(html).toContain('email addresses at example.com');
+    expect(html).toContain('email addresses at example.com and its subdomains');
     expect(html).toContain('secret detections in test/fixtures/**');
     expect(html).toContain('only in repo acme/app');
     expect(html).toContain('anywhere');

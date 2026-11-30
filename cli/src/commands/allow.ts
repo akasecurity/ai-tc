@@ -46,7 +46,8 @@ Review / undo:            aka allow list · show <id> · revoke <id>
 Creating a rule needs an interactive terminal. That stops scripts and ordinary
 agent shells; it does not prove that a person typed it.
 One repository only:      --this-repo | --repo <repository>   (required for secrets)
-Every rule needs --reason "<why>" — it is the audit trail.
+Every rule records a reason: domain and path take --reason "<why>" or ask for it;
+me records "my own <attribute>" unless you give one.
 `;
 
 const VERB_HELP: Record<string, string> = {

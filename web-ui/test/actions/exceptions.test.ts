@@ -794,7 +794,7 @@ describe('scoping a grant to one repository', () => {
     expect((await grants())[0]?.conditions).toEqual({ repo: 'github.com/acme/payments-api' });
   });
 
-  it.each(['payments-api', 'acme/payments-api'])(
+  it.each(['payments-api', 'acme/payments-api', 'src/acme/payments-api'])(
     'addException refuses %s, which names no one repository',
     async (repo) => {
       const res = await addException({

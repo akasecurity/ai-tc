@@ -9,7 +9,6 @@ import {
   createKeyProvider,
   dataDir,
   DuplicateActiveExceptionError,
-  enrollableRepoKey,
   fingerprintValue,
   isCurrentKeyVersion,
   keysDir,
@@ -18,6 +17,7 @@ import {
   readWorkspaceSettings,
   rotateFingerprintKey,
   SecretVault,
+  typedRepoKey,
 } from '@akasecurity/persistence';
 import type {
   ActionInputFailure,
@@ -297,7 +297,7 @@ export async function addException(raw: AddExceptionInput): Promise<ActionResult
   if (method !== null && typeof method === 'object') return { ok: false, error: method.error };
   if (input.value === '') return { ok: false, error: 'No value supplied — nothing to except.' };
   const repo = input.repo?.trim() ?? '';
-  const repoKey = repo === '' ? undefined : enrollableRepoKey(repo);
+  const repoKey = repo === '' ? undefined : typedRepoKey(repo);
   if (repo !== '' && repoKey === undefined) {
     return {
       ok: false,

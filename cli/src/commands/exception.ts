@@ -8,12 +8,12 @@ import type { CreateExceptionInput } from '@akasecurity/persistence';
 import {
   BLOCKED_DETECTIONS_RETENTION_MS,
   createKeyProvider,
-  enrollableRepoKey,
   keysDir,
   keyStateOf,
   openLocalDatabase,
   readWorkspaceSettings,
   SecretVault,
+  typedRepoKey,
 } from '@akasecurity/persistence';
 import type { FingerprintKey } from '@akasecurity/plugin-sdk';
 import {
@@ -358,7 +358,7 @@ function repoConditions(
     throw new Error('pick one of --repo <repository> or --this-repo');
   }
   if (named !== undefined) {
-    const key = existsSync(named) ? undefined : enrollableRepoKey(named);
+    const key = existsSync(named) ? undefined : typedRepoKey(named);
     if (key === undefined) throw new Error(REPO_ARGUMENT);
     return { repo: key };
   }
@@ -667,7 +667,7 @@ async function runApprove(argv: string[], io: Prompter): Promise<void> {
     const conditions = repoConditions(
       values,
       () => entry.repo,
-      `${entry.reference} was not blocked inside a repository with a remote, so --this-repo has nothing to scope to — name one with --repo <repository>`,
+      `no repository is recorded for ${entry.reference}, so --this-repo has nothing to scope to — name one with --repo <repository>`,
     );
     noteKeywordRule(io, entry.ruleId);
 

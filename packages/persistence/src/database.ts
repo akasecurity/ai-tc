@@ -76,6 +76,7 @@ import { SqliteSecretVaultRepository } from './repositories/secret-vault.ts';
 import { selectOpenFindingKeysForRule, SqliteSecurityRepository } from './repositories/security.ts';
 import { SqliteSharesRepository } from './repositories/shares.ts';
 import { SqliteSourceProjectRepository } from './repositories/source-project.ts';
+import { SqliteTranscriptRepository } from './repositories/transcript.ts';
 import { purgeSampleData } from './sample-purge.ts';
 import { describeStoreSkew, isSchemaShapedFailure, StoreAheadOfBuildError } from './store-skew.ts';
 
@@ -189,6 +190,8 @@ export interface LocalDatabase {
   // embedded audit timeline) reconstructed from the audit_events store. Read by the
   // OSS web-ui.
   readonly activity: SqliteActivityRepository;
+  // One session's transcript, read a page of turns at a time.
+  readonly transcripts: SqliteTranscriptRepository;
   // Meta data-model repositories — the generalized inventory/audit/inspection
   // tables recordCapture (below) and recordConfigScan write into.
   readonly inventory: SqliteInventoryRepository;
@@ -528,6 +531,7 @@ function openAndInitialize(
       inventoryAssets: new SqliteInventoryAssetsRepository(db),
       projectFiles: new SqliteProjectFilesRepository(db),
       activity: new SqliteActivityRepository(db),
+      transcripts: new SqliteTranscriptRepository(db),
       sourceProject: new SqliteSourceProjectRepository(db),
       auditEvents: new SqliteAuditEventsRepository(db),
       captureStatus: new SqliteCaptureStatusRepository(db),
@@ -631,6 +635,7 @@ export function openLocalDatabase(
     inventoryAssets,
     projectFiles,
     activity,
+    transcripts,
     sourceProject,
     auditEvents,
     captureStatus,
@@ -1086,6 +1091,7 @@ export function openLocalDatabase(
     inventory,
     inventoryAssets,
     activity,
+    transcripts,
     sourceProject,
     auditEvents,
     captureStatus,

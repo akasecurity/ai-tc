@@ -73,6 +73,7 @@ const PUBLIC_VALUE_EXPORTS = [
   'SqliteSecurityRepository',
   'SqliteSharesRepository',
   'SqliteSourceProjectRepository',
+  'SqliteTranscriptRepository',
   'StoreAheadOfBuildError',
   'UNAVAILABLE',
   'UnreadableAttachmentScopeError',

@@ -62,6 +62,8 @@ import type {
   SourceKind,
   TimeRange,
   TopSourcesResponse,
+  TranscriptPage,
+  TranscriptPart,
 } from '@akasecurity/schema';
 
 import type { InstalledPackCounts } from './repositories/installed-packs.ts';
@@ -352,4 +354,24 @@ export interface ActivityReadPort {
   // The harnesses that actually have sessions (optionally within `fromMs`), so
   // the filter only offers present harnesses rather than the whole enum.
   harnessFacets(fromMs?: number): Promise<Harness[]>;
+}
+
+/**
+ * One session's transcript, a page of turns at a time.
+ *
+ * A page holds at most 20 turns and 200 steps, and a step is never split: a
+ * call and its result are on the page that holds the call. A turn cut at a page
+ * edge is `continued` on both sides of it. `getTranscript` is null for a
+ * session the store does not hold.
+ */
+export interface TranscriptReadPort {
+  getTranscript(
+    sessionId: string,
+    q: { cursor?: string | undefined; limit?: number | undefined },
+  ): Promise<TranscriptPage | null>;
+  /** One row's whole text, or null when the session has no such row. */
+  getEventText(
+    sessionId: string,
+    eventId: string,
+  ): Promise<{ text: string | null; absence: TranscriptPart['absence'] } | null>;
 }

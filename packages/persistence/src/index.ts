@@ -240,6 +240,7 @@ export type {
   RecommendationInputRow,
   SecurityViews,
   SharesReadPort,
+  TranscriptReadPort,
 } from './ports.ts';
 export { SqliteActivityRepository } from './repositories/activity.ts';
 export { SqliteAuditEventsRepository } from './repositories/audit-events.ts';
@@ -306,6 +307,7 @@ export {
   withoutDroppedFiles,
 } from './repositories/shares.ts';
 export { SqliteSourceProjectRepository } from './repositories/source-project.ts';
+export { SqliteTranscriptRepository } from './repositories/transcript.ts';
 export { compareBinaryVersions, isParseableBinaryVersion } from './semver.ts';
 export {
   clearSessionAccountState,

@@ -508,6 +508,62 @@ describe('collectFiles', () => {
     });
   });
 
+  describe('editor history under the home application data', () => {
+    const write = (...parts: string[]): string => {
+      const path = join(root, ...parts);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, SECRET);
+      return path;
+    };
+    const walk = (): string[] => [...collectFiles(root, { home: root })].map((f) => f.path).sort();
+    const bases: string[][] = [
+      ['Library', 'Application Support', 'Code', 'User'],
+      ['Library', 'Application Support', 'Cursor', 'User'],
+      ['AppData', 'Roaming', 'Code', 'User'],
+    ];
+
+    it.each(bases)('walks local history and chat sessions in %s/%s/%s/%s', (...base) => {
+      const kept = [
+        write(...base, 'History', 'bc2030a', '00o0'),
+        write(...base, 'workspaceStorage', 'f65d', 'chatSessions', 'a.json'),
+        write(...base, 'workspaceStorage', 'f65d', 'chatEditingSessions', 'b', 'state.json'),
+        write(...base, 'workspaceStorage', 'f65d', 'chatEditingSessions', 'b', 'contents', 'c'),
+      ];
+      write(...base, 'settings.json');
+      write(...base, 'globalStorage', 'state.json');
+      write(...base, 'workspaceStorage', 'f65d', 'workspace.json');
+      write(...base, 'workspaceStorage', 'f65d', 'ms-python', 'cache.json');
+      write(...base.slice(0, 3), 'Cache', 'Cache_Data', 'blob');
+      write(...base.slice(0, 2), 'Notion', 'User', 'History', 'x');
+      write(base[0] ?? '', 'Caches', 'blob');
+      write(base[0] ?? '', 'loose.txt');
+
+      expect(walk()).toEqual(kept.sort());
+    });
+
+    it('lets an .akaignore entry skip the history', () => {
+      writeFileSync(join(root, '.akaignore'), '.akaignore\nLibrary/\n');
+      write('Library', 'Application Support', 'Code', 'User', 'History', 'h', 'x');
+
+      expect(walk()).toEqual([]);
+    });
+
+    it('lets an .akaignore entry skip one directory on the way to the history', () => {
+      writeFileSync(join(root, '.akaignore'), '.akaignore\nHistory/\n');
+      write('Library', 'Application Support', 'Code', 'User', 'History', 'h', 'x');
+
+      expect(walk()).toEqual([]);
+    });
+
+    it('walks all of a directory an .akaignore negation re-includes inside Library', () => {
+      const wanted = write('Library', 'Application Support', 'Code', 'logs', 'a.txt');
+      write('Library', 'Application Support', 'Other', 'a.txt');
+      writeFileSync(join(root, '.akaignore'), '.akaignore\n!Code/\n');
+
+      expect(walk()).toEqual([wanted]);
+    });
+  });
+
   describe('agent worktree copies', () => {
     it('skips .claude/worktrees and keeps the rest of .claude', () => {
       const repo = join(root, 'repo');

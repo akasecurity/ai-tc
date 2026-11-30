@@ -172,8 +172,39 @@ const SKIP_DIRS = new Set([
   '.venv',
   '.yarn',
 ]);
-// Application data directories, skipped only directly under the home directory.
-const HOME_SKIP_DIRS = new Set(['Library', 'AppData']);
+// The part of a skipped directory that is still walked: the named children, with
+// `*` for any name. 'all' walks everything below it.
+type KeptDirs = 'all' | { readonly [name: string]: KeptDirs };
+// Copies of edited files and chat sessions that editors keep, which outlive the
+// files they were made from.
+const EDITOR_DATA: KeptDirs = {
+  User: {
+    History: 'all',
+    workspaceStorage: { '*': { chatSessions: 'all', chatEditingSessions: 'all' } },
+  },
+};
+const EDITORS: KeptDirs = {
+  Antigravity: EDITOR_DATA,
+  'Antigravity IDE': EDITOR_DATA,
+  Code: EDITOR_DATA,
+  'Code - Insiders': EDITOR_DATA,
+  Cursor: EDITOR_DATA,
+  VSCodium: EDITOR_DATA,
+  Windsurf: EDITOR_DATA,
+};
+// Application data directories, skipped only directly under the home directory,
+// with the part of each that is walked.
+const HOME_SKIP_DIRS = new Map<string, KeptDirs>([
+  ['Library', { 'Application Support': EDITORS }],
+  ['AppData', { Roaming: EDITORS }],
+]);
+
+// What is walked of the child `name`: 'all', part of it, or undefined for none.
+function keptChild(kept: KeptDirs, name: string): KeptDirs | undefined {
+  if (kept === 'all') return 'all';
+  if (Object.hasOwn(kept, name)) return kept[name];
+  return kept['*'];
+}
 // Per-repository agent worktree copies, skipped as `<parent>/<child>`.
 const NESTED_SKIP_DIRS = new Map([['.claude', 'worktrees']]);
 // Skip files larger than this — they're almost never hand-authored secrets, and
@@ -332,6 +363,9 @@ interface WalkFrame {
   markLayers: readonly IgnoreLayer[];
   skipLayers: readonly IgnoreLayer[];
   inIgnoredDir: boolean;
+  // 'all' everywhere except on the way into a HOME_SKIP_DIRS directory, where
+  // only the kept children are entered and no file is yielded.
+  kept: KeptDirs;
 }
 
 // Depth-first and in listing order, with an explicit stack rather than
@@ -357,6 +391,7 @@ function* visit(
     markLayers: readonly IgnoreLayer[],
     skipLayers: readonly IgnoreLayer[],
     inIgnoredDir: boolean,
+    kept: KeptDirs,
   ): void => {
     // The listing comes FIRST, before either ignore file is read: a directory
     // that turns out to be unlistable then pays no `readFileSync` attempts and
@@ -401,10 +436,11 @@ function* visit(
       ),
       skipLayers: withLayer(skipLayers, readIgnoreLayer(dir, AKAIGNORE_FILENAME, dirRel.length)),
       inIgnoredDir,
+      kept,
     });
   };
 
-  enter(root, rootCanonical, '', [], [], false);
+  enter(root, rootCanonical, '', [], [], false, 'all');
   for (let frame = stack.at(-1); frame !== undefined; frame = stack.at(-1)) {
     const entry = frame.dirents[frame.next];
     if (entry === undefined) {
@@ -436,18 +472,25 @@ function* visit(
       const skipState = evaluateIgnore(dirSkipLayers, dirRel, entry.name, true);
       // Precedence: an explicit .akaignore re-include beats the default floor
       // (SKIP_DIRS, dot-directories and HOME_SKIP_DIRS directly under the home
-      // directory, NESTED_SKIP_DIRS); otherwise the floor and .akaignore matches
-      // both hard-skip.
+      // directory, NESTED_SKIP_DIRS) and is walked whole; otherwise the floor and
+      // .akaignore matches both hard-skip, and a HOME_SKIP_DIRS directory is
+      // walked only for what it keeps.
+      const inHome = dirCanonical === homeCanonical;
       if (
         skipState !== 'unignored' &&
         (SKIP_DIRS.has(entry.name) ||
-          (dirCanonical === homeCanonical &&
-            (entry.name.startsWith('.') || HOME_SKIP_DIRS.has(entry.name))) ||
+          (inHome && entry.name.startsWith('.')) ||
           NESTED_SKIP_DIRS.get(basename(dir)) === entry.name ||
           skipState === 'ignored')
       ) {
         continue;
       }
+      const kept =
+        skipState === 'unignored'
+          ? 'all'
+          : ((inHome ? HOME_SKIP_DIRS.get(entry.name) : undefined) ??
+            keptChild(frame.kept, entry.name));
+      if (kept === undefined) continue;
       const dirIgnored =
         inIgnoredDir || evaluateIgnore(dirMarkLayers, dirRel, entry.name, true) === 'ignored';
       enter(
@@ -457,8 +500,10 @@ function* visit(
         dirMarkLayers,
         dirSkipLayers,
         dirIgnored,
+        kept,
       );
     } else if (entry.isFile()) {
+      if (frame.kept !== 'all') continue;
       // THE guarantee for a walked tree: a prefix match, so it covers a
       // protected file named directly and everything under a protected
       // directory, whatever the ignore files say. Before the stat, so an

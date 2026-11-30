@@ -35,7 +35,12 @@ interface Expected {
 const STATEMENTS: readonly Expected[] = [
   {
     name: 'the session row',
-    mustUse: [/^SEARCH audit_events USING INDEX sqlite_autoindex_audit_events_1 \(id=\?\)$/m],
+    mustUse: [
+      /^SEARCH audit_events USING INDEX sqlite_autoindex_audit_events_1 \(id=\?\)$/m,
+      // The captures of a session whose root names no source, in the index's order.
+      /^SEARCH e USING INDEX idx_audit_session \(root_session_id=\?\)$/m,
+      /^USE TEMP B-TREE FOR LAST TERM OF ORDER BY$/m,
+    ],
   },
   {
     name: 'the prompts',

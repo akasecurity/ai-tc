@@ -626,6 +626,79 @@ describe('the page content', () => {
     });
   });
 
+  it('reads the source tool of a session without one from its captures', async () => {
+    const text = '<system-reminder>x</system-reminder>';
+    const prompt = (id: string, session: string, at: number, bag: Seed['bag']): Seed => ({
+      id,
+      type: 'prompt',
+      at,
+      content: text,
+      session,
+      bag: bag ?? null,
+    });
+    const kinds: Record<string, string | undefined> = {};
+    for (const [id, over] of Object.entries<Partial<Seed>>({
+      bare: {},
+      unknown: { bag: { harness: 'nothing-we-know' } },
+      wrongType: { bag: { harness: 7, source_tool: ['claude-code'] } },
+      codex: { bag: { harness: 'codex' } },
+      recorded: { bag: { source_tool: 'codex' } },
+    })) {
+      seedSession(id, over, -1);
+      seed(
+        // Not a capture, not in the contract, and later than the one that is.
+        {
+          id: `${id}-c`,
+          type: 'tool_call',
+          at: 0,
+          session: id,
+          bag: { source_tool: 'codex' },
+        },
+        prompt(`${id}-none`, id, 1, {}),
+        prompt(`${id}-odd`, id, 2, { source_tool: 'nothing-we-know' }),
+        prompt(`${id}-p`, id, 3, { source_tool: 'claude-code' }),
+        prompt(`${id}-late`, id, 4, { source_tool: 'codex' }),
+      );
+      kinds[id] = pageSteps(await page({}, id)).find((step) => step.id === `${id}-p`)?.kind;
+    }
+    expect(kinds).toEqual({
+      bare: 'context',
+      unknown: 'context',
+      wrongType: 'context',
+      codex: 'user',
+      recorded: 'user',
+    });
+  });
+
+  it('reads one source tool on every page of a session', async () => {
+    seedSession('s', {}, -1);
+    const reminder = '<system-reminder>x</system-reminder>';
+    seed(
+      { id: 'a', type: 'response', at: 0, content: 'x', bag: { source_tool: 'claude-code' } },
+      ...Array.from({ length: 30 }, (_, i): Seed[] => [
+        { id: `p-${String(i)}`, type: 'prompt', at: i * 10 + 1, content: `turn ${String(i)}` },
+        { id: `c-${String(i)}`, type: 'prompt', at: i * 10 + 2, content: reminder },
+      ]).flat(),
+      {
+        id: 'z',
+        type: 'prompt',
+        at: 900,
+        content: reminder,
+        bag: { source_tool: 'codex' },
+      },
+    );
+    const pages = await allPages('s', 4);
+    expect(pages.length).toBeGreaterThan(5);
+    const kinds = allSteps(pages).filter((step) => /^[cz]/.test(step.id));
+    expect(kinds).toHaveLength(31);
+    expect(new Set(kinds.map((step) => step.kind))).toEqual(new Set(['context']));
+    expect(allSteps(pages).map((step) => step.id)).toEqual(
+      wholeSession('s')
+        .flatMap(stepsOf)
+        .map((step) => step.id),
+    );
+  });
+
   it('says why a text is missing, as the assembler does', async () => {
     seedSession('s', {}, -1);
     seed(
@@ -688,6 +761,36 @@ describe('rows the store should not hold', () => {
     seedSession();
     seedUnderived({ id: 'bad', type: 'response', at: 1, content: 'text', rawBag: '{' });
     expect((await page()).turns[0]?.steps[1]?.kind).toBe('other');
+  });
+
+  it('reads the source tool of a session past malformed bags', async () => {
+    const reminder = '<system-reminder>x</system-reminder>';
+    seedUnderived(
+      ...bags.flatMap((rawBag, b): Seed[] => [
+        { id: `s${String(b)}`, type: 'session', at: -1, rawBag },
+        ...bags.map((bag, i): Seed => ({
+          id: `s${String(b)}-${String(i)}`,
+          type: 'response',
+          at: i,
+          content: 'x',
+          rawBag: bag,
+          session: `s${String(b)}`,
+        })),
+        {
+          id: `s${String(b)}-p`,
+          type: 'prompt',
+          at: 100,
+          content: reminder,
+          bag: { source_tool: 'claude-code' },
+          session: `s${String(b)}`,
+        },
+      ]),
+    );
+    for (const b of bags.keys()) {
+      const id = `s${String(b)}`;
+      const step = pageSteps(await page({}, id)).find((read) => read.id === `${id}-p`);
+      expect(step?.kind).toBe('context');
+    }
   });
 
   it('renders every type over any bag', async () => {

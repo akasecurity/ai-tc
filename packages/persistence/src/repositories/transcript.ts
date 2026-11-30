@@ -37,7 +37,10 @@ const CAPTURE_TYPES: ReadonlySet<string> = new Set(EventKind.options);
 // Rows whose text is in their attributes alone.
 const RECORD_TYPES: ReadonlySet<string> = new Set(['git_commit', 'model_refusal']);
 
-const ROW_TYPES_SQL = TRANSCRIPT_ROW_TYPES.map((type) => `'${type}'`).join(', ');
+const sqlList = (values: readonly string[]): string =>
+  values.map((value) => `'${value}'`).join(', ');
+
+const ROW_TYPES_SQL = sqlList(TRANSCRIPT_ROW_TYPES);
 
 // The column takes any value and the driver throws on an integer past a double,
 // so the instant is read as a number to show and as a literal to resume from.
@@ -55,6 +58,34 @@ const BLANKS =
 
 const FROM_SQL = `e.started_at >= :fromAt AND (e.started_at > :fromAt OR e.id >= :fromId)`;
 const TO_SQL = ` AND e.started_at <= :toAt AND (e.started_at < :toAt OR e.id < :toId)`;
+
+const SOURCE_TOOLS_SQL = sqlList(SourceTool.options);
+const HARNESSES_SQL = sqlList(Object.values(TOOL_TO_HARNESS));
+
+// The root, and the source tool of the session's first capture that has one when
+// the root names none, as a root planted by a capture does not. It is read from
+// the whole session, so every page is assembled for the same source. A bag is
+// tested before it is read because reading one that is not JSON is an error.
+const SESSION_SQL = `
+  SELECT attributes,
+         CASE WHEN CASE WHEN json_valid(audit_events.attributes)
+                        THEN json_extract(audit_events.attributes, '$.source_tool') IN (${SOURCE_TOOLS_SQL})
+                          OR json_extract(audit_events.attributes, '$.harness') IN (${HARNESSES_SQL})
+                   END
+              THEN NULL
+              ELSE (
+                SELECT json_extract(e.attributes, '$.source_tool')
+                  FROM audit_events e INDEXED BY idx_audit_session
+                 WHERE e.root_session_id = :session
+                   AND e.event_type IN (${sqlList(EventKind.options)})
+                   AND CASE WHEN json_valid(e.attributes)
+                            THEN json_extract(e.attributes, '$.source_tool') IN (${SOURCE_TOOLS_SQL})
+                       END
+                 ORDER BY e.started_at, e.id
+                 LIMIT 1
+              ) END AS captured
+    FROM audit_events
+   WHERE id = :session AND event_type = 'session'`;
 
 // The keys are picked and sorted first, so the text of a prompt is read only
 // for one the caller reaches. A LIMIT keeps the subquery's order for the outer
@@ -231,14 +262,21 @@ function toRow(stored: StoredRow): TranscriptRow {
   };
 }
 
+interface StoredSession {
+  attributes: unknown;
+  /** The source tool its captures record, when the root has none. */
+  captured: unknown;
+}
+
 // A root carries the display id of its harness, and a bare root carries neither.
-function sourceToolOf(attributes: unknown): SourceToolType | null {
-  const bag = parseBag(attributes);
-  const recorded = SourceTool.safeParse(bag.source_tool);
-  if (recorded.success) return recorded.data;
+function sourceToolOf(session: StoredSession): SourceToolType | null {
+  const bag = parseBag(session.attributes);
   const tool = Object.entries(TOOL_TO_HARNESS).find(([, harness]) => harness === bag.harness)?.[0];
-  const mapped = SourceTool.safeParse(tool);
-  return mapped.success ? mapped.data : null;
+  for (const value of [bag.source_tool, tool, session.captured]) {
+    const source = SourceTool.safeParse(value);
+    if (source.success) return source.data;
+  }
+  return null;
 }
 
 function stepsOf(turn: TranscriptTurn): TranscriptStep[] {
@@ -314,16 +352,11 @@ export class SqliteTranscriptRepository implements TranscriptReadPort {
     sessionId: string,
     q: { cursor?: string | undefined; limit?: number | undefined },
   ): Promise<TranscriptPage | null> {
-    const root = getRow<{ attributes: unknown }>(
-      this.db.prepare(
-        `SELECT attributes FROM audit_events WHERE id = ? AND event_type = 'session'`,
-      ),
-      [sessionId],
-    );
+    const root = getRow<StoredSession>(this.db.prepare(SESSION_SQL), { session: sessionId });
     if (root === undefined) return Promise.resolve(null);
 
     const limit = clampTurns(q.limit);
-    const opts = { sourceTool: sourceToolOf(root.attributes), textHeld: true };
+    const opts = { sourceTool: sourceToolOf(root), textHeld: true };
     const cursor = q.cursor === undefined ? null : decodeCursor(q.cursor);
     const { at, id } = cursor ?? FIRST;
     const from = { session: sessionId, fromAt: at, fromId: id };

@@ -13,10 +13,10 @@
  *
  * stdin:  {"v":1,"text":"<prompt>","sessionId":"...","cwd":"..."}
  *         or, for a conversation row the session.append backstop found a value
- *         in, {"v":1,"row":{"door":"attachment"},"text":"<block>",...}. A tool-result row also
- *         carries `tool_use_id`. A row is
- *         recorded as a `response` (only when it has findings, like PostToolUse),
- *         never as a prompt, leaves no prompt handoff, and carries no model note.
+ *         in, {"v":1,"row":{"door":"attachment"},"text":"<block>",...}. A
+ *         tool-result row also carries `tool_use_id`. A row is recorded as a
+ *         `response` (only when it has findings, like PostToolUse), never as a
+ *         prompt, leaves no prompt handoff, and carries no model note.
  * stdout: {"v":1,"text":"<rewritten prompt>","note":"<model note>"|null}
  * Exit 1 with nothing on stdout means "no rewrite": the mod then lets the
  * prompt through unchanged and the command hook decides it as it always did.

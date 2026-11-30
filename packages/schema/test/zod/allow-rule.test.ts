@@ -198,7 +198,7 @@ describe('allow rule helpers', () => {
         matcher: { kind: 'email-domain', domain: 'example.com' },
         label: 'example.com',
       }),
-    ).toBe('email addresses at example.com');
+    ).toBe('email addresses at example.com and its subdomains');
     expect(describeAllowRule({ matcher: identity, label: '41****00' })).toBe('your phone 41****00');
   });
 });

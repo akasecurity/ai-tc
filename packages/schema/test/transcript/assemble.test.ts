@@ -276,7 +276,7 @@ describe('pairing', () => {
         text: 'ls',
         absence: null,
         truncatedFrom: null,
-        label: null,
+        label: 'target',
         format: 'text',
       },
       {
@@ -673,6 +673,24 @@ describe('part text', () => {
   it('says not recorded for a capture whose scan was refused', () => {
     const step = onlyStep(use(null, '', { attributes: { scan_incomplete: 'timeout' } }));
     expect(step.parts[0]).toMatchObject({ text: null, absence: 'not_recorded' });
+  });
+
+  it('labels the target of a call and no other detail', () => {
+    const labels = (rows: TranscriptRow[]) =>
+      onlyStep(rows).parts.map((p) => [p.role, p.text, p.label]);
+    expect(labels([call('1'), use('1', 'ls -la'), result('1', 'x')])).toEqual([
+      ['input', 'ls', 'target'],
+      ['input', 'ls -la', null],
+      ['output', 'x', null],
+    ]);
+    expect(labels([call('1', { detail: 'd' }, { content: 'c' }), result('1', 'x')])).toEqual([
+      ['input', 'c', null],
+      ['input', 'd', 'target'],
+      ['output', 'x', null],
+    ]);
+    for (const type of ['hook', 'detection', 'share', 'permission', 'commit', 'error', 'active']) {
+      expect(labels([row(type, { attributes: { target: 't' } })])).toEqual([['input', 't', null]]);
+    }
   });
 
   it('shows the stored text and detail of a row of another kind', () => {

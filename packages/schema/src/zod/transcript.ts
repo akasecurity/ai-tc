@@ -26,8 +26,12 @@ export const TranscriptPart = z.object({
   absence: TranscriptAbsence.nullable(),
   /** The length of the whole text when `text` is only its start. */
   truncatedFrom: z.number().int().nonnegative().nullable(),
-  /** `context` marks the injected text that precedes what the person typed. */
-  label: z.literal('context').nullable(),
+  /**
+   * `context` marks the injected text that precedes what the person typed, and
+   * `target` what a call row says the call acted on, as opposed to its captured
+   * input.
+   */
+  label: z.enum(['context', 'target']).nullable(),
   format: z.enum(['text', 'patch']),
 });
 export type TranscriptPart = z.infer<typeof TranscriptPart>;

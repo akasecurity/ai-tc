@@ -219,7 +219,11 @@ function recordParts(row: TranscriptRow): TranscriptPart[] {
   if (row.expired) parts.push(absentPart('input', 'expired'));
   else if (row.content !== null) parts.push(textPart('input', row.content));
   const detail = textAttribute(row, 'detail', 'target');
-  if (detail !== null) parts.push(textPart('input', detail));
+  if (detail !== null) {
+    parts.push(
+      textPart('input', detail, { label: row.eventType === 'tool_call' ? 'target' : null }),
+    );
+  }
   return parts;
 }
 
@@ -289,7 +293,8 @@ function stepParts(
     isCall ||= row.eventType === 'tool_call' || row.eventType === 'tool_use';
   }
   const outputs = distinctOutputs(results, opts);
-  // Only an id can say that no stored row holds this call's output.
+  // `not_recorded` means no stored row was paired with this call. An output
+  // stored without an id can still be a step of its own.
   if (outputs.length === 0 && paired && isCall) {
     outputs.push(absentPart('output', 'not_recorded'));
   }

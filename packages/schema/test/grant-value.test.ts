@@ -34,6 +34,30 @@ describe('canonicalGrantValue', () => {
     ).toBe(['44', '20', '7946', '0958'].join(''));
   });
 
+  it.each([
+    ['core-pii/email', ['ana', 'example.com'].join(AT), ['bob', 'example.com'].join(AT)],
+    ['core-pii/email', ['ana', 'example.com'].join(AT), ['ana', 'example.org'].join(AT)],
+    ['core-pii/email', ['a.na', 'example.com'].join(AT), ['ana', 'example.com'].join(AT)],
+    ['core-pii/phone-us', ['415', '555', '0142'].join('-'), ['415', '555', '0143'].join('-')],
+    [
+      'core-pii/phone-us',
+      ['1', '415', '555', '0142'].join(''),
+      ['9', '415', '555', '0142'].join(''),
+    ],
+    [
+      'core-pii/phone-intl',
+      ['+44', '20', '7946', '0958'].join(' '),
+      ['+44', '20', '7946', '0959'].join(' '),
+    ],
+    [
+      'core-pii/phone-intl',
+      ['+44', '20', '7946', '0958'].join(' '),
+      ['+33', '20', '7946', '0958'].join(' '),
+    ],
+  ])('keeps two different values of %s apart', (rule, one, other) => {
+    expect(canonicalGrantValue(rule, one)).not.toBe(canonicalGrantValue(rule, other));
+  });
+
   it('leaves every other rule’s value as detected', () => {
     expect(canonicalGrantValue('secrets/aws-access-key', ' MixedCase ')).toBe(' MixedCase ');
   });

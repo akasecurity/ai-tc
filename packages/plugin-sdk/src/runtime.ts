@@ -1270,9 +1270,10 @@ export function createPluginRuntime(
             ? computeFindingKey({
                 ruleId: match.ruleId,
                 filePath,
-                // The same keyed HMAC fingerprint used for detection
-                // exceptions/blocked_detections when a key is available;
-                // falls back to the masked match so at-rest findings still get
+                // The keyed HMAC of the value as detected when a key is
+                // available. A grant and the blocked ledger use
+                // grantFingerprint, which differs for the email and phone
+                // rules. Falls back to the masked match so at-rest findings still get
                 // a stable (if weaker) identity on a workspace with no dataDir.
                 // Both ignore the same invisible padding, so a clean and a
                 // padded occurrence of one secret key alike on either path.

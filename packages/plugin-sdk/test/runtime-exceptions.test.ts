@@ -977,6 +977,8 @@ describe('grants on email and phone rules cover every spelling of the value', ()
   const MIXED_EMAIL = ['Alice', AT, 'Example.COM'].join('');
   const DIGITS = ['415', '555', '0142'];
   const DASHED_PHONE = DIGITS.join('-');
+  const OTHER_PHONE = ['415', '555', '0143'].join('-');
+  const OTHER_EMAIL = ['bob', AT, 'example.com'].join('');
   const BRACKETED_PHONE = `(${DIGITS[0] ?? ''}) ${DIGITS[1] ?? ''}-${DIGITS[2] ?? ''}`;
 
   function blocking(ruleId: string, exceptions: ExceptionBundleEntry[]): PolicyBundle {
@@ -1026,6 +1028,30 @@ describe('grants on email and phone rules cover every spelling of the value', ()
     });
     expect(await actionFor(blocking('core-pii/phone-us', [grant]), `call ${BRACKETED_PHONE}`)).toBe(
       'log',
+    );
+  });
+
+  it('a grant on one number leaves another number blocked', async () => {
+    const key = loadOrCreateFingerprintKey(dir);
+    const grant = entry({
+      ruleId: 'core-pii/phone-us',
+      keyVersion: key.version,
+      valueFingerprint: grantFingerprint(key, 'core-pii/phone-us', DASHED_PHONE),
+    });
+    expect(await actionFor(blocking('core-pii/phone-us', [grant]), `call ${OTHER_PHONE}`)).toBe(
+      'block',
+    );
+  });
+
+  it('a grant on one address leaves another address blocked', async () => {
+    const key = loadOrCreateFingerprintKey(dir);
+    const grant = entry({
+      ruleId: 'core-pii/email',
+      keyVersion: key.version,
+      valueFingerprint: grantFingerprint(key, 'core-pii/email', LOWER_EMAIL),
+    });
+    expect(await actionFor(blocking('core-pii/email', [grant]), `write to ${OTHER_EMAIL}`)).toBe(
+      'block',
     );
   });
 

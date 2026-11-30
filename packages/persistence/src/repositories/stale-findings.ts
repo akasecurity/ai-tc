@@ -89,6 +89,13 @@ const UNSENT_SQL = `(e.synced_at IS NULL
         OR e.sync_claimed_at IS NOT NULL
         OR (:holdUnsent = '1' AND e.event_type <> '${EventKind.enum.code_change}')))`;
 
+// Assumes the event alias `e`.
+const REMOVABLE_EVENT_SQL = `(e.outbox_owed IS NOT 1
+  AND NOT ${UNSENT_SQL}
+  AND NOT EXISTS (SELECT 1 FROM audit_events c WHERE c.parent_id = e.id)
+  AND NOT EXISTS (SELECT 1 FROM audit_events c WHERE c.root_session_id = e.id)
+  AND NOT EXISTS (SELECT 1 FROM excepted_hits x WHERE x.audit_event_id = e.id))`;
+
 const FROM_SQL = `FROM inspection_findings f
    CROSS JOIN audit_events e ON e.id = f.audit_event_id
    CROSS JOIN inspection_definitions d ON d.id = f.inspection_definition_id`;
@@ -146,7 +153,7 @@ export class SqliteStaleFindingsRepository {
                   GROUP BY f.audit_event_id
                  HAVING SUM(COALESCE(${STALE_SQL} AND NOT ${UNSENT_SQL}, 0)) = COUNT(*)) emptied
           CROSS JOIN audit_events e ON e.id = emptied.id
-          WHERE ${this.removableEventSql()}`,
+          WHERE ${REMOVABLE_EVENT_SQL}`,
       ),
       params,
     );
@@ -194,7 +201,7 @@ export class SqliteStaleFindingsRepository {
       `DELETE FROM audit_events
         WHERE id IN (SELECT e.id FROM audit_events e
                       WHERE e.id = :id AND ${FOLDER_SCAN_SQL}
-                        AND ${this.removableEventSql()}
+                        AND ${REMOVABLE_EVENT_SQL}
                         AND NOT EXISTS (SELECT 1 FROM inspection_findings f
                                          WHERE f.audit_event_id = e.id))`,
     );
@@ -227,25 +234,6 @@ export class SqliteStaleFindingsRepository {
       );
       yield { findings, events };
     }
-  }
-
-  // Assumes the event alias `e`.
-  private removableEventSql(): string {
-    const exceptedHits = getRow<{ n: number }>(
-      this.db.prepare(
-        `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'excepted_hits'`,
-      ),
-      {},
-    );
-    return `(e.outbox_owed IS NOT 1
-      AND NOT ${UNSENT_SQL}
-      AND NOT EXISTS (SELECT 1 FROM audit_events c WHERE c.parent_id = e.id)
-      AND NOT EXISTS (SELECT 1 FROM audit_events c WHERE c.root_session_id = e.id)
-      ${
-        (exceptedHits?.n ?? 0) > 0
-          ? 'AND NOT EXISTS (SELECT 1 FROM excepted_hits x WHERE x.audit_event_id = e.id)'
-          : ''
-      })`;
   }
 }
 

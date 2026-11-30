@@ -409,9 +409,20 @@ describe('what is never deleted', () => {
   it('keeps an event an excepted hit names', () => {
     const [id] = seed({ filePath: '/Users/jane/Library/a.js', findings: [otherLow] });
     const event = eventOf(id);
-    const raw = corpusConnection(db);
-    raw.exec('CREATE TABLE IF NOT EXISTS excepted_hits (audit_event_id text NOT NULL)');
-    raw.prepare('INSERT INTO excepted_hits (audit_event_id) VALUES (?)').run(event);
+    db.exceptedHits.insert(
+      {
+        id: 'hit',
+        exceptionId: 'grant',
+        eventId: event,
+        ruleId: 'secrets/x',
+        category: 'secret',
+        severity: 'critical',
+        span: { start: 0, end: 1 },
+        maskedMatch: 'm***',
+        detectedAt: new Date().toISOString(),
+      },
+      event,
+    );
     expect(db.staleFindings.preview(OPTS).events).toBe(0);
     expect(db.staleFindings.prune(OPTS)).toEqual({ findings: 1, events: 0 });
     expect(hasEvent(event)).toBe(true);
@@ -498,9 +509,7 @@ describe('a pass', () => {
     const raw = corpusConnection(db);
     const recorded: RecordedQuery[] = [];
     new SqliteStaleFindingsRepository(recordingConnection(raw, recorded)).prune(OPTS);
-    const plans = recorded
-      .filter((q) => !q.sql.includes('sqlite_master'))
-      .map((q) => explain(raw, q).map((row) => row.detail));
+    const plans = recorded.map((q) => explain(raw, q).map((row) => row.detail));
     expect(plans.length).toBeGreaterThanOrEqual(3);
 
     const steps = plans.flat();
@@ -511,7 +520,7 @@ describe('a pass', () => {
     expect(plans[0]?.some((s) => s.includes('SEARCH f USING INTEGER PRIMARY KEY (rowid>'))).toBe(
       true,
     );
-    for (const index of ['idx_audit_parent', 'idx_audit_session']) {
+    for (const index of ['idx_audit_parent', 'idx_audit_session', 'uq_excepted_hits_span']) {
       expect(steps.some((s) => s.includes(index))).toBe(true);
     }
   });

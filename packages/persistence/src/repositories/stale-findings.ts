@@ -2,7 +2,7 @@ import type { DatabaseSync, StatementSync } from 'node:sqlite';
 
 import { EventKind, SOURCE_TOOL } from '@akasecurity/schema';
 
-import { HOME_DATA_DIRS, keptGlobs } from '../home-data-dirs.ts';
+import { globLiteral, HOME_DATA_DIRS, keptGlobs } from '../home-data-dirs.ts';
 import { allRows, getRow } from '../internal/rows.ts';
 import { withTransaction } from '../internal/transactions.ts';
 
@@ -56,11 +56,9 @@ const FOLDER_SCAN_SQL = `(e.event_type = '${EventKind.enum.code_change}'
 const SKIPPED_DIR_SQL = `(${FOLDER_SCAN_SQL}
    AND (instr(replace(e.file_path, '\\', '/'), '/.claude/worktrees/') > 0
         OR EXISTS (SELECT 1 FROM json_each(:prefixes) p
-                    WHERE substr(e.file_path, 1, length(p.value ->> 'prefix')) = p.value ->> 'prefix'
-                      AND NOT EXISTS (
-                        SELECT 1 FROM json_each(p.value, '$.kept') k
-                         WHERE replace(substr(e.file_path, length(p.value ->> 'prefix') + 1), '\\', '/')
-                               GLOB k.value))))`;
+                    WHERE substr(e.file_path, 1, length(p.value)) = p.value
+                      AND NOT EXISTS (SELECT 1 FROM json_each(:kept) k
+                                       WHERE replace(e.file_path, '\\', '/') GLOB k.value))))`;
 
 const RULE_SCOPED_SQL = `(
    (d.rule_id || ' ' || e.event_type) IN (SELECT value FROM json_each(:staleKinds))
@@ -86,6 +84,7 @@ interface Params {
   readonly staleKinds: string;
   readonly scopedRules: string;
   readonly prefixes: string;
+  readonly kept: string;
   readonly holdUnsent: string;
 }
 
@@ -224,6 +223,7 @@ function changesOf(stmt: StatementSync, params: Record<string, string>): number 
 }
 
 function paramsOf(opts: StaleFindingsOptions): Params {
+  const roots = opts.homes.map((home) => home.replace(/[/\\]+$/, '')).filter((root) => root !== '');
   return {
     holdUnsent: opts.holdUnsent ? '1' : '0',
     staleKinds: JSON.stringify(
@@ -235,18 +235,18 @@ function paramsOf(opts: StaleFindingsOptions): Params {
     ),
     scopedRules: JSON.stringify(opts.ruleScopes.map(({ ruleId }) => ruleId)),
     prefixes: JSON.stringify(
-      opts.homes.flatMap((home) => {
-        const root = home.replace(/[/\\]+$/, '');
-        return root === ''
-          ? []
-          : [...HOME_DATA_DIRS].flatMap(([dir, keptDirs]) => {
-              const kept = keptGlobs(keptDirs);
-              return [
-                { prefix: `${root}/${dir}/`, kept },
-                { prefix: `${root}\\${dir}\\`, kept },
-              ];
-            });
-      }),
+      roots.flatMap((root) =>
+        [...HOME_DATA_DIRS.keys()].flatMap((dir) => [`${root}/${dir}/`, `${root}\\${dir}\\`]),
+      ),
+    ),
+    kept: JSON.stringify(
+      roots.flatMap((root) =>
+        [...HOME_DATA_DIRS].flatMap(([dir, kept]) =>
+          keptGlobs(kept).map(
+            (glob) => `${globLiteral(`${root.replaceAll('\\', '/')}/${dir}`)}/${glob}`,
+          ),
+        ),
+      ),
     ),
   };
 }

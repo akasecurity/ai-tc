@@ -207,6 +207,7 @@ describe('skipped directories', () => {
   it.each([
     ['/Users/jane', '/'],
     ['C:\\Users\\jane', '\\'],
+    ['/Users/j[a]*?ne', '/'],
   ])('keeps findings in every walked editor directory under %s', (home, sep) => {
     const ids = KEPT_PATHS.map((parts) => {
       const [id] = seed({ filePath: [home, ...parts].join(sep), findings: [otherLow] });

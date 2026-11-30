@@ -42,6 +42,7 @@ export function keptGlobs(kept: KeptDirs): string[] {
   );
 }
 
-function globLiteral(name: string): string {
+/** A GLOB pattern that matches only the text itself. */
+export function globLiteral(name: string): string {
   return name.replace(/[*?[]/g, '[$&]');
 }

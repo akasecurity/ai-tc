@@ -540,7 +540,7 @@ export const RecordAuditEventRequest = AuditEventInput.extend({
   inspections: z.array(ToolCallInspection).default([]),
 })
   .refine((v) => v.inspections.every((i) => !i.ruleVersion.startsWith(CAPTURE_VERSION_PREFIX)), {
-    message: `inspections[].ruleVersion must not start with \`${CAPTURE_VERSION_PREFIX}\` — that namespace is reserved for capture definitions the control plane mints itself`,
+    error: `inspections[].ruleVersion must not start with \`${CAPTURE_VERSION_PREFIX}\` — that namespace is reserved for capture definitions the control plane mints itself`,
     path: ['inspections'],
   })
   .meta({ id: 'RecordAuditEventRequest' });
@@ -1153,7 +1153,7 @@ export const SightingKeyResponse = z
       const versions = [body.keyVersion, ...(body.previous ?? []).map((p) => p.keyVersion)];
       return new Set(versions).size === versions.length;
     },
-    { message: 'key versions must be distinct', path: ['previous'] },
+    { error: 'key versions must be distinct', path: ['previous'] },
   );
 export type SightingKeyResponse = z.infer<typeof SightingKeyResponse>;
 

@@ -1055,7 +1055,7 @@ describe('grants on email and phone rules cover every spelling of the value', ()
     );
   });
 
-  it('a grant on the exact spelling, written before canonical forms, covers that spelling only', async () => {
+  it('a grant on a non-canonical spelling, written before canonical forms, covers that spelling only', async () => {
     const key = loadOrCreateFingerprintKey(dir);
     const legacy = entry({
       ruleId: 'core-pii/email',
@@ -1065,6 +1065,18 @@ describe('grants on email and phone rules cover every spelling of the value', ()
     const b = blocking('core-pii/email', [legacy]);
     expect(await actionFor(b, `write to ${MIXED_EMAIL}`)).toBe('log');
     expect(await actionFor(b, `write to ${LOWER_EMAIL}`)).toBe('block');
+  });
+
+  it('a grant on a canonical spelling, written before canonical forms, covers every spelling', async () => {
+    const key = loadOrCreateFingerprintKey(dir);
+    const legacy = entry({
+      ruleId: 'core-pii/email',
+      keyVersion: key.version,
+      valueFingerprint: fingerprintValue(key, LOWER_EMAIL),
+    });
+    const b = blocking('core-pii/email', [legacy]);
+    expect(await actionFor(b, `write to ${MIXED_EMAIL}`)).toBe('log');
+    expect(await actionFor(b, `write to ${LOWER_EMAIL}`)).toBe('log');
   });
 
   it('records the canonical fingerprint in the blocked ledger, so approving it covers every spelling', async () => {

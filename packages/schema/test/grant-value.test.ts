@@ -39,6 +39,7 @@ describe('canonicalGrantValue', () => {
     ['core-pii/email', ['ana', 'example.com'].join(AT), ['ana', 'example.org'].join(AT)],
     ['core-pii/email', ['a.na', 'example.com'].join(AT), ['ana', 'example.com'].join(AT)],
     ['core-pii/phone-us', ['415', '555', '0142'].join('-'), ['415', '555', '0143'].join('-')],
+    // The rule detects no number without separators, so no scan reaches this pair.
     [
       'core-pii/phone-us',
       ['1', '415', '555', '0142'].join(''),

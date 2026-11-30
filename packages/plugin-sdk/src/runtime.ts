@@ -841,7 +841,8 @@ export function createPluginRuntime(
     }
 
     // A grant written before its rule had a canonical form carries the exact
-    // fingerprint, and still covers that one spelling only.
+    // fingerprint. Over a spelling that is already canonical the two are equal,
+    // so it covers every spelling; over any other it covers that one only.
     const candidates: [ExceptionBundleEntry, MatchResult[]][] = [];
     for (const [pair, group] of groups) {
       const canonical = entries.get(pair);

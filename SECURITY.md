@@ -176,6 +176,13 @@ Promoting a detection to redact or block masks its matches at rest and in transi
 together, from then on — it does not reach what has already been sent, and what
 has been sent cannot be recalled. Review values, below, are the one exception.
 
+A forwarded capture also carries two pieces of metadata, not content, where its source
+records them: the host's own id for the tool call it belongs to (Claude Code, GitHub
+Copilot and Cursor tool calls and their output), and its origin, which is who or what
+produced the text (tool output from those hosts and Codex, conversation rows the Claude
+Code mod records, and web chats the browser extension captures). Both go with a live send
+and with one delivered later.
+
 The policy an attached machine pulls can ask for three more things. Each is off
 until the deployment sets it, and a machine that has not pulled a policy asking
 for it sends none of them:

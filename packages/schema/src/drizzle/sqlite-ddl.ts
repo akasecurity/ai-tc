@@ -199,4 +199,8 @@ export const SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
     tag: '0042_usage_channel',
     sql: "DROP INDEX `idx_audit_llm_usage`;--> statement-breakpoint\nALTER TABLE `audit_events` ADD `usage_channel` text GENERATED ALWAYS AS (json_extract(attributes, '$.usage_channel')) VIRTUAL;--> statement-breakpoint\nCREATE INDEX `idx_audit_llm_usage` ON `audit_events` (`started_at`,`root_session_id`,`provider`,`model`,`service_tier`,`usage_channel`,`input_tokens`,`output_tokens`,`cache_creation_input_tokens`,`cache_read_input_tokens`,`ephemeral_1h_input_tokens`,`ephemeral_5m_input_tokens`,`web_search_requests`) WHERE event_type = 'llm_call' AND attributes IS NOT NULL;",
   },
+  {
+    tag: '0043_excepted_hits',
+    sql: 'CREATE TABLE `excepted_hits` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`exception_id` text NOT NULL,\n\t`audit_event_id` text NOT NULL,\n\t`rule_id` text NOT NULL,\n\t`category` text NOT NULL,\n\t`severity` text NOT NULL,\n\t`span_start` integer NOT NULL,\n\t`span_end` integer NOT NULL,\n\t`masked_match` text NOT NULL,\n\t`line` integer,\n\t`col` integer,\n\t`finding_key` text,\n\t`detected_at` integer NOT NULL\n);\n--> statement-breakpoint\nCREATE INDEX `idx_excepted_hits_exception` ON `excepted_hits` (`exception_id`,`detected_at`);--> statement-breakpoint\nCREATE UNIQUE INDEX `uq_excepted_hits_span` ON `excepted_hits` (`audit_event_id`,`rule_id`,`span_start`,`span_end`);',
+  },
 ];

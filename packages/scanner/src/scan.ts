@@ -304,15 +304,19 @@ async function resolveRemovedFindings(
   path: string,
   currentKeys: string[],
   evidence: Record<string, unknown>,
+  exceptedKeys: readonly string[] = [],
 ): Promise<void> {
   const prior = await gateway.openAtRestKeysForPath(path);
   const toResolve = computeResolutions(prior, currentKeys);
+  // A key still in the file that an exception now covers is closed as excepted,
+  // not as fixed: the value is there, and it comes back open if the grant goes.
+  const excepted = new Set(exceptedKeys);
   const resolvedAt = Date.now();
   for (const findingKey of toResolve) {
     await gateway.insertResolution({
       findingKey,
       status: 'resolved',
-      method: 'fixed-at-source',
+      method: excepted.has(findingKey) ? 'exception' : 'fixed-at-source',
       resolvedAt,
       evidence: JSON.stringify(evidence),
     });
@@ -730,7 +734,9 @@ async function scanDir(
       }
     }
 
+    const excepted = new Set(result.exceptedFindings);
     for (const finding of result.findings) {
+      if (excepted.has(finding)) continue;
       findings++;
       if (file.gitignored) gitignoredFindings++;
       byRule[finding.ruleId] = (byRule[finding.ruleId] ?? 0) + 1;
@@ -743,9 +749,13 @@ async function scanDir(
     // produced (result.findingKeys is unset — not [] — when capture()
     // short-circuited on zero findings, which correctly means "nothing
     // currently open here").
-    await resolveRemovedFindings(gateway, file.path, result.findingKeys ?? [], {
-      contentHash: hash,
-    });
+    await resolveRemovedFindings(
+      gateway,
+      file.path,
+      result.findingKeys ?? [],
+      { contentHash: hash },
+      result.exceptedFindingKeys,
+    );
   }
 
   // Dependency manifests carry SDK evidence but no source extension, so the

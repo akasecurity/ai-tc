@@ -295,6 +295,40 @@ export const exceptions = sqliteTable(
   ],
 );
 
+// EXCEPTED HIT — one detection an exception grant let through. Kept apart from
+// inspection_findings so an excepted value is never counted as a finding, while
+// each hit stays on record under the grant that excepted it. No foreign keys:
+// the retention sweep deletes terminal grants, and their hits outlive them as
+// evidence, like the vault's deref trail. Never holds the raw value.
+export const exceptedHits = sqliteTable(
+  'excepted_hits',
+  {
+    id: text(COL.id).primaryKey(),
+    exceptionId: text(COL.exceptionId).notNull(),
+    auditEventId: text(COL.auditEventId).notNull(),
+    ruleId: text(COL.ruleId).notNull(),
+    category: text(COL.category).notNull(),
+    severity: text(COL.severity).notNull(),
+    spanStart: integer(COL.spanStart).notNull(),
+    spanEnd: integer(COL.spanEnd).notNull(),
+    maskedMatch: text(COL.maskedMatch).notNull(),
+    // 1-based position of the match in the scanned text; null when unknown.
+    line: integer(COL.line),
+    col: integer(COL.col),
+    // Set on an at-rest hit (a scanned file), the same key its finding would carry.
+    findingKey: text(COL.findingKey),
+    detectedAt: integer(COL.detectedAt).notNull(),
+  },
+  (t) => [
+    // The one read: a grant's newest hits. The prune after each write seeks the
+    // same range.
+    index('idx_excepted_hits_exception').on(t.exceptionId, t.detectedAt),
+    // A replayed capture writes the same hit again; this makes the second write
+    // a no-op.
+    uniqueIndex('uq_excepted_hits_span').on(t.auditEventId, t.ruleId, t.spanStart, t.spanEnd),
+  ],
+);
+
 // ─── [Meta] data model — local mirror ────────────────────────────────────────
 // The inventory / audit / inspection dimensions of the meta data model,
 // here without owner columns — one store per machine.

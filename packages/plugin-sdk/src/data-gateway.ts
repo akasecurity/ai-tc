@@ -10,6 +10,7 @@ import type {
   DayActivity,
   DetectedFindingWithKey,
   EgressWriteSummary,
+  ExceptedHit,
   FindingView,
   HealthSummary,
   IngestEvent,
@@ -58,6 +59,10 @@ export interface CaptureRecord {
   // gateway never stores it, and only a forwarding gateway whose settings name
   // the capture's repository puts it on what it sends.
   reviewCandidates?: readonly ReviewValue[] | undefined;
+  // The detections an exception grant let through, masked. Local only, like
+  // `scopeKey`: the SQLite gateway stores them apart from findings, so an
+  // excepted value is never counted as one.
+  excepted?: readonly ExceptedHit[] | undefined;
 }
 
 // One worktree-scan ledger record: a file the scanner has processed (clean or

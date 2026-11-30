@@ -833,6 +833,8 @@ async function findByPrefix(db: LocalDatabase, prefix: string): Promise<Detectio
   return found;
 }
 
+const SHOWN_EXCEPTED_HITS = 10;
+
 async function runShow(argv: string[], io: Prompter): Promise<void> {
   const { values, positionals } = parseArgs({
     args: argv,
@@ -877,6 +879,14 @@ async function runShow(argv: string[], io: Prompter): Promise<void> {
       lines.push(
         `${label('Revoked')}${formatTimestamp(ex.revokedAt)} by ${ex.revokedBy ?? 'unknown'}${ex.revokeReason !== null && ex.revokeReason !== '' ? ` — "${ex.revokeReason}"` : ''}`,
       );
+    }
+    const hits = db.exceptedHits.listForException(ex.id, SHOWN_EXCEPTED_HITS);
+    if (hits.length > 0) {
+      lines.push('', '  Recent matches (not counted as findings)');
+      for (const hit of hits) {
+        const where = hit.line === undefined ? '' : ` · line ${String(hit.line)}`;
+        lines.push(`    ${formatTimestamp(hit.detectedAt)}  ${hit.maskedMatch}${where}`);
+      }
     }
     io.out(`${lines.join('\n')}\n`);
   } finally {

@@ -48,7 +48,8 @@ export const AddExceptionInput = z.object({
   reason: z.string(),
   confirmation,
   method,
-  // A repository name narrows the grant to captures from that repository.
+  // A clone URL or canonical `host/owner/repo` narrows the grant to captures
+  // from that repository.
   repo: z.string().optional(),
 });
 export type AddExceptionInput = z.infer<typeof AddExceptionInput>;

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { parseArgs } from 'node:util';
 
@@ -7,6 +8,7 @@ import type { CreateExceptionInput } from '@akasecurity/persistence';
 import {
   BLOCKED_DETECTIONS_RETENTION_MS,
   createKeyProvider,
+  enrollableRepoKey,
   keysDir,
   keyStateOf,
   openLocalDatabase,
@@ -21,7 +23,7 @@ import {
   loadOrCreateFingerprintKey,
   readFingerprintKey,
   registerBundledPacks,
-  resolveRepo,
+  resolveRepoAttribution,
   rotateFingerprintKey,
 } from '@akasecurity/plugin-sdk';
 import type {
@@ -36,6 +38,7 @@ import {
   exceptionAppliesWhere,
   isKeywordRule,
   isMatchableUnder,
+  isRepoShapedScopeKey,
   isVaultConsentValid,
   KEYWORD_GRANT_NOTE,
   PointerToken,
@@ -62,7 +65,7 @@ Review / undo:            aka exception list · show <id> · revoke <id>
 Key hygiene:              aka exception rotate-key         invalidates every grant
 
 Scopes (required, pick one):  --once | --for 30m|1h|24h | --permanent
-One repository only:          --this-repo | --repo <name>
+One repository only:          --this-repo | --repo <repository>
 Every exception needs --reason "<why>" — it is the audit trail.
 Run 'aka exception <verb> --help' for flags.
 `;
@@ -91,7 +94,8 @@ Flags:
                       pointer selector; --reveal is accepted as shorthand)
   --once | --for <30m|1h|24h> | --permanent   scope (required, pick one)
   --this-repo         apply only in the repository the block was recorded in
-  --repo <name>       apply only in the named repository (not with --reveal-to-model)
+  --repo <repository> apply only in that repository: a clone URL or host/owner/name
+                      (not with --reveal-to-model)
   --reason "<why>"    required; prompted on a terminal if omitted
   --method <m>        the reason as a label: acknowledged, false-positive or
                       test-or-example (optional)
@@ -112,7 +116,7 @@ Flags:
   --stdin             read the value from stdin (otherwise: hidden prompt)
   --once | --for <30m|1h|24h> | --permanent   scope (required, pick one)
   --this-repo         apply only in the repository of the working directory
-  --repo <name>       apply only in the named repository
+  --repo <repository> apply only in that repository: a clone URL or host/owner/name
   --reason "<why>"    required; prompted on a terminal if omitted
   --method <m>        the reason as a label: acknowledged, false-positive or
                       test-or-example (optional)
@@ -332,6 +336,9 @@ interface RepoFlags {
   'this-repo'?: boolean | undefined;
 }
 
+const REPO_ARGUMENT =
+  '--repo needs one repository: a clone URL, or host/owner/name such as github.com/acme/payments';
+
 const REPO_OPTIONS = {
   repo: { type: 'string' },
   'this-repo': { type: 'boolean' },
@@ -339,8 +346,8 @@ const REPO_OPTIONS = {
 
 // `--this-repo` resolves through `thisRepo`, which differs per verb: approve
 // uses the repository the block was recorded in, add uses the working
-// directory's. The name is the same slug the hooks stamp on a capture, so the
-// grant's condition compares equal at enforcement.
+// directory's. The key is the one the hooks stamp on a capture, so the grant's
+// condition compares equal at enforcement and no other checkout matches it.
 function repoConditions(
   flags: RepoFlags,
   thisRepo: () => string | null,
@@ -348,15 +355,17 @@ function repoConditions(
 ): ExceptionConditions | null {
   const named = flags.repo?.trim();
   if (flags['this-repo'] === true && named !== undefined) {
-    throw new Error('pick one of --repo <name> or --this-repo');
+    throw new Error('pick one of --repo <repository> or --this-repo');
   }
   if (named !== undefined) {
-    if (named === '') throw new Error('--repo needs a repository name');
-    return { repo: named };
+    const key = existsSync(named) ? undefined : enrollableRepoKey(named);
+    if (key === undefined) throw new Error(REPO_ARGUMENT);
+    return { repo: key };
   }
   if (flags['this-repo'] !== true) return null;
   const repo = thisRepo();
-  if (repo === null) throw new Error(noRepoMessage);
+  // A ledger row an older build wrote holds a bare name, which names no one repository.
+  if (repo === null || !isRepoShapedScopeKey(repo)) throw new Error(noRepoMessage);
   return { repo };
 }
 
@@ -658,7 +667,7 @@ async function runApprove(argv: string[], io: Prompter): Promise<void> {
     const conditions = repoConditions(
       values,
       () => entry.repo,
-      `${entry.reference} was not blocked inside a repository, so --this-repo has nothing to scope to — name one with --repo <name>`,
+      `${entry.reference} was not blocked inside a repository with a remote, so --this-repo has nothing to scope to — name one with --repo <repository>`,
     );
     noteKeywordRule(io, entry.ruleId);
 
@@ -801,8 +810,8 @@ async function runAdd(argv: string[], io: Prompter): Promise<void> {
 
   const conditions = repoConditions(
     values,
-    () => resolveRepo(process.cwd()) ?? null,
-    'the working directory is not inside a git repository, so --this-repo has nothing to scope to — name one with --repo <name>',
+    () => resolveRepoAttribution(process.cwd()).scopeKey ?? null,
+    'the working directory is not inside a git repository with a remote, so --this-repo has nothing to scope to — name one with --repo <repository>',
   );
   if (isKeywordRule(rule)) io.out(`Note: ${KEYWORD_GRANT_NOTE}\n`);
 

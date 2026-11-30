@@ -21,7 +21,7 @@ import {
   loadOrCreateFingerprintKey,
   readFingerprintKey,
   registerBundledPacks,
-  resolveRepo,
+  resolveRepoAttribution,
   rotateFingerprintKey,
 } from '@akasecurity/plugin-sdk';
 import type { DetectionException } from '@akasecurity/schema';
@@ -1489,7 +1489,7 @@ describe('aka exception — scoping a grant to one repository', () => {
   }
 
   it('approve --this-repo scopes the grant to the block’s repository, and only there', async () => {
-    await seedBlockedIn('7c1d22', 'payments-api');
+    await seedBlockedIn('7c1d22', 'github.com/acme/payments-api');
     const io = scriptedIo();
     await runException(
       [
@@ -1505,13 +1505,13 @@ describe('aka exception — scoping a grant to one repository', () => {
       ],
       io,
     );
-    expect(io.output()).toContain('applies only in repo payments-api');
+    expect(io.output()).toContain('applies only in repo github.com/acme/payments-api');
 
     const db = openLocalDatabase(dir);
     try {
       db.policies.upsertCategoryAction('secret', 'block');
       const grant = (await db.exceptions.list())[0];
-      expect(grant?.conditions).toEqual({ repo: 'payments-api' });
+      expect(grant?.conditions).toEqual({ repo: 'github.com/acme/payments-api' });
 
       const runtime = createPluginRuntime(gatewayOver(db, dir), defaultWorkspaceSettings(), {
         dataDir: dir,
@@ -1521,6 +1521,7 @@ describe('aka exception — scoping a grant to one repository', () => {
           kind: 'prompt',
           sourceTool: 'claude-code',
           text: `use ${VALUE}`,
+          scopeKey: 'github.com/acme/payments-api',
           metadata: { repo: 'payments-api' },
         });
         expect(inRepo.action).toBe('log');
@@ -1528,7 +1529,8 @@ describe('aka exception — scoping a grant to one repository', () => {
           kind: 'prompt',
           sourceTool: 'claude-code',
           text: `use ${VALUE}`,
-          metadata: { repo: 'billing' },
+          scopeKey: 'github.com/fork/payments-api',
+          metadata: { repo: 'payments-api' },
         });
         expect(elsewhere.action).toBe('block');
       } finally {
@@ -1555,8 +1557,57 @@ describe('aka exception — scoping a grant to one repository', () => {
     }
   });
 
+  it('approve --this-repo refuses a bare name an older build recorded', async () => {
+    await seedBlockedIn('7c1d26', 'payments-api');
+    await expect(
+      runException(
+        ['approve', '7c1d26', '--home', home, '--this-repo', '--once', '--reason', 'x'],
+        scriptedIo(),
+      ),
+    ).rejects.toThrow(/not blocked inside a repository with a remote/);
+  });
+
+  it.each(['payments-api', 'acme/payments-api', 'github.com/Acme/payments-api', ''])(
+    'refuses --repo %s, which names no one repository, writing nothing',
+    async (named) => {
+      await expect(
+        runException(
+          ['add', '--home', home, '--rule', RULE_ID, '--stdin', '--once', '--repo', named].concat([
+            '--reason',
+            'r',
+          ]),
+          scriptedIo(`${VALUE}\n`),
+        ),
+      ).rejects.toThrow(/--repo needs one repository/);
+      const db = openLocalDatabase(dir);
+      try {
+        expect(await db.exceptions.list()).toHaveLength(0);
+      } finally {
+        db.close();
+      }
+    },
+  );
+
+  it('add --repo takes a clone URL as the repository it names', async () => {
+    await runException(
+      ['add', '--home', home, '--rule', RULE_ID, '--stdin', '--once', '--reason', 'r'].concat([
+        '--repo',
+        'https://github.com/Acme/Payments-API.git',
+      ]),
+      scriptedIo(`${VALUE}\n`),
+    );
+    const db = openLocalDatabase(dir);
+    try {
+      expect((await db.exceptions.list())[0]?.conditions).toEqual({
+        repo: 'github.com/acme/payments-api',
+      });
+    } finally {
+      db.close();
+    }
+  });
+
   it('refuses --repo together with --this-repo', async () => {
-    await seedBlockedIn('7c1d24', 'payments-api');
+    await seedBlockedIn('7c1d24', 'github.com/acme/payments-api');
     await expect(
       runException(
         [
@@ -1573,11 +1624,11 @@ describe('aka exception — scoping a grant to one repository', () => {
         ],
         scriptedIo(),
       ),
-    ).rejects.toThrow(/pick one of --repo <name> or --this-repo/);
+    ).rejects.toThrow(/pick one of --repo <repository> or --this-repo/);
   });
 
   it('refuses a repo-scoped reveal grant, which the reveal path would never honour', async () => {
-    await seedBlockedIn('7c1d25', 'payments-api');
+    await seedBlockedIn('7c1d25', 'github.com/acme/payments-api');
     await expect(
       runException(
         [
@@ -1587,7 +1638,7 @@ describe('aka exception — scoping a grant to one repository', () => {
           home,
           '--reveal-to-model',
           '--repo',
-          'payments-api',
+          'github.com/acme/payments-api',
           '--once',
           '--reason',
           'x',
@@ -1608,7 +1659,7 @@ describe('aka exception — scoping a grant to one repository', () => {
         '--stdin',
         '--once',
         '--repo',
-        'payments-api',
+        'github.com/acme/payments-api',
         '--reason',
         'r',
       ],
@@ -1629,12 +1680,12 @@ describe('aka exception — scoping a grant to one repository', () => {
       ],
       scriptedIo(`${OTHER_VALUE}\n`),
     );
-    const here = resolveRepo(process.cwd());
+    const here = resolveRepoAttribution(process.cwd()).scopeKey;
     expect(here).toBeDefined();
     const db = openLocalDatabase(dir);
     try {
       const byRule = new Map((await db.exceptions.list()).map((ex) => [ex.ruleId, ex.conditions]));
-      expect(byRule.get(RULE_ID)).toEqual({ repo: 'payments-api' });
+      expect(byRule.get(RULE_ID)).toEqual({ repo: 'github.com/acme/payments-api' });
       expect(byRule.get(OTHER_RULE_ID)).toEqual({ repo: here });
     } finally {
       db.close();
@@ -1652,7 +1703,7 @@ describe('aka exception — scoping a grant to one repository', () => {
         '--stdin',
         '--once',
         '--repo',
-        'payments-api',
+        'github.com/acme/payments-api',
         '--reason',
         'r',
       ],
@@ -1664,12 +1715,12 @@ describe('aka exception — scoping a grant to one repository', () => {
 
     const show = scriptedIo();
     await runException(['show', id.slice(0, 6), '--home', home], show);
-    expect(show.output()).toMatch(/Applies\s+only in repo payments-api/);
+    expect(show.output()).toMatch(/Applies\s+only in repo github\.com\/acme\/payments-api/);
 
     const list = scriptedIo();
     await runException(['list', '--home', home], list);
     expect(list.output()).toContain('APPLIES');
-    expect(list.output()).toContain('only in repo payments-api');
+    expect(list.output()).toContain('only in repo github.com/acme/payments-api');
   });
 
   it('keeps the list without an APPLIES column while no grant is narrowed', async () => {

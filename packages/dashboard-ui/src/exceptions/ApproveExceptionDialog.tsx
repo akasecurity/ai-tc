@@ -1,6 +1,6 @@
 'use client';
 import type { BlockedDetectionDescriptor, DismissMethod } from '@akasecurity/schema';
-import { KEYWORD_GRANT_NOTE } from '@akasecurity/schema';
+import { isRepoShapedScopeKey, KEYWORD_GRANT_NOTE } from '@akasecurity/schema';
 import {
   Button,
   Dialog,
@@ -106,7 +106,7 @@ export function ApproveExceptionDialog({
 
               {keywordRule === true && <p className="text-xs text-text-2">{KEYWORD_GRANT_NOTE}</p>}
 
-              {entry.repo !== null && (
+              {entry.repo !== null && isRepoShapedScopeKey(entry.repo) && (
                 <div>
                   <div
                     id="approve-exception-where-label"
@@ -218,7 +218,7 @@ export function ApproveExceptionDialog({
                 reason: reason.trim(),
                 ...(method !== null ? { method } : {}),
                 ...(needsConfirmation ? { confirmation } : {}),
-                ...(where === 'blocked-repo' && entry.repo !== null ? { where } : {}),
+                ...(where === 'blocked-repo' && isRepoShapedScopeKey(entry.repo) ? { where } : {}),
               });
             }}
           >

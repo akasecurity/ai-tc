@@ -9,6 +9,7 @@ import {
   createKeyProvider,
   dataDir,
   DuplicateActiveExceptionError,
+  enrollableRepoKey,
   fingerprintValue,
   isCurrentKeyVersion,
   keysDir,
@@ -36,6 +37,7 @@ import {
   DetectionCategory,
   DismissMethod,
   GrantRevealInput as GrantRevealInputSchema,
+  isRepoShapedScopeKey,
   isVaultConsentValid,
   parseActionInput,
   PointerToken,
@@ -243,11 +245,11 @@ export async function approveBlocked(raw: ApproveBlockedInput): Promise<ActionRe
 
   let conditions: ExceptionConditions | null = null;
   if (input.where === 'blocked-repo') {
-    if (entry.repo === null) {
+    if (entry.repo === null || !isRepoShapedScopeKey(entry.repo)) {
       return {
         ok: false,
         error:
-          'That detection was not blocked inside a repository, so there is no repository to scope the grant to.',
+          'That detection was not blocked inside a repository with a remote, so there is no repository to scope the grant to.',
       };
     }
     conditions = { repo: entry.repo };
@@ -295,7 +297,15 @@ export async function addException(raw: AddExceptionInput): Promise<ActionResult
   if (method !== null && typeof method === 'object') return { ok: false, error: method.error };
   if (input.value === '') return { ok: false, error: 'No value supplied — nothing to except.' };
   const repo = input.repo?.trim() ?? '';
-  const conditions: ExceptionConditions | null = repo === '' ? null : { repo };
+  const repoKey = repo === '' ? undefined : enrollableRepoKey(repo);
+  if (repo !== '' && repoKey === undefined) {
+    return {
+      ok: false,
+      error:
+        'Name one repository: a clone URL, or host/owner/name such as github.com/acme/payments.',
+    };
+  }
+  const conditions: ExceptionConditions | null = repoKey === undefined ? null : { repo: repoKey };
   if (scope.scope === 'permanent' && input.confirmation !== input.value) {
     return { ok: false, error: 'Permanent grants require retyping the value exactly.' };
   }

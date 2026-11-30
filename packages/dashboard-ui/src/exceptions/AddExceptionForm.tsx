@@ -34,7 +34,8 @@ export interface AddExceptionSubmission {
   // Present when scope is permanent: the value retyped. The server action
   // compares them — a permanent grant is a deliberate, double-entered choice.
   confirmation?: string;
-  // Present when the grant is narrowed to one repository.
+  // Present when the grant is narrowed to one repository: a clone URL or a
+  // canonical `host/owner/repo`.
   repo?: string;
 }
 
@@ -122,7 +123,7 @@ export function AddExceptionForm({ rules, onSubmit, busy, error }: AddExceptionF
           onChange={(e) => {
             setRepo(e.target.value);
           }}
-          placeholder="Leave empty to apply in every repository"
+          placeholder="github.com/acme/payments — empty applies in every repository"
           className="font-mono"
         />
       </div>

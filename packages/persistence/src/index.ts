@@ -255,6 +255,7 @@ export type {
   BlockedDetection,
   BlockedDetectionInput,
   CreateExceptionInput,
+  CreateManyExceptionResult,
 } from './repositories/exceptions.ts';
 export {
   AmbiguousExceptionIdError,

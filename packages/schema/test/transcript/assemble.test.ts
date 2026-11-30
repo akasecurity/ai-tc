@@ -17,6 +17,10 @@ const opts: TranscriptAssembleOptions = { sourceTool: 'claude-code', textHeld: t
 const T0 = Date.UTC(2026, 0, 1);
 const at = (ms: number): string => new Date(T0 + ms).toISOString();
 
+// Far above what linear work takes at the sizes measured here, even on a loaded
+// machine, and below what quadratic work takes.
+const LINEAR_MS = 10_000;
+
 let seq = 0;
 
 function row(eventType: string, over: Partial<TranscriptRow> = {}): TranscriptRow {
@@ -360,11 +364,12 @@ describe('outputs stored twice', () => {
     expect(allSteps([result('1', 'x'), result('2', 'x')])).toHaveLength(2);
   });
 
-  it('compares long marker heads in linear time', () => {
-    const text = '[[aka:'.repeat(50_000);
+  it('compares long marker heads in linear time', { timeout: 60_000 }, () => {
+    const text = '[[aka:'.repeat(60_000);
+    const rows = [result('1', text), result('1', `${text}x`)];
     const started = performance.now();
-    onlyStep([result('1', text), result('1', `${text}x`)]);
-    expect(performance.now() - started).toBeLessThan(2000);
+    onlyStep(rows);
+    expect(performance.now() - started).toBeLessThan(LINEAR_MS);
   });
 });
 
@@ -793,12 +798,16 @@ describe('turns', () => {
 });
 
 describe('a large session', () => {
-  it('assembles one step of many outputs and many steps quickly', () => {
-    const rows = Array.from({ length: 20_000 }, (_, i) =>
-      i % 2 === 0 ? call(String(i)) : result(i % 4 === 1 ? 'shared' : String(i - 1), String(i)),
-    );
-    const started = performance.now();
-    assembleTranscript(rows, opts);
-    expect(performance.now() - started).toBeLessThan(2000);
-  });
+  it(
+    'assembles one step of many outputs and many steps in linear time',
+    { timeout: 60_000 },
+    () => {
+      const rows = Array.from({ length: 150_000 }, (_, i) =>
+        i % 2 === 0 ? call(String(i)) : result(i % 4 === 1 ? 'shared' : String(i - 1), String(i)),
+      );
+      const started = performance.now();
+      assembleTranscript(rows, opts);
+      expect(performance.now() - started).toBeLessThan(LINEAR_MS);
+    },
+  );
 });

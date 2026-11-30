@@ -103,6 +103,17 @@ describe('the tool call id on a capture', () => {
     expect(rows.map((r) => r.attrs.origin)).toEqual([undefined, 'tool_output']);
   });
 
+  it('stamps it on what a Bash call writes to a file', async () => {
+    await pre({
+      tool_use_id: 'toolu_1',
+      tool_input: { command: `cat > app.env <<'EOF'\nTWILIO_KEY=${SECRET}\nEOF\n` },
+    });
+    const edits = stored().filter((row) => row.kind === 'code_change');
+    expect(edits.map((row) => [row.attrs.file_path, row.attrs.tool_use_id])).toEqual([
+      ['app.env', 'toolu_1'],
+    ]);
+  });
+
   it('records a call whose payload has no id', async () => {
     await pre({});
     await post({});

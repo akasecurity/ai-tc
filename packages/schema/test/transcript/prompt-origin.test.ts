@@ -145,17 +145,18 @@ describe('promptOrigin', () => {
     );
   });
 
-  it('reads a long input in linear time', () => {
-    const n = 50_000;
+  it.each<[string, (n: number) => string]>([
+    ['unclosed heads', (n) => '<system-reminder>'.repeat(n)],
+    ['nested heads', (n) => '<system-reminder>'.repeat(n) + '</system-reminder>'.repeat(n) + 'x'],
+    ['closed blocks', (n) => `${REMINDER}\n`.repeat(n)],
+    ['blanks', (n) => ' '.repeat(n * 10)],
+    ['a head and what looks like more', (n) => '<system-reminder>' + '<'.repeat(n * 10)],
+  ])('reads a long input of %s in linear time', { timeout: 60_000 }, (_, input) => {
+    const text = input(300_000);
     const started = performance.now();
-    promptOrigin('<system-reminder>'.repeat(n), 'claude-code');
-    promptOrigin(
-      '<system-reminder>'.repeat(n) + '</system-reminder>'.repeat(n) + 'x',
-      'claude-code',
-    );
-    promptOrigin(`${REMINDER}\n`.repeat(n), 'claude-code');
-    promptOrigin(' '.repeat(n * 10), 'claude-code');
-    promptOrigin('<system-reminder>' + '<'.repeat(n * 10), 'claude-code');
-    expect(performance.now() - started).toBeLessThan(2000);
+    promptOrigin(text, 'claude-code');
+    // Far above what linear work takes here, even on a loaded machine, and below what
+    // quadratic work takes.
+    expect(performance.now() - started).toBeLessThan(10_000);
   });
 });

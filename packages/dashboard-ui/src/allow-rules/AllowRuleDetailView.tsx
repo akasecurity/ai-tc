@@ -1,5 +1,5 @@
 'use client';
-import type { AllowRuleDescriptor, ExceptedHit } from '@akasecurity/schema';
+import type { AllowRuleDescriptor, ExceptedHitDescriptor } from '@akasecurity/schema';
 import { describeAllowRule, exceptionAppliesWhere } from '@akasecurity/schema';
 import { Button, Input } from '@akasecurity/ui-kit';
 import { useState } from 'react';
@@ -17,7 +17,7 @@ import {
 export interface AllowRuleDetailViewProps {
   rule: AllowRuleDescriptor;
   /** The rule's newest excepted detections, newest first. */
-  hits?: readonly ExceptedHit[] | undefined;
+  hits?: readonly ExceptedHitDescriptor[] | undefined;
   /** Omitted for a read-only detail. Rendered only while the rule is active. */
   onRevoke?: ((reason: string) => void) | undefined;
   busy?: boolean;

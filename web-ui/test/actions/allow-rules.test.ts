@@ -348,5 +348,8 @@ describe('allow rule routes', () => {
     expect(found).toBeDefined();
     expect(found?.props.rule.id).toBe(rule.id);
     expect(found?.props.hits?.map((h) => h.maskedMatch)).toEqual(['b**@example.com']);
+    const sent = JSON.stringify(found?.props.hits);
+    expect(sent).not.toContain('eventId');
+    expect(sent).not.toContain('findingKey');
   });
 });

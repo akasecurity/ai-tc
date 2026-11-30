@@ -1,5 +1,5 @@
 import { AmbiguousAllowRuleIdError } from '@akasecurity/persistence';
-import { toAllowRuleDescriptor } from '@akasecurity/schema';
+import { toAllowRuleDescriptor, toExceptedHitDescriptor } from '@akasecurity/schema';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
@@ -47,7 +47,7 @@ export default async function AllowRuleDetailPage({ params }: { params: Promise<
       {/* Projected at the server boundary: fingerprints never reach the browser. */}
       <AllowRuleDetailClient
         rule={toAllowRuleDescriptor(rule)}
-        hits={db().exceptedHits.listForException(rule.id)}
+        hits={db().exceptedHits.listForException(rule.id).map(toExceptedHitDescriptor)}
         renderedAt={renderInstant()}
       />
     </div>

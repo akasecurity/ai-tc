@@ -213,7 +213,13 @@ export function AddAllowRuleForm({ onSubmit, busy, error }: AddAllowRuleFormProp
         </>
       )}
 
-      <Field label="Only in repository (optional)">
+      <Field
+        label={
+          kind === 'path' && category === 'secret'
+            ? 'Only in repository (required for secrets)'
+            : 'Only in repository (optional)'
+        }
+      >
         <Input
           value={repo}
           onChange={(e) => {

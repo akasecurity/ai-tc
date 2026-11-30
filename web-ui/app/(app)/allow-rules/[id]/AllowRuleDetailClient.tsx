@@ -1,7 +1,7 @@
 'use client';
 
 import { AllowRuleDetailView, useRenderClock } from '@akasecurity/dashboard-ui';
-import type { AllowRuleDescriptor, ExceptedHit } from '@akasecurity/schema';
+import type { AllowRuleDescriptor, ExceptedHitDescriptor } from '@akasecurity/schema';
 import { useState, useTransition } from 'react';
 
 import { revokeAllowRule } from '../actions';
@@ -12,7 +12,7 @@ export function AllowRuleDetailClient({
   renderedAt,
 }: {
   rule: AllowRuleDescriptor;
-  hits?: readonly ExceptedHit[];
+  hits?: readonly ExceptedHitDescriptor[];
   /** The instant the server rendered against. */
   renderedAt: number;
 }) {

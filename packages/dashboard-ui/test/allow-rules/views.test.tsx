@@ -1,4 +1,4 @@
-import type { AllowRule, AllowRuleDescriptor, ExceptedHit } from '@akasecurity/schema';
+import type { AllowRule, AllowRuleDescriptor, ExceptedHitDescriptor } from '@akasecurity/schema';
 import { toAllowRuleDescriptor } from '@akasecurity/schema';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -111,14 +111,9 @@ describe('AllowRulesTableView', () => {
 });
 
 describe('AllowRuleDetailView', () => {
-  const hit: ExceptedHit = {
+  const hit: ExceptedHitDescriptor = {
     id: 'hit-1',
-    exceptionId: '3c2b1a00-1111-4222-8333-444455556666',
-    eventId: 'event-1',
     ruleId: 'core-pii/email',
-    category: 'pii',
-    severity: 'medium',
-    span: { start: 4, end: 21 },
     maskedMatch: MASKED_EMAIL,
     line: 7,
     detectedAt: '2026-07-04T23:00:00.000Z',

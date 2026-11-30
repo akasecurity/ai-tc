@@ -334,15 +334,9 @@ describe('AddExceptionForm', () => {
 describe('ExceptionDetailView — recent matches', () => {
   const hit = {
     id: 'hit-1',
-    exceptionId: '7d9f7a4e-1111-4222-8333-444455556666',
-    eventId: 'event-1',
     ruleId: 'secrets/aws-access-key',
-    category: 'secret' as const,
-    severity: 'high' as const,
-    span: { start: 4, end: 24 },
     maskedMatch: 'AKIA************MPLE',
     line: 3,
-    col: 5,
     detectedAt: '2026-07-04T23:00:00.000Z',
   };
 

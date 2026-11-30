@@ -199,6 +199,21 @@ export interface ExceptedHit {
   detectedAt: string; // ISO timestamp
 }
 
+/**
+ * An excepted hit as a view may know it: the fields it shows. The capture and
+ * finding ids stay on the server, and a whole row is not assignable to it.
+ */
+export type ExceptedHitDescriptor = Pick<
+  ExceptedHit,
+  'id' | 'ruleId' | 'maskedMatch' | 'line' | 'detectedAt'
+> & { eventId?: never; findingKey?: never };
+
+/** Keep only what a view shows of a hit before it crosses to the browser. */
+export function toExceptedHitDescriptor(hit: ExceptedHit): ExceptedHitDescriptor {
+  const { id, ruleId, maskedMatch, line, detectedAt } = hit;
+  return { id, ruleId, maskedMatch, detectedAt, ...(line === undefined ? {} : { line }) };
+}
+
 /** How many of a grant's newest hits the store keeps; the grant's use count covers the rest. */
 export const EXCEPTED_HITS_KEPT_PER_GRANT = 50;
 

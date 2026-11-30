@@ -224,13 +224,27 @@ export function foldGroupStatus(
   return undefined;
 }
 
+/** What {@link deriveFindingStatus} reads to classify one finding. */
+export interface FindingStatusInput {
+  kind: string;
+  findingKey: string | null;
+  latestResolutionStatus: string | null;
+  /**
+   * When true, a row with a `findingKey` takes its status from its latest
+   * resolution whatever its `kind`. A row with no key is unaffected. Absent or
+   * false, only a `code_change` row does.
+   */
+  keyedLifecycle?: boolean | undefined;
+}
+
 /**
  * Per-FINDING lifecycle status from the raw classification inputs — the ONE
  * classifier every store uses (e.g. SqliteFindingsRepository), so no two read
  * paths can disagree
  * on what a row's Status column reads:
  *   - in-flight (kind != 'code_change') is born 'handled' — enforcement
- *     already ran at the boundary.
+ *     already ran at the boundary. A keyed in-flight row that sets
+ *     keyedLifecycle is classified as an at-rest, tracked one instead.
  *   - at-rest, legacy untracked (findingKey null): the resolution lifecycle is
  *     keyed by finding_key, so these can never carry a disposition. The
  *     severity summaries drop them from their caught, open and dismissed buckets entirely; a
@@ -246,13 +260,10 @@ export function foldGroupStatus(
  * visible without being reported as unfixed work. Values come from a fixed
  * literal set, so the result is in-enum without a cast.
  */
-export function deriveFindingStatus(row: {
-  kind: string;
-  findingKey: string | null;
-  latestResolutionStatus: string | null;
-}): FindingStatus {
+export function deriveFindingStatus(row: FindingStatusInput): FindingStatus {
   const atRest = row.kind === 'code_change';
-  if (!atRest) return 'handled';
+  const optedIn = row.keyedLifecycle === true && row.findingKey !== null;
+  if (!atRest && !optedIn) return 'handled';
   if (row.findingKey === null) return 'open';
   if (row.latestResolutionStatus === 'resolved') return 'resolved';
   if (row.latestResolutionStatus === 'dismissed') return 'dismissed';
@@ -305,12 +316,7 @@ export interface FindingGroupAggregate {
    * don't track counts keep compiling; without it the status-scoped count
    * falls back to the whole-group instanceCount.
    */
-  statusInputs: {
-    kind: string;
-    findingKey: string | null;
-    latestResolutionStatus: string | null;
-    count?: number;
-  }[];
+  statusInputs: (FindingStatusInput & { count?: number })[];
   /** Max occurredAt (ISO) across ALL instances. */
   latestDetectedAt: string;
   /**

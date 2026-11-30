@@ -122,7 +122,7 @@ const DETAIL_PROBES: readonly Probe[] = [
   {
     // `(id = ? OR root_session_id = ?) AND event_type IN (…)`: the root by its
     // key and the descendants through the session index, never the event-type
-    // index over every row of eleven kinds.
+    // index over every row of every timeline kind.
     name: 'timeline',
     statement: (sql) => sql.includes('AS target_id'),
     mustUse: [

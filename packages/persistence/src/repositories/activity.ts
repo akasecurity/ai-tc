@@ -671,8 +671,10 @@ export class SqliteActivityRepository implements ActivityReadPort {
       // it: `$.detail` alone matches no `tool_call` at all (that bag carries
       // `target`, the masked WebFetch url / Bash command, and no `content`), so
       // a search for a command or a url found nothing while the timeline showed
-      // it. The two expressions have to move together — if one grows a field,
-      // so does the other.
+      // it. A commit or refusal row is titled and detailed from its own
+      // attributes, so those are searched for that event type only. The two
+      // expressions have to move together — if one grows a field, so does the
+      // other.
       conditions.push(
         `(content LIKE ? ESCAPE '\\'
           OR json_extract(attributes, '$.project') LIKE ? ESCAPE '\\'
@@ -683,9 +685,17 @@ export class SqliteActivityRepository implements ActivityReadPort {
             WHERE d.root_session_id = audit_events.id
               AND (d.content LIKE ? ESCAPE '\\'
                    OR coalesce(json_extract(d.attributes, '$.detail'),
-                               json_extract(d.attributes, '$.target')) LIKE ? ESCAPE '\\')))`,
+                               json_extract(d.attributes, '$.target')) LIKE ? ESCAPE '\\'
+                   OR CASE d.event_type
+                        WHEN 'git_commit' THEN
+                          json_extract(d.attributes, '$.commit') LIKE ? ESCAPE '\\'
+                          OR json_extract(d.attributes, '$.kind') LIKE ? ESCAPE '\\'
+                        WHEN 'model_refusal' THEN
+                          json_extract(d.attributes, '$.model') LIKE ? ESCAPE '\\'
+                          OR json_extract(d.attributes, '$.refusal_seam') LIKE ? ESCAPE '\\'
+                      END)))`,
       );
-      params.push(pattern, pattern, pattern, pattern, pattern, pattern);
+      params.push(...Array<string>(10).fill(pattern));
     }
     // Zero-activity sessions matching the filters so far (range/harness/q, no
     // cursor — the count is page-independent). Always reported, so the UI's

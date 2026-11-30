@@ -463,6 +463,67 @@ describe('listSessions', () => {
     expect(session?.events.find((e) => e.id === 'B9')?.detail).toContain('needle-token');
   });
 
+  it('matches q against a commit sha and kind, which the timeline shows', async () => {
+    insertEvent({
+      id: 'B10',
+      sessionId: 'B',
+      type: 'git_commit',
+      startedAt: NOW - HOUR_MS + 3000,
+      attributes: { commit: 'c0ffee12'.repeat(5), kind: 'cherry_pick' },
+    });
+
+    const bySha = await activity().listSessions({ limit: 50, q: 'c0ffee12c' });
+    expect(bySha.items.map((s) => s.id)).toEqual(['B']);
+    const byKind = await activity().listSessions({ limit: 50, q: 'cherry_pick' });
+    expect(byKind.items.map((s) => s.id)).toEqual(['B']);
+
+    const session = await activity().getSession('B');
+    expect(session?.events.find((e) => e.id === 'B10')).toMatchObject({
+      title: 'Commit c0ffee12c',
+      detail: 'cherry_pick',
+    });
+  });
+
+  it('matches q against a refused model and its seam, which the timeline shows', async () => {
+    insertEvent({
+      id: 'B11',
+      sessionId: 'B',
+      type: 'model_refusal',
+      startedAt: NOW - HOUR_MS + 3000,
+      attributes: { model: 'refused-model-x', refusal_seam: 'seam-y' },
+    });
+
+    const byModel = await activity().listSessions({ limit: 50, q: 'refused-model' });
+    expect(byModel.items.map((s) => s.id)).toEqual(['B']);
+    const bySeam = await activity().listSessions({ limit: 50, q: 'seam-y' });
+    expect(bySeam.items.map((s) => s.id)).toEqual(['B']);
+
+    const session = await activity().getSession('B');
+    expect(session?.events.find((e) => e.id === 'B11')).toMatchObject({
+      title: 'Model refused: refused-model-x',
+      detail: 'seam-y',
+    });
+  });
+
+  it('does not match q against commit or model keys on other event types', async () => {
+    insertEvent({
+      id: 'B12',
+      sessionId: 'B',
+      type: 'tool_call',
+      startedAt: NOW - HOUR_MS + 3000,
+      attributes: {
+        tool_name: 'Bash',
+        commit: 'hidden-commit',
+        kind: 'hidden-kind',
+        model: 'hidden-model',
+        refusal_seam: 'hidden-seam',
+      },
+    });
+
+    const res = await activity().listSessions({ limit: 50, q: 'hidden-' });
+    expect(res.items).toEqual([]);
+  });
+
   it('filters by from lower bound', async () => {
     const res = await activity().listSessions({
       limit: 50,

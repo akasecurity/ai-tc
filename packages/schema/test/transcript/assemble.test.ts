@@ -17,9 +17,26 @@ const opts: TranscriptAssembleOptions = { sourceTool: 'claude-code', textHeld: t
 const T0 = Date.UTC(2026, 0, 1);
 const at = (ms: number): string => new Date(T0 + ms).toISOString();
 
-// Far above what linear work takes at the sizes measured here, even on a loaded
-// machine, and below what quadratic work takes.
-const LINEAR_MS = 10_000;
+// How many times longer the work may take on 32 times the input. Linear work
+// takes about 32 times as long and quadratic work 1024, so the bound leaves a
+// loaded machine room on both sides.
+const GROWTH = 32;
+const MAX_SLOWDOWN = 180;
+
+function expectLinear(size: number, prepare: (size: number) => () => void): void {
+  const best = (n: number): number => {
+    const run = prepare(n);
+    return Math.min(
+      ...Array.from({ length: 3 }, () => {
+        const started = performance.now();
+        run();
+        return performance.now() - started;
+      }),
+    );
+  };
+  best(size);
+  expect(best(size * GROWTH) / best(size)).toBeLessThan(MAX_SLOWDOWN);
+}
 
 let seq = 0;
 
@@ -365,11 +382,11 @@ describe('outputs stored twice', () => {
   });
 
   it('compares long marker heads in linear time', { timeout: 60_000 }, () => {
-    const text = '[[aka:'.repeat(60_000);
-    const rows = [result('1', text), result('1', `${text}x`)];
-    const started = performance.now();
-    onlyStep(rows);
-    expect(performance.now() - started).toBeLessThan(LINEAR_MS);
+    expectLinear(1_000, (size) => {
+      const text = '[[aka:'.repeat(size);
+      const rows = [result('1', text), result('1', `${text}x`)];
+      return () => onlyStep(rows);
+    });
   });
 });
 
@@ -798,16 +815,27 @@ describe('turns', () => {
 });
 
 describe('a large session', () => {
-  it(
-    'assembles one step of many outputs and many steps in linear time',
-    { timeout: 60_000 },
-    () => {
-      const rows = Array.from({ length: 150_000 }, (_, i) =>
-        i % 2 === 0 ? call(String(i)) : result(i % 4 === 1 ? 'shared' : String(i - 1), String(i)),
-      );
-      const started = performance.now();
-      assembleTranscript(rows, opts);
-      expect(performance.now() - started).toBeLessThan(LINEAR_MS);
-    },
-  );
+  // Reads are counted, not timed: at this size collection decides the time.
+  function reads(size: number): number {
+    let count = 0;
+    const rows = Array.from({ length: size }, (_, i) =>
+      i % 2 === 0 ? call(String(i)) : result(i % 4 === 1 ? 'shared' : String(i - 1), String(i)),
+    ).map(
+      (stored) =>
+        new Proxy(stored, {
+          get(target, key) {
+            if (key === 'attributes' || key === 'content') count += 1;
+            return Reflect.get(target, key) as unknown;
+          },
+        }),
+    );
+    assembleTranscript(rows, opts);
+    return count;
+  }
+
+  it('reads each row a fixed number of times, with one step of many outputs', () => {
+    const small = reads(400);
+    expect(small).toBeGreaterThan(0);
+    expect(reads(4_000)).toBeLessThan(small * 11);
+  });
 });

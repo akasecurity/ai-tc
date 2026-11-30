@@ -249,7 +249,7 @@ export async function approveBlocked(raw: ApproveBlockedInput): Promise<ActionRe
       return {
         ok: false,
         error:
-          'That detection was not blocked inside a repository with a remote, so there is no repository to scope the grant to.',
+          'No repository is recorded for that detection, so there is no repository to scope the grant to.',
       };
     }
     conditions = { repo: entry.repo };

@@ -820,6 +820,7 @@ describe('scoping a grant to one repository', () => {
       where: 'blocked-repo',
     });
     expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/^No repository is recorded/);
     expect(await grants()).toHaveLength(0);
   });
 
@@ -858,6 +859,7 @@ describe('scoping a grant to one repository', () => {
       where: 'blocked-repo',
     });
     expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/^No repository is recorded/);
     expect(await grants()).toHaveLength(0);
   });
 

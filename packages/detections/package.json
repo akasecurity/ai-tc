@@ -19,7 +19,7 @@
   "devDependencies": {
     "@akasecurity/eslint-config": "workspace:*",
     "@akasecurity/extract": "workspace:*",
-    "@types/node": "^25.9.9",
+    "@types/node": "^25.9.12",
     "@vitest/coverage-v8": "^4.1.12",
     "eslint": "^9.39.5",
     "typescript": "^5.8.0",

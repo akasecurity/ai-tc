@@ -75,12 +75,32 @@ describe('SqliteAllowRulesRepository', () => {
       DuplicateAllowRuleError,
     );
     // A different place is a different rule.
-    await db.allowRules.create(domainRule('example.com', 'payments-api'));
+    await db.allowRules.create(domainRule('example.com', 'github.com/acme/payments-api'));
     // Revoking frees the slot.
     await db.allowRules.revoke(first.id, 'me', 'done');
     await db.allowRules.create(domainRule());
     expect(await db.allowRules.list()).toHaveLength(2);
   });
+
+  it.each([undefined, 'github.com/acme/payments-api'])(
+    'holds one active row when another process writes the same rule after the check (%s)',
+    async (repo) => {
+      const first = await db.allowRules.create(domainRule('example.com', repo));
+      const conn = corpusConnection(db);
+      const copy = () =>
+        conn
+          .prepare(
+            `INSERT INTO allow_rules SELECT 'other-' || id, kind, matcher, label, justification, conditions,
+               use_count, last_used_at, created_by, created_via, created_at, updated_at, revoked_at,
+               revoked_by, revoke_reason FROM allow_rules WHERE id = ?`,
+          )
+          .run(first.id);
+      expect(copy).toThrow(/UNIQUE/);
+      await db.allowRules.revoke(first.id, 'me');
+      // A revoked row holds no slot.
+      await db.allowRules.create(domainRule('example.com', repo));
+    },
+  );
 
   it('revokes once, keeps the row, and leaves it out of the active list', async () => {
     const rule = await db.allowRules.create(domainRule());

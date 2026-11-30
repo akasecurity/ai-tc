@@ -301,23 +301,37 @@ export const exceptions = sqliteTable(
 // ExceptionConditions; a row either fails to parse is skipped, so it stops
 // applying rather than widening. Revocation is terminal and the row is kept.
 // Read whole on every policy-bundle build; it holds a handful of rows.
-export const allowRules = sqliteTable('allow_rules', {
-  id: text(COL.id).primaryKey(),
-  kind: text(COL.kind, { enum: ['identity', 'email-domain', 'path'] }).notNull(),
-  matcher: text(COL.matcher).notNull(),
-  label: text(COL.label).notNull(),
-  justification: text(COL.justification).notNull(),
-  conditions: text(COL.conditions),
-  useCount: integer(COL.useCount).notNull().default(0),
-  lastUsedAt: integer(COL.lastUsedAt),
-  createdBy: text(COL.createdBy).notNull(),
-  createdVia: text(COL.createdVia, { enum: ['cli', 'cli-init', 'web'] }).notNull(),
-  createdAt: integer(COL.createdAt).notNull(),
-  updatedAt: integer(COL.updatedAt).notNull(),
-  revokedAt: integer(COL.revokedAt),
-  revokedBy: text(COL.revokedBy),
-  revokeReason: text(COL.revokeReason),
-});
+export const allowRules = sqliteTable(
+  'allow_rules',
+  {
+    id: text(COL.id).primaryKey(),
+    kind: text(COL.kind, { enum: ['identity', 'email-domain', 'path'] }).notNull(),
+    matcher: text(COL.matcher).notNull(),
+    label: text(COL.label).notNull(),
+    justification: text(COL.justification).notNull(),
+    conditions: text(COL.conditions),
+    useCount: integer(COL.useCount).notNull().default(0),
+    lastUsedAt: integer(COL.lastUsedAt),
+    createdBy: text(COL.createdBy).notNull(),
+    createdVia: text(COL.createdVia, { enum: ['cli', 'cli-init', 'web'] }).notNull(),
+    createdAt: integer(COL.createdAt).notNull(),
+    updatedAt: integer(COL.updatedAt).notNull(),
+    revokedAt: integer(COL.revokedAt),
+    revokedBy: text(COL.revokedBy),
+    revokeReason: text(COL.revokeReason),
+  },
+  (t) => [
+    // One active rule per matcher in one place; revoking frees the slot. Two
+    // processes write this table, so the duplicate check alone cannot hold it.
+    // Two indexes, since a unique index treats null conditions as distinct.
+    uniqueIndex('uq_allow_rules_active')
+      .on(t.matcher, t.conditions)
+      .where(sql`revoked_at IS NULL AND conditions IS NOT NULL`),
+    uniqueIndex('uq_allow_rules_active_anywhere')
+      .on(t.matcher)
+      .where(sql`revoked_at IS NULL AND conditions IS NULL`),
+  ],
+);
 
 // EXCEPTED HIT — one detection an exception grant let through. Kept apart from
 // inspection_findings so an excepted value is never counted as a finding, while

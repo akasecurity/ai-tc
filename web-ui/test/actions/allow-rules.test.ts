@@ -174,7 +174,7 @@ describe('createAllowRule', () => {
       glob: 'test/fixtures/**',
       category: 'secret',
       ruleId: 'secrets/aws-access-key',
-      repo: 'acme/app',
+      repo: 'github.com/acme/app',
       reason: 'fixtures',
     });
     expect(result).toEqual({ ok: true });
@@ -185,8 +185,24 @@ describe('createAllowRule', () => {
       category: 'secret',
       ruleId: 'secrets/aws-access-key',
     });
-    expect(rule?.conditions).toEqual({ repo: 'acme/app' });
+    expect(rule?.conditions).toEqual({ repo: 'github.com/acme/app' });
   });
+
+  it.each(['app', 'acme/app'])(
+    'refuses the repository %s, which names no one repository',
+    async (repo) => {
+      const res = await createAllowRule({
+        kind: 'path',
+        glob: 'test/fixtures/',
+        category: 'pii',
+        repo,
+        reason: 'x',
+      });
+      expect(res.ok).toBe(false);
+      expect(res.error).toMatch(/Name one repository/);
+      expect(await rules()).toHaveLength(0);
+    },
+  );
 
   it('refuses a secret path rule with no repository', async () => {
     const result = await createAllowRule({
@@ -247,7 +263,7 @@ describe('createAllowRule', () => {
       kind: 'path',
       glob: 'test/**',
       category: 'financial',
-      repo: 'acme/app',
+      repo: 'github.com/acme/app',
       reason: 'x',
     });
     expect(wrongCategory.error).toContain("'category'");

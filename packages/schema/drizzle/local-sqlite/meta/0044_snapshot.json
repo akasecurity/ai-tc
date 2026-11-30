@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "409bca67-7150-42ed-b570-e8810ee361ca",
+  "id": "30926061-8032-40ee-81d9-e2f3ab1fbb6c",
   "prevId": "4552c88d-99c1-4050-bc39-641999f86893",
   "tables": {
     "allow_rules": {
@@ -114,7 +114,25 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "uq_allow_rules_active": {
+          "name": "uq_allow_rules_active",
+          "columns": [
+            "matcher",
+            "conditions"
+          ],
+          "isUnique": true,
+          "where": "revoked_at IS NULL AND conditions IS NOT NULL"
+        },
+        "uq_allow_rules_active_anywhere": {
+          "name": "uq_allow_rules_active_anywhere",
+          "columns": [
+            "matcher"
+          ],
+          "isUnique": true,
+          "where": "revoked_at IS NULL AND conditions IS NULL"
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

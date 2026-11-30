@@ -22,6 +22,8 @@ import { identityFingerprint } from './fingerprint.ts';
 export interface AllowRuleContext {
   sourceTool?: SourceTool | undefined;
   metadata?: EventMetadata | undefined;
+  /** CaptureInput.scopeKey: the repository identity a `repo` condition is compared with. */
+  scopeKey?: string | undefined;
 }
 
 // Every PRESENT condition must match the capture. A condition with no
@@ -32,7 +34,7 @@ export function conditionsMatch(
   ctx: AllowRuleContext,
 ): boolean {
   if (conditions === null) return true;
-  if (conditions.repo !== undefined && conditions.repo !== ctx.metadata?.repo) return false;
+  if (conditions.repo !== undefined && conditions.repo !== ctx.scopeKey) return false;
   if (conditions.sourceTool !== undefined && conditions.sourceTool !== ctx.sourceTool) return false;
   if (conditions.provider !== undefined) return false;
   return true;

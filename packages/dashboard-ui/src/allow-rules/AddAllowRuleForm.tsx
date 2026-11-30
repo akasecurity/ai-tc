@@ -228,7 +228,7 @@ export function AddAllowRuleForm({ onSubmit, busy, error }: AddAllowRuleFormProp
           placeholder={
             kind === 'path' && category === 'secret'
               ? 'Required for a path rule over secrets'
-              : 'Leave empty to apply in every repository'
+              : 'github.com/acme/payments — empty applies in every repository'
           }
           aria-label="Repository"
           className="font-mono"

@@ -22,15 +22,10 @@ import {
   loadOrCreateFingerprintKey,
   readFingerprintKey,
   registerBundledPacks,
-  resolveRepo,
+  resolveRepoAttribution,
   rotateFingerprintKey,
 } from '@akasecurity/plugin-sdk';
-import type {
-  DetectionException,
-  ExceptionConditions,
-  FingerprintKeyState,
-  ResolvedScope,
-} from '@akasecurity/schema';
+import type { DetectionException, FingerprintKeyState, ResolvedScope } from '@akasecurity/schema';
 import {
   DetectionCategory,
   DismissMethod,
@@ -51,6 +46,7 @@ import { HOME_OPTION, homeBase } from '../lib/args.ts';
 import { formatRelative, formatTimestamp } from '../lib/duration.ts';
 import type { Prompter } from '../lib/prompter.ts';
 import { terminalPrompter } from '../lib/prompter.ts';
+import { REPO_OPTIONS, repoConditions, type RepoFlags } from '../lib/repo-scope.ts';
 
 // Task-oriented top screen (also shown for unknown subcommands): the two
 // situations users are actually in first, then the review/undo verbs, then the
@@ -63,7 +59,7 @@ Review / undo:            aka exception list · show <id> · revoke <id>
 Key hygiene:              aka exception rotate-key         invalidates every grant
 
 Scopes (required, pick one):  --once | --for 30m|1h|24h | --permanent
-One repository only:          --this-repo | --repo <name>
+One repository only:          --this-repo | --repo <repository>
 Every exception needs --reason "<why>" — it is the audit trail.
 Run 'aka exception <verb> --help' for flags.
 `;
@@ -92,7 +88,8 @@ Flags:
                       pointer selector; --reveal is accepted as shorthand)
   --once | --for <30m|1h|24h> | --permanent   scope (required, pick one)
   --this-repo         apply only in the repository the block was recorded in
-  --repo <name>       apply only in the named repository (not with --reveal-to-model)
+  --repo <repository> apply only in that repository: a clone URL or host/owner/name
+                      (not with --reveal-to-model)
   --reason "<why>"    required; prompted on a terminal if omitted
   --method <m>        the reason as a label: acknowledged, false-positive or
                       test-or-example (optional)
@@ -113,7 +110,7 @@ Flags:
   --stdin             read the value from stdin (otherwise: hidden prompt)
   --once | --for <30m|1h|24h> | --permanent   scope (required, pick one)
   --this-repo         apply only in the repository of the working directory
-  --repo <name>       apply only in the named repository
+  --repo <repository> apply only in that repository: a clone URL or host/owner/name
   --reason "<why>"    required; prompted on a terminal if omitted
   --method <m>        the reason as a label: acknowledged, false-positive or
                       test-or-example (optional)
@@ -326,39 +323,6 @@ function printGranted(io: Prompter, ex: DetectionException): void {
   io.out(
     `Exception granted: ${shortId(ex.id)}  ${ex.ruleId}  ${ex.maskedValue}  ${scopeSummary(ex)}  · applies ${exceptionAppliesWhere(ex.conditions)}\n`,
   );
-}
-
-interface RepoFlags {
-  repo?: string | undefined;
-  'this-repo'?: boolean | undefined;
-}
-
-const REPO_OPTIONS = {
-  repo: { type: 'string' },
-  'this-repo': { type: 'boolean' },
-} as const;
-
-// `--this-repo` resolves through `thisRepo`, which differs per verb: approve
-// uses the repository the block was recorded in, add uses the working
-// directory's. The name is the same slug the hooks stamp on a capture, so the
-// grant's condition compares equal at enforcement.
-function repoConditions(
-  flags: RepoFlags,
-  thisRepo: () => string | null,
-  noRepoMessage: string,
-): ExceptionConditions | null {
-  const named = flags.repo?.trim();
-  if (flags['this-repo'] === true && named !== undefined) {
-    throw new Error('pick one of --repo <name> or --this-repo');
-  }
-  if (named !== undefined) {
-    if (named === '') throw new Error('--repo needs a repository name');
-    return { repo: named };
-  }
-  if (flags['this-repo'] !== true) return null;
-  const repo = thisRepo();
-  if (repo === null) throw new Error(noRepoMessage);
-  return { repo };
 }
 
 // The reveal path matches grants without conditions only, so a repo-scoped
@@ -664,7 +628,7 @@ async function runApprove(argv: string[], io: Prompter): Promise<void> {
     const conditions = repoConditions(
       values,
       () => entry.repo,
-      `${entry.reference} was not blocked inside a repository, so --this-repo has nothing to scope to — name one with --repo <name>`,
+      `${entry.reference} was not blocked inside a repository with a remote, so --this-repo has nothing to scope to — name one with --repo <repository>`,
     );
     noteKeywordRule(io, entry.ruleId);
 
@@ -807,8 +771,8 @@ async function runAdd(argv: string[], io: Prompter): Promise<void> {
 
   const conditions = repoConditions(
     values,
-    () => resolveRepo(process.cwd()) ?? null,
-    'the working directory is not inside a git repository, so --this-repo has nothing to scope to — name one with --repo <name>',
+    () => resolveRepoAttribution(process.cwd()).scopeKey ?? null,
+    'the working directory is not inside a git repository with a remote, so --this-repo has nothing to scope to — name one with --repo <repository>',
   );
   if (isKeywordRule(rule)) io.out(`Note: ${KEYWORD_GRANT_NOTE}\n`);
 

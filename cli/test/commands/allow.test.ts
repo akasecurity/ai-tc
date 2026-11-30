@@ -73,14 +73,14 @@ function storeBytes(): string {
   return readFileSync(join(dir, 'aka.db')).toString('latin1');
 }
 
-describe('aka allow — only a person at a terminal writes a rule', () => {
+describe('aka allow — needs an interactive terminal', () => {
   it.each([
     ['me', ['me', '--home']],
     ['domain', ['domain', 'example.com', '--reason', 'r', '--yes', '--home']],
     ['path', ['path', 'fixtures/', '--category', 'pii', '--reason', 'r', '--yes', '--home']],
   ])('refuses %s without an interactive terminal, writing nothing', async (_verb, args) => {
     await expect(runAllow([...args, home], io([], false))).rejects.toThrow(
-      /never by an agent or a script/,
+      /needs an interactive terminal/,
     );
     expect(await rules()).toHaveLength(0);
   });
@@ -121,8 +121,11 @@ describe('aka allow me', () => {
   });
 
   it('scopes to one repository with --repo', async () => {
-    await runAllow(['me', '--name', '--repo', 'resume', '--home', home], io(['Jane Doe']));
-    expect((await rules())[0]?.conditions).toEqual({ repo: 'resume' });
+    await runAllow(
+      ['me', '--name', '--repo', 'github.com/me/resume', '--home', home],
+      io(['Jane Doe']),
+    );
+    expect((await rules())[0]?.conditions).toEqual({ repo: 'github.com/me/resume' });
   });
 });
 
@@ -168,7 +171,7 @@ describe('aka allow path', () => {
         '--category',
         'secret',
         '--repo',
-        'payments-api',
+        'github.com/acme/payments-api',
         '--reason',
         'fake keys',
         '--yes',
@@ -179,7 +182,7 @@ describe('aka allow path', () => {
     );
     const [rule] = await rules();
     expect(rule?.matcher).toEqual({ kind: 'path', glob: 'test/fixtures/', category: 'secret' });
-    expect(rule?.conditions).toEqual({ repo: 'payments-api' });
+    expect(rule?.conditions).toEqual({ repo: 'github.com/acme/payments-api' });
   });
 
   it('refuses a category other than pii or secret', async () => {

@@ -49,7 +49,13 @@ function row(matcher: AllowRuleMatcher, conditions: { repo?: string } | null = n
 
 describe('allow rule guardrails', () => {
   it('refuses a public mailbox domain and its subdomains', () => {
-    for (const domain of ['gmail.com', 'outlook.com', 'mail.yahoo.com']) {
+    for (const domain of [
+      'gmail.com',
+      'outlook.com',
+      'mail.yahoo.com',
+      'comcast.net',
+      'orange.fr',
+    ]) {
       expect(allowRuleRefusal({ kind: 'email-domain', domain }, null)).toMatch(
         /public mailbox provider/,
       );
@@ -69,7 +75,8 @@ describe('allow rule guardrails', () => {
   it('refuses a secrets path rule without a repository, and allows it with one', () => {
     const matcher: AllowRuleMatcher = { kind: 'path', glob: 'test/fixtures/', category: 'secret' };
     expect(allowRuleRefusal(matcher, null)).toMatch(/limited to one repository/);
-    expect(allowRuleRefusal(matcher, { repo: 'payments-api' })).toBeNull();
+    expect(allowRuleRefusal(matcher, { repo: 'github.com/acme/payments-api' })).toBeNull();
+    expect(allowRuleRefusal(matcher, { repo: 'payments-api' })).toMatch(/host\/owner\/name/);
     expect(allowRuleRefusal({ ...matcher, category: 'pii' }, null)).toBeNull();
   });
 
@@ -87,9 +94,9 @@ describe('allow rule guardrails', () => {
       '?*',
       '**/*.ts',
     ]) {
-      expect(allowRuleRefusal({ kind: 'path', glob, category: 'pii' }, { repo: 'r' })).toMatch(
-        /every file/,
-      );
+      expect(
+        allowRuleRefusal({ kind: 'path', glob, category: 'pii' }, { repo: 'github.com/a/r' }),
+      ).toMatch(/every file/);
     }
   });
 

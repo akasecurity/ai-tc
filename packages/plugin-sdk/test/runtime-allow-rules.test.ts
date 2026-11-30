@@ -143,6 +143,7 @@ async function capture(
   b: PolicyBundle,
   text: string,
   metadata?: { repo?: string; filePath?: string },
+  scopeKey?: string,
 ) {
   const gw = fakeGateway(b);
   const rt = createPluginRuntime(gw, settings(), { dataDir: dir });
@@ -151,6 +152,7 @@ async function capture(
     sourceTool: 'claude-code',
     text,
     ...(metadata ? { metadata } : {}),
+    ...(scopeKey === undefined ? {} : { scopeKey }),
   });
   await rt.close();
   return { result, gw };
@@ -229,34 +231,45 @@ describe('allow rules — email domain', () => {
 describe('allow rules — path', () => {
   const fixtures = rule(
     { kind: 'path', glob: 'test/fixtures/', category: 'secret' },
-    { repo: 'payments-api' },
+    { repo: 'github.com/acme/payments-api' },
   );
 
+  const REPO = 'github.com/acme/payments-api';
+  const FILE = '/work/payments-api/test/fixtures/keys.json';
+
   it('lets a secret through in a matching file of the named repository', async () => {
-    const { result, gw } = await capture(bundle([fixtures]), 'key = ALLOW_SECRET_MARKER', {
-      repo: 'payments-api',
-      filePath: '/work/payments-api/test/fixtures/keys.json',
-    });
+    const { result, gw } = await capture(
+      bundle([fixtures]),
+      'key = ALLOW_SECRET_MARKER',
+      { filePath: FILE },
+      REPO,
+    );
     expect(result.action).toBe('log');
     expect(gw.records[0]?.excepted?.[0]?.exceptionId).toBe(fixtures.id);
   });
 
-  it('enforces outside the glob, in another repository, and with no file path', async () => {
-    for (const metadata of [
-      { repo: 'payments-api', filePath: '/work/payments-api/src/keys.ts' },
-      { repo: 'billing', filePath: '/work/billing/test/fixtures/keys.json' },
-      { repo: 'payments-api' },
-    ]) {
-      const { result } = await capture(bundle([fixtures]), 'key = ALLOW_SECRET_MARKER', metadata);
-      expect(result.action).toBe('block');
-    }
+  it.each([
+    ['outside the glob', { filePath: '/work/payments-api/src/keys.ts' }, REPO],
+    ['in another repository of the same name', { filePath: FILE }, 'github.com/fork/payments-api'],
+    ['in a checkout with no identity', { filePath: FILE }, undefined],
+    ['with no file path', {}, REPO],
+  ])('enforces %s', async (_, metadata, scopeKey) => {
+    const { result } = await capture(
+      bundle([fixtures]),
+      'key = ALLOW_SECRET_MARKER',
+      { repo: 'payments-api', ...metadata },
+      scopeKey,
+    );
+    expect(result.action).toBe('block');
   });
 
   it('matches a Windows path', async () => {
-    const { result } = await capture(bundle([fixtures]), 'key = ALLOW_SECRET_MARKER', {
-      repo: 'payments-api',
-      filePath: 'C:\\work\\payments-api\\test\\fixtures\\keys.json',
-    });
+    const { result } = await capture(
+      bundle([fixtures]),
+      'key = ALLOW_SECRET_MARKER',
+      { filePath: 'C:\\work\\payments-api\\test\\fixtures\\keys.json' },
+      REPO,
+    );
     expect(result.action).toBe('log');
   });
 

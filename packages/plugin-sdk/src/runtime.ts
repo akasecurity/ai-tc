@@ -18,6 +18,7 @@ import {
   builtinPolicyToAction,
   CANONICAL_GRANT_RULES,
   isActionAtLeast,
+  isRepoShapedScopeKey,
   strongerAction,
   strongerRedactFallback,
 } from '@akasecurity/schema';
@@ -146,6 +147,9 @@ function elapsedMs(startedAt: number | undefined): number | undefined {
 interface ExceptionEvalContext {
   sourceTool?: SourceTool | undefined;
   metadata?: EventMetadata | undefined;
+  // CaptureInput.scopeKey: the repository identity a `repo` condition is
+  // compared with.
+  scopeKey?: string | undefined;
   // Grant ids whose use was ALREADY spent by this same capture's pointer
   // crossing. A matching entry suppresses without consuming and without the
   // budget re-check — the budget was spent by the crossing that revealed the
@@ -926,7 +930,7 @@ export function createPluginRuntime(
             keyVersion: key.version,
             maskedValue,
             sessionId: ctx.metadata?.sessionId ?? null,
-            repo: ctx.metadata?.repo ?? null,
+            repo: isRepoShapedScopeKey(ctx.scopeKey) ? (ctx.scopeKey ?? null) : null,
           });
           // The rich ref keeps the adapter's masked preview aligned BY
           // CONSTRUCTION with the ledger row the reference points at — the
@@ -1088,6 +1092,7 @@ export function createPluginRuntime(
       {
         sourceTool: input.sourceTool,
         metadata: input.metadata,
+        scopeKey: input.scopeKey,
         preAuthorizedGrantIds: opts.preAuthorizedGrantIds,
       },
       opts.rewritable,

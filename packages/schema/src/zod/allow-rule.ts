@@ -6,6 +6,7 @@
 // (DetectionException) still covers "this exact value".
 import * as z from 'zod';
 
+import { isRepoShapedScopeKey } from './agent-scope.ts';
 import { ExceptionConditions } from './exception.ts';
 import { DetectionCategory } from './finding.ts';
 
@@ -75,39 +76,97 @@ export type AllowRuleMatcher = z.infer<typeof AllowRuleMatcher>;
 export type AllowRuleKind = AllowRuleMatcher['kind'];
 
 /**
- * Public mailbox providers. An email-domain rule for one would let through
- * every address its users have, so these take an identity rule instead.
+ * Known public mailbox providers. An email-domain rule for one would let through
+ * every address its users have, so these take an identity rule instead. Best
+ * effort: no such list is complete.
  */
 export const FREE_MAIL_DOMAINS: readonly string[] = [
   '126.com',
   '163.com',
   'aol.com',
+  'att.net',
+  'bellsouth.net',
+  'bigpond.com',
+  'bol.com.br',
+  'btinternet.com',
+  'charter.net',
+  'comcast.net',
+  'cox.net',
+  'daum.net',
+  'docomo.ne.jp',
+  'duck.com',
+  'earthlink.net',
+  'email.com',
+  'ezweb.ne.jp',
   'fastmail.com',
+  'foxmail.com',
+  'free.fr',
   'gmail.com',
   'gmx.com',
   'gmx.de',
   'gmx.net',
   'googlemail.com',
+  'hanmail.net',
   'hey.com',
   'hotmail.com',
+  'hushmail.com',
   'icloud.com',
+  'inbox.com',
+  'interia.pl',
+  'juno.com',
+  'kpnmail.nl',
+  'laposte.net',
+  'libero.it',
   'live.com',
   'mac.com',
   'mail.com',
   'mail.ru',
+  'mailbox.org',
   'me.com',
   'msn.com',
+  'nate.com',
+  'naver.com',
+  'netzero.net',
+  'o2.pl',
+  'onet.pl',
+  'optonline.net',
+  'optusnet.com.au',
+  'orange.fr',
   'outlook.com',
   'pm.me',
+  'posteo.de',
   'proton.me',
   'protonmail.com',
   'qq.com',
+  'rediffmail.com',
+  'rocketmail.com',
+  'rogers.com',
+  'rr.com',
+  'runbox.com',
+  'sbcglobal.net',
+  'seznam.cz',
+  'shaw.ca',
+  'sina.com',
+  'sky.com',
+  'skynet.be',
+  'softbank.jp',
+  'startmail.com',
+  't-online.de',
+  'telenet.be',
+  'terra.com.br',
+  'tuta.com',
   'tutanota.com',
+  'uol.com.br',
+  'verizon.net',
+  'virginmedia.com',
+  'wanadoo.fr',
   'web.de',
+  'wp.pl',
   'yahoo.com',
   'yandex.com',
   'yandex.ru',
   'ymail.com',
+  'ziggo.nl',
   'zoho.com',
 ];
 
@@ -170,7 +229,7 @@ export function isMatchAllGlob(glob: string): boolean {
     .some((segment) => /[\p{L}\p{N}]{2}/u.test(segment));
 }
 
-/** Who may write an allow rule: a person at a terminal or in the dashboard, never an agent. */
+/** Where an allow rule was written: an interactive terminal, `aka init`, or the dashboard. */
 export const AllowRuleCreatedVia = z.enum(['cli', 'cli-init', 'web']);
 export type AllowRuleCreatedVia = z.infer<typeof AllowRuleCreatedVia>;
 
@@ -183,6 +242,9 @@ export function allowRuleRefusal(
   matcher: AllowRuleMatcher,
   conditions: ExceptionConditions | null,
 ): string | null {
+  if (conditions?.repo !== undefined && !isRepoShapedScopeKey(conditions.repo)) {
+    return 'Name the repository as host/owner/name: a bare name can be shared by others.';
+  }
   switch (matcher.kind) {
     case 'identity':
       for (const fp of matcher.fingerprints) {

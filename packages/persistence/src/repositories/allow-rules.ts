@@ -17,6 +17,7 @@ import {
 
 import { allRows, mapRowsTolerant } from '../internal/rows.ts';
 import { escapeLikePattern } from '../internal/sql-text.ts';
+import { isUniqueConstraintError } from '../internal/sqlite-errors.ts';
 
 /** Thrown by {@link SqliteAllowRulesRepository.create} for a rule the guardrails refuse. */
 export class AllowRuleRefusedError extends Error {
@@ -150,17 +151,24 @@ export class SqliteAllowRulesRepository {
     if (existing) return Promise.reject(new DuplicateAllowRuleError(existing.id));
     const id = randomUUID();
     const now = this.now();
-    this.insertStmt.run({
-      id,
-      kind: input.matcher.kind,
-      matcher,
-      label: input.label,
-      justification: input.justification,
-      conditions,
-      createdBy: input.createdBy,
-      createdVia: input.createdVia,
-      now,
-    });
+    try {
+      this.insertStmt.run({
+        id,
+        kind: input.matcher.kind,
+        matcher,
+        label: input.label,
+        justification: input.justification,
+        conditions,
+        createdBy: input.createdBy,
+        createdVia: input.createdVia,
+        now,
+      });
+    } catch (err) {
+      // Another process wrote the same rule after the check above.
+      if (!isUniqueConstraintError(err)) return Promise.reject(err);
+      const winner = this.findActiveStmt.get({ matcher, conditions }) as { id: string } | undefined;
+      return Promise.reject(new DuplicateAllowRuleError(winner?.id ?? id));
+    }
     this.onChange();
     const row = this.db
       .prepare('SELECT * FROM allow_rules WHERE id = ?')

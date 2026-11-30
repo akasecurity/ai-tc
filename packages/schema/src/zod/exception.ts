@@ -30,6 +30,8 @@ export type ExceptionScope = z.infer<typeof ExceptionScope>;
 // instead of widening.
 export const ExceptionConditions = z
   .object({
+    // The canonical `host/owner/repo` a capture carries as its scope key, never
+    // a bare repository name: two unrelated checkouts can share a name.
     repo: z.string().optional(),
     sourceTool: z.string().optional(),
     provider: z.string().optional(),
@@ -173,6 +175,8 @@ export interface BlockedDetection {
   keyVersion: number;
   maskedValue: string;
   sessionId: string | null;
+  // The canonical `host/owner/repo` the block came from; null when the capture
+  // had none. A row an older build wrote holds a bare name.
   repo: string | null;
   blockedAt: string; // ISO timestamp
 }

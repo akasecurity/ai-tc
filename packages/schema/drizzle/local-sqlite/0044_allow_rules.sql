@@ -15,3 +15,6 @@ CREATE TABLE `allow_rules` (
 	`revoked_by` text,
 	`revoke_reason` text
 );
+--> statement-breakpoint
+CREATE UNIQUE INDEX `uq_allow_rules_active` ON `allow_rules` (`matcher`,`conditions`) WHERE revoked_at IS NULL AND conditions IS NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX `uq_allow_rules_active_anywhere` ON `allow_rules` (`matcher`) WHERE revoked_at IS NULL AND conditions IS NULL;

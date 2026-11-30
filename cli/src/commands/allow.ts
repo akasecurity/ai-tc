@@ -10,7 +10,7 @@ import {
   identityFingerprint,
   loadOrCreateFingerprintKey,
   registerBundledPacks,
-  resolveRepo,
+  resolveRepoAttribution,
 } from '@akasecurity/plugin-sdk';
 import type {
   AllowRule,
@@ -34,6 +34,7 @@ import { HOME_OPTION, homeBase } from '../lib/args.ts';
 import { formatRelative, formatTimestamp } from '../lib/duration.ts';
 import type { Prompter } from '../lib/prompter.ts';
 import { terminalPrompter } from '../lib/prompter.ts';
+import { REPO_OPTIONS, repoConditions, type RepoFlags } from '../lib/repo-scope.ts';
 
 const ALLOW_HELP = `Allow your own data through: values you own are not redacted or counted.
 
@@ -42,9 +43,9 @@ Your email domain:        aka allow domain <domain>        every address at it (
 Test fixtures:            aka allow path <glob> --category pii|secret
 Review / undo:            aka allow list · show <id> · revoke <id>
 
-Allow rules are written by a person at a terminal, never by an agent, so
-creating one needs an interactive terminal.
-One repository only:      --this-repo | --repo <name>   (required for secrets)
+Creating a rule needs an interactive terminal. That stops scripts and ordinary
+agent shells; it does not prove that a person typed it.
+One repository only:      --this-repo | --repo <repository>   (required for secrets)
 Every rule needs --reason "<why>" — it is the audit trail.
 `;
 
@@ -61,18 +62,19 @@ A name or address is matched against the text written after a label such as
 
 Flags:
   --email | --phone | --name | --address   ask only for these
-  --this-repo | --repo <name>              apply only in one repository
+  --this-repo | --repo <repository>              apply only in one repository
   --reason "<why>"                         default: "my own <attribute>"
   --home <dir>                             alternate AKA home (default: ~/.aka)
 `,
   domain: `Usage: aka allow domain <domain> [flags]
 
-Lets every email address at <domain> and its subdomains through. A public
-mailbox provider (gmail.com, outlook.com, …) is refused: add your own address
-with 'aka allow me --email' instead.
+Lets every email address at <domain> and its subdomains through, so name a
+domain only your organization uses. Known public mailbox providers are refused,
+from a list that cannot be complete: add your own address with
+'aka allow me --email' if other people use the domain.
 
 Flags:
-  --this-repo | --repo <name>   apply only in one repository
+  --this-repo | --repo <repository>   apply only in one repository
   --reason "<why>"              required; prompted if omitted
   --yes                         skip the confirmation
   --home <dir>                  alternate AKA home (default: ~/.aka)
@@ -89,7 +91,7 @@ limited to one repository.
 Flags:
   --category <c>                pii or secret (required)
   --rule <ruleId>               only this detection rule
-  --this-repo | --repo <name>   apply only in one repository
+  --this-repo | --repo <repository>   apply only in one repository
   --reason "<why>"              required; prompted if omitted
   --yes                         skip the confirmation
   --home <dir>                  alternate AKA home (default: ~/.aka)
@@ -109,11 +111,6 @@ Full detail for one allow rule (an id prefix is enough), with its recent matches
 Revoke an allow rule. Revocation is immediate and the row is kept.
 `,
 };
-
-const REPO_OPTIONS = {
-  repo: { type: 'string' },
-  'this-repo': { type: 'boolean' },
-} as const;
 
 const CREATE_OPTIONS = {
   ...HOME_OPTION,
@@ -140,31 +137,17 @@ function shortId(id: string): string {
 function requireTerminal(io: Prompter): void {
   if (!io.isInteractive) {
     throw new Error(
-      'allow rules are written by a person at a terminal, never by an agent or a script — run this in your own terminal',
+      'creating an allow rule needs an interactive terminal — run this in your own terminal',
     );
   }
 }
 
-function conditionsFrom(values: {
-  repo?: string;
-  'this-repo'?: boolean;
-}): ExceptionConditions | null {
-  const named = values.repo?.trim();
-  if (values['this-repo'] === true && named !== undefined) {
-    throw new Error('pick one of --repo <name> or --this-repo');
-  }
-  if (named !== undefined) {
-    if (named === '') throw new Error('--repo needs a repository name');
-    return { repo: named };
-  }
-  if (values['this-repo'] !== true) return null;
-  const repo = resolveRepo(process.cwd());
-  if (repo === undefined) {
-    throw new Error(
-      'the working directory is not inside a git repository, so --this-repo has nothing to scope to — name one with --repo <name>',
-    );
-  }
-  return { repo };
+function conditionsFrom(values: RepoFlags): ExceptionConditions | null {
+  return repoConditions(
+    values,
+    () => resolveRepoAttribution(process.cwd()).scopeKey ?? null,
+    'the working directory is not inside a git repository with a remote, so --this-repo has nothing to scope to — name one with --repo <repository>',
+  );
 }
 
 function optionalReason(value: string | undefined): string | undefined {

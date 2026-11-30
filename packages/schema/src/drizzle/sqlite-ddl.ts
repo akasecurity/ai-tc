@@ -205,6 +205,6 @@ export const SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
   },
   {
     tag: '0044_allow_rules',
-    sql: 'CREATE TABLE `allow_rules` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`kind` text NOT NULL,\n\t`matcher` text NOT NULL,\n\t`label` text NOT NULL,\n\t`justification` text NOT NULL,\n\t`conditions` text,\n\t`use_count` integer DEFAULT 0 NOT NULL,\n\t`last_used_at` integer,\n\t`created_by` text NOT NULL,\n\t`created_via` text NOT NULL,\n\t`created_at` integer NOT NULL,\n\t`updated_at` integer NOT NULL,\n\t`revoked_at` integer,\n\t`revoked_by` text,\n\t`revoke_reason` text\n);\n',
+    sql: 'CREATE TABLE `allow_rules` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`kind` text NOT NULL,\n\t`matcher` text NOT NULL,\n\t`label` text NOT NULL,\n\t`justification` text NOT NULL,\n\t`conditions` text,\n\t`use_count` integer DEFAULT 0 NOT NULL,\n\t`last_used_at` integer,\n\t`created_by` text NOT NULL,\n\t`created_via` text NOT NULL,\n\t`created_at` integer NOT NULL,\n\t`updated_at` integer NOT NULL,\n\t`revoked_at` integer,\n\t`revoked_by` text,\n\t`revoke_reason` text\n);\n--> statement-breakpoint\nCREATE UNIQUE INDEX `uq_allow_rules_active` ON `allow_rules` (`matcher`,`conditions`) WHERE revoked_at IS NULL AND conditions IS NOT NULL;--> statement-breakpoint\nCREATE UNIQUE INDEX `uq_allow_rules_active_anywhere` ON `allow_rules` (`matcher`) WHERE revoked_at IS NULL AND conditions IS NULL;',
   },
 ];

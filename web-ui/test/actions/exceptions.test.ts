@@ -789,10 +789,39 @@ describe('scoping a grant to one repository', () => {
       value: VALUE,
       scope: 'once',
       reason: 'x',
-      repo: '  payments-api ',
+      repo: '  github.com/acme/payments-api ',
     });
     expect(res.ok).toBe(true);
-    expect((await grants())[0]?.conditions).toEqual({ repo: 'payments-api' });
+    expect((await grants())[0]?.conditions).toEqual({ repo: 'github.com/acme/payments-api' });
+  });
+
+  it.each(['payments-api', 'acme/payments-api'])(
+    'addException refuses %s, which names no one repository',
+    async (repo) => {
+      const res = await addException({
+        ruleId: RULE_ID,
+        value: VALUE,
+        scope: 'once',
+        reason: 'x',
+        repo,
+      });
+      expect(res.ok).toBe(false);
+      expect(res.error).toMatch(/Name one repository/);
+      expect(await grants()).toHaveLength(0);
+    },
+  );
+
+  it('approveBlocked refuses blocked-repo for a bare name an older build recorded', async () => {
+    await seedBlocked(ledgerEntry({ repo: 'payments-api' }));
+    resetSingleton();
+    const res = await approveBlocked({
+      reference: REFERENCE,
+      scope: 'once',
+      reason: 'x',
+      where: 'blocked-repo',
+    });
+    expect(res.ok).toBe(false);
+    expect(await grants()).toHaveLength(0);
   });
 
   it('addException leaves a blank repository as no narrowing at all', async () => {
@@ -808,7 +837,7 @@ describe('scoping a grant to one repository', () => {
   });
 
   it('approveBlocked with blocked-repo narrows to the repository the block was recorded in', async () => {
-    await seedBlocked(ledgerEntry({ repo: 'payments-api' }));
+    await seedBlocked(ledgerEntry({ repo: 'github.com/acme/payments-api' }));
     resetSingleton();
     const res = await approveBlocked({
       reference: REFERENCE,
@@ -817,7 +846,7 @@ describe('scoping a grant to one repository', () => {
       where: 'blocked-repo',
     });
     expect(res.ok).toBe(true);
-    expect((await grants())[0]?.conditions).toEqual({ repo: 'payments-api' });
+    expect((await grants())[0]?.conditions).toEqual({ repo: 'github.com/acme/payments-api' });
   });
 
   it('approveBlocked refuses blocked-repo for a block recorded outside any repository', async () => {
@@ -834,7 +863,7 @@ describe('scoping a grant to one repository', () => {
   });
 
   it('approveBlocked without where grants everywhere, as before', async () => {
-    await seedBlocked(ledgerEntry({ repo: 'payments-api' }));
+    await seedBlocked(ledgerEntry({ repo: 'github.com/acme/payments-api' }));
     resetSingleton();
     expect((await approveBlocked({ reference: REFERENCE, scope: 'once', reason: 'x' })).ok).toBe(
       true,
@@ -843,7 +872,7 @@ describe('scoping a grant to one repository', () => {
   });
 
   it('approveBlocked refuses a where it does not know, writing nothing', async () => {
-    await seedBlocked(ledgerEntry({ repo: 'payments-api' }));
+    await seedBlocked(ledgerEntry({ repo: 'github.com/acme/payments-api' }));
     resetSingleton();
     const res = await approveBlocked({
       reference: REFERENCE,

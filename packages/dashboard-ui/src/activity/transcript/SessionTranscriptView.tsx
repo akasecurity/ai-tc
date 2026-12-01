@@ -1,13 +1,13 @@
 'use client';
 import type { Harness, TranscriptStep, TranscriptTurn } from '@akasecurity/schema';
 import { cn, Skeleton } from '@akasecurity/ui-kit';
-import { memo, useMemo } from 'react';
+import { memo, useCallback, useMemo } from 'react';
 
 import { formatNumber } from '../../lib/numberFormat.ts';
 import { WidgetEmpty } from '../../shared/widget-state.tsx';
 import type { BuildActivityLinkHref } from '../AuditTimelineView.tsx';
 import { AkaNotes } from './AkaNote.tsx';
-import { LeavingButton, TurnsAdded, useLoadFocus } from './load-feedback.tsx';
+import { LeavingButton, turnElement, TurnsAdded, useLoadFocus } from './load-feedback.tsx';
 import { captureNote, groupSteps } from './model.ts';
 import {
   FOCUS,
@@ -19,6 +19,7 @@ import {
 } from './parts.tsx';
 import { themeFor } from './themes/index.ts';
 import type { TranscriptTheme } from './themes/types.ts';
+import { TurnStrip } from './TurnStrip.tsx';
 
 export interface SessionTranscriptViewProps {
   harness: Harness;
@@ -130,10 +131,30 @@ export function SessionTranscriptView({
   );
   const busy = loadingMore || state === 'loading';
   const { bodyRef, lostRef, stopWaiting } = useLoadFocus(turns, busy);
+  const offersMore = state !== 'error' && hasMore;
+  const selectTurn = useCallback(
+    (turnId: string) => {
+      const turn = bodyRef.current === null ? undefined : turnElement(bodyRef.current, turnId);
+      if (turn === undefined) return;
+      const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      turn.scrollIntoView({ block: 'start', behavior: still ? 'instant' : 'smooth' });
+      turn.focus({ preventScroll: true });
+    },
+    [bodyRef],
+  );
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
       <TurnsAdded turns={turns} locale={locale} />
+      <TurnStrip
+        turns={turns}
+        hasMore={offersMore}
+        onSelect={selectTurn}
+        onLoadMore={onLoadMore}
+        locale={locale}
+        busy={busy}
+        lostRef={lostRef}
+      />
       <div
         ref={bodyRef}
         role="region"
@@ -184,7 +205,7 @@ export function SessionTranscriptView({
             </LeavingButton>
           </div>
         )}
-        {state !== 'error' && hasMore && (
+        {offersMore && (
           <div>
             <LeavingButton
               lostRef={lostRef}

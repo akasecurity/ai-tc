@@ -59,6 +59,12 @@ function render(props: Partial<SessionTranscriptViewProps> = {}): HTMLDivElement
 
 const one = (over: Partial<TranscriptStep>) => [turn({ steps: [step(over)] })];
 
+function bodyOf(host: ParentNode): Element {
+  const body = host.querySelector('[role="region"]');
+  if (body === null) throw new Error('no scroll body');
+  return body;
+}
+
 function click(el: HTMLElement): void {
   act(() => {
     el.focus();
@@ -115,7 +121,7 @@ describe('steps', () => {
       turns: one({ kind: 'context', parts: [part({ text: null, absence: 'not_recorded' })] }),
     });
     expect(host.textContent).toContain('Context added by the tool');
-    expect(buttons(host)).toEqual([]);
+    expect(buttons(bodyOf(host))).toEqual([]);
   });
 
   it('folds injected context inside the prompt it came with', () => {

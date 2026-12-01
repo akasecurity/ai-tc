@@ -36,6 +36,13 @@ function firstNewTurn(before: ReadonlyMap<string, number>, turns: Turns): string
   return (added ?? grown)?.id ?? null;
 }
 
+/** The drawn turn with this id. */
+export function turnElement(body: ParentNode, id: string): HTMLElement | undefined {
+  return [...body.querySelectorAll<HTMLElement>('[data-turn-id]')].find(
+    (el) => el.getAttribute('data-turn-id') === id,
+  );
+}
+
 /**
  * When a focused load control leaves the page, moves focus to the first turn the
  * same update added, else to the control now shown, else to the scroll body while
@@ -65,12 +72,7 @@ export function useLoadFocus(
     const left = lostRef.current && (focus === null || focus === document.body);
     lostRef.current = false;
     if (!left && !waiting.current) return;
-    const turn =
-      newId === null
-        ? undefined
-        : [...body.querySelectorAll<HTMLElement>('[data-turn-id]')].find(
-            (el) => el.getAttribute('data-turn-id') === newId,
-          );
+    const turn = newId === null ? undefined : turnElement(body, newId);
     const target = turn ?? body.querySelector<HTMLElement>('[data-load-control]');
     waiting.current = target === null && busy;
     (target ?? body).focus();

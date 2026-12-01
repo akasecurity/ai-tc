@@ -72,6 +72,16 @@ describe('checkSessionHold', () => {
     expect(seen).toEqual(['GET /v1/plugin/sessions/s%2F1/hold not-a-real-key-hold']);
   });
 
+  it('keeps the hold and drops a blank reason', async () => {
+    holdCheckOn();
+    for (const reason of ['', '  ']) {
+      attachTo((_url, respond) => {
+        respond(200, { held: true, reason });
+      });
+      await expect(checkSessionHold({ dataDir, sessionId: 's1' })).resolves.toEqual({ held: true });
+    }
+  });
+
   it('asks nothing when the settings do not turn the check on', async () => {
     const seen = attachTo((_url, respond) => {
       respond(200, { held: true });

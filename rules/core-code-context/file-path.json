@@ -13,5 +13,8 @@
     "/home/user/.ssh/id_rsa",
     "/Users/jane/projects/acme/secrets.env",
     "C:\\Users\\admin\\config.yml"
-  ]
+  ],
+  "appliesTo": {
+    "eventKinds": ["code_change"]
+  }
 }

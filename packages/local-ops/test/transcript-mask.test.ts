@@ -24,15 +24,18 @@ const CARD = ['4111', '1111', '1111', '1111'].join('');
 const MRN = ['MRN: ', 'A1B2C3', 'D4E5'].join('');
 const POINTER = `[[aka:secret:ABCDEFG.${'A'.repeat(26)}.${'B'.repeat(16)}]]`;
 
-function fixtureTexts(ruleId: string): string[] {
+function fixtureTexts(ruleId: string, withoutPinnedSpans = false): string[] {
   const dir = join(import.meta.dirname, '../../../rules', ruleId.split('/')[0] ?? '', 'fixtures');
   const file = `${ruleId.split('/')[1] ?? ''}.json`;
   if (!readdirSync(dir).includes(file)) return [];
   const rows = JSON.parse(readFileSync(join(dir, file), 'utf8')) as {
     text: string;
     shouldMatch: boolean;
+    expectedSpans?: unknown;
   }[];
-  return rows.filter((r) => r.shouldMatch).map((r) => r.text);
+  return rows
+    .filter((r) => r.shouldMatch && !(withoutPinnedSpans && r.expectedSpans !== undefined))
+    .map((r) => r.text);
 }
 
 function implementationOf<T>(impl: T | undefined): T {
@@ -465,5 +468,152 @@ describe('transcriptMask over a long hex run', () => {
     const out = transcriptMask(`${filler(99_999 + shift)}\n${wrapped}\n${filler(1_000)}`);
     const flat = out.replace(/\s/g, '').toLowerCase();
     for (const needle of needles) expect(flat).not.toContain(needle.toLowerCase());
+  });
+});
+
+function pseudoRandom(n: number, seed = 12345): string {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  let out = '';
+  let x = seed;
+  while (out.length < n) {
+    x = (x * 1103515245 + 12345) & 0x7fffffff;
+    out += alphabet[x % alphabet.length] ?? 'a';
+  }
+  return out;
+}
+
+function xxdDump(text: string): string {
+  const bytes = Buffer.from(text);
+  const lines: string[] = [];
+  for (let i = 0; i < bytes.length; i += 16) {
+    const chunk = bytes.subarray(i, i + 16);
+    const pairs: string[] = [];
+    for (let k = 0; k < chunk.length; k += 2) pairs.push(chunk.subarray(k, k + 2).toString('hex'));
+    const ascii = [...chunk]
+      .map((v) => (v >= 32 && v < 127 ? String.fromCharCode(v) : '.'))
+      .join('');
+    lines.push(`${i.toString(16).padStart(8, '0')}: ${pairs.join(' ').padEnd(39)}  ${ascii}`);
+  }
+  return lines.join('\n');
+}
+
+describe('transcriptMask on a long value that needs its head', () => {
+  it('masks an assignment of 25,000 characters starting at offset 19,000', () => {
+    const value = pseudoRandom(25_190);
+    const out = transcriptMask(`${filler(19_000)}\nMY_API_KEY=${value}\n${filler(20_000)}`);
+    for (const at of [0, 5_000, 12_000, 20_000, 25_000]) {
+      expect(out).not.toContain(value.slice(at, at + 60));
+    }
+  });
+
+  it('masks an xxd dump of a 6,700-character private key', () => {
+    const key = [
+      '-----BEGIN RSA PRIVATE KEY-----',
+      ...Array.from({ length: 100 }, (_, i) => pseudoRandom(64, i + 1) + String(i)),
+      '-----END RSA PRIVATE KEY-----',
+    ].join('\n');
+    const dump = xxdDump(key);
+    const out = transcriptMask(`${filler(19_000)}\n${dump}\n${filler(20_000)}`);
+    const raw = dump.split('\n').filter((line) => out.includes(line));
+    expect(raw).toEqual([]);
+  });
+
+  it('masks wrapped hex whose first line has an odd digit count', () => {
+    const value = pseudoRandom(30_000, 7);
+    const hex = Buffer.from(`${filler(3_000)} MY_API_KEY=${value} ${filler(500)}`).toString('hex');
+    const wrapped = [hex.slice(0, 59), ...(hex.slice(59).match(/.{1,60}/g) ?? [])].join('\n');
+    const out = transcriptMask(`${filler(45_000)}\n${wrapped}\n${filler(5)}`);
+    const flat = out.replace(/\s/g, '').toLowerCase();
+    const valueHex = Buffer.from(value).toString('hex');
+    for (const at of [0, 5_000, 10_000, 20_000, 28_000]) {
+      expect(flat).not.toContain(valueHex.slice(at * 2, at * 2 + 60));
+    }
+  });
+});
+
+describe('transcriptMask against each scan pass on its own', () => {
+  const reference = (text: string, chunk: number, step: number): string[] => {
+    const rules =
+      realBundled()?.filter((r) => TRANSCRIPT_MASKED_CATEGORIES.includes(r.category)) ?? [];
+    const seen: string[] = [];
+    for (let start = 0; start < text.length; start += step) {
+      for (const m of realScan(text.slice(start, start + chunk), rules)) {
+        if (m.rawMatch.length >= 8) seen.push(m.rawMatch);
+      }
+      if (start + chunk >= text.length) break;
+    }
+    return seen;
+  };
+
+  it('masks everything either pass masks across 100 fixture bodies', { timeout: 300_000 }, () => {
+    const texts = (realBundled() ?? [])
+      .filter((r) => TRANSCRIPT_MASKED_CATEGORIES.includes(r.category))
+      .flatMap((r) => fixtureTexts(r.id, true))
+      .filter((t) => t.length >= 8 && !t.includes('[[aka:'));
+    expect(texts.length).toBeGreaterThan(20);
+    const missed: string[] = [];
+    for (let body = 0; body < 100; body++) {
+      const pick = (i: number): string => texts[(body * 7 + i * 13) % texts.length] ?? '';
+      let text = '';
+      for (let i = 0; text.length < 120_000; i++) {
+        text += `${filler(2_500 + ((body * 311 + i * 97) % 1_500))}\n${pick(i)}\n`;
+      }
+      text = text.slice(0, 120_000);
+      const out = transcriptMask(text);
+      const small = reference(text, 40_000, 20_000);
+      const whole = reference(text, 200_000, 200_000);
+      for (const hit of [...small, ...whole]) {
+        if (out.includes(hit)) missed.push(`${String(body)}: ${hit.slice(0, 20)}`);
+      }
+    }
+    expect(missed).toEqual([]);
+  });
+});
+
+describe('transcriptMask scan count', () => {
+  it('scans a body of 40,000 characters or less once', () => {
+    const spy = vi.mocked(Detections.scan);
+    spy.mockClear();
+    transcriptMask(filler(40_000));
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not return the blanket marker for a rule that only the large pass saturates', () => {
+    const spy = vi.mocked(Detections.scan);
+    spy.mockImplementation((text) =>
+      text.length > 100_000
+        ? (Array.from({ length: Detections.MAX_MATCHES_PER_RULE }, (_, i) => ({
+            ruleId: 'r',
+            category: 'secret',
+            severity: 'high',
+            span: { start: i, end: i + 1 },
+            rawMatch: 'x',
+            confidence: 1,
+          })) as unknown as Detections.MatchResult[])
+        : [],
+    );
+    expect(transcriptMask(filler(150_000))).not.toBe('[REDACTED]');
+  });
+});
+
+describe('transcriptMask when a large chunk saturates a rule', () => {
+  it('still scans the remaining large chunks', () => {
+    let large = 0;
+    vi.mocked(Detections.scan).mockImplementation((text) => {
+      if (text.length <= 100_000) return [];
+      large += 1;
+      return large === 1
+        ? (Array.from({ length: Detections.MAX_MATCHES_PER_RULE }, (_, i) => ({
+            ruleId: 'r',
+            category: 'secret',
+            severity: 'high',
+            span: { start: i, end: i + 1 },
+            rawMatch: 'x',
+            confidence: 1,
+          })) as unknown as Detections.MatchResult[])
+        : [];
+    });
+    transcriptMask(filler(450_000));
+    expect(large).toBe(3);
   });
 });

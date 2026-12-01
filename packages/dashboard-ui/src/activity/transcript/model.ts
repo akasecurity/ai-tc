@@ -133,11 +133,14 @@ export function diffLines(patch: string): DiffLine[] {
   const bare = (line: string | undefined): string => (line ?? '').replace(/\r$/, '');
   let inHunk = false;
   let addingFile = false;
+  let patchSection = false;
   const out: DiffLine[] = [];
   lines.forEach((line, i) => {
     const text = bare(line);
     if (text.startsWith('***')) {
-      inHunk = false;
+      const continues = text.startsWith('*** Update File') || text.startsWith('*** Move to');
+      inHunk = continues;
+      patchSection = continues;
       addingFile = text.startsWith('*** Add File');
       out.push({ kind: 'meta', text: line });
       return;
@@ -149,11 +152,13 @@ export function diffLines(patch: string): DiffLine[] {
     }
     const startsFile =
       inHunk &&
+      !patchSection &&
       text.startsWith('--- ') &&
       bare(lines[i + 1]).startsWith('+++ ') &&
       bare(lines[i + 2]).startsWith('@@');
     const closesPair =
       inHunk &&
+      !patchSection &&
       text.startsWith('+++ ') &&
       bare(lines[i - 1]).startsWith('--- ') &&
       bare(lines[i + 1]).startsWith('@@');

@@ -342,6 +342,26 @@ describe('diffLines inside a hunk', () => {
     expect(kinds(patch)).toEqual(['meta', 'meta', 'del', 'meta', 'meta', 'add']);
   });
 
+  it('reads an Update File section with no @@ as hunk lines', () => {
+    const patch = '*** Update File: a.sql\n+++i\n-- c\n*** End Patch';
+    expect(kinds(patch)).toEqual(['meta', 'add', 'del', 'meta']);
+  });
+
+  it('reads lines after Move to as hunk lines', () => {
+    const patch = '*** Update File: a\n*** Move to: b\n+++i\n-- c';
+    expect(kinds(patch)).toEqual(['meta', 'meta', 'add', 'del']);
+  });
+
+  it('has no unified file headers inside an Update File section', () => {
+    const patch = '*** Update File: a\n--- x\n+++ y\n@@\n z';
+    expect(kinds(patch)).toEqual(['meta', 'del', 'add', 'meta', 'context']);
+  });
+
+  it('ends the hunk at End of File and Delete File', () => {
+    expect(kinds('*** Update File: a\n*** End of File\n--- x')).toEqual(['meta', 'meta', 'meta']);
+    expect(kinds('*** Update File: a\n*** Delete File: b\n+++i')).toEqual(['meta', 'meta', 'meta']);
+  });
+
   it('reads CRLF patches the same and loses no line', () => {
     const lf = '--- a\n+++ b\n@@ -1 +1 @@\n-- c\n+++i\n k';
     const crlf = lf.replaceAll('\n', '\r\n');

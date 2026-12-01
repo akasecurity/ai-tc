@@ -832,9 +832,10 @@ export async function scanPathIntoStore(
     const findings: DetectedFindingWithKey[] = resolved.map(({ match: m, action }) => {
       const maskedMatch = maskMatch(m.rawMatch);
       const key = resolveFingerprintKey();
-      // The SAME keyed HMAC fingerprint used for detection exceptions /
-      // blocked_detections when a fingerprint key is available; falls back to
-      // the masked match when it is not (no dataDir, or a corrupt key file) —
+      // The keyed HMAC of the value as detected when a fingerprint key is
+      // available. A grant and the blocked ledger use grantFingerprint, which
+      // differs for the email and phone rules. Falls back to
+      // the masked match when there is no key (no dataDir, or a corrupt key file) —
       // mirrors createPluginRuntime's capture(), so the two callers derive
       // byte-identical finding_keys for the same (ruleId, filePath, value).
       // Either way a clean and an invisibly padded occurrence of one secret key

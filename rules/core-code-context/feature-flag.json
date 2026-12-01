@@ -5,20 +5,9 @@
   "category": "code_context",
   "severity": "low",
   "matcher": {
-    "type": "keyword",
-    "keywords": [
-      "feature_flag:",
-      "feature_toggle:",
-      "feature-flag:",
-      "feature-toggle:",
-      "FF_",
-      "FEATURE_FLAG_",
-      "FEATURE_TOGGLE_",
-      "unleash:",
-      "launchdarkly:",
-      "split.io:"
-    ],
-    "caseSensitive": false
+    "type": "regex",
+    "pattern": "(?:\\b(?:feature[_-](?:flag|toggle)|unleash|launchdarkly|split\\.io):|\\b(?:FF|FEATURE_FLAG|FEATURE_TOGGLE)_[A-Z0-9])",
+    "flags": "gi"
   },
   "examples": ["feature_flag: new-checkout-flow", "FF_ENABLE_DARK_MODE"]
 }

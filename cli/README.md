@@ -78,6 +78,7 @@ aka dashboard    # open the local web dashboard over your store
 | `aka unenroll`   | Stop sending a repository or a Claude account from a scoped attachment.                                                    |
 | `aka detections` | List installed detection packs and available updates.                                                                      |
 | `aka exception`  | Manage exact-value exceptions that let a specific match through.                                                           |
+| `aka findings`   | Delete findings the current rules and folder scan do not produce (`prune`, report-only without `--apply`).                 |
 | `aka stats`      | Show detection activity and token/cost summaries from the store.                                                           |
 | `aka plugins`    | Optional hub to install agent plugins (e.g. Claude Code).                                                                  |
 | `aka extension`  | Install the browser-extension bridge (`install` / `status` / `account`).                                                   |

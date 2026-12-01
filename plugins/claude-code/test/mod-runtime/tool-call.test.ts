@@ -120,8 +120,9 @@ test('the reserved keys are never part of the input the helper decides', async (
   } as never);
 
   expect(asked).toHaveLength(1);
-  const sent = asked[0]?.stdin as unknown as { tool: string; input: Args };
+  const sent = asked[0]?.stdin as unknown as { tool: string; input: Args; tool_use_id?: string };
   expect(sent.tool).toBe('Bash');
+  expect(sent.tool_use_id).toBe('toolu_1');
   expect(sent.input).toEqual({ command: `deploy --token ${POINTER}` });
   expect(JSON.stringify(asked[0]?.stdin)).not.toContain('pressed');
   expect(result.deny).toBeUndefined();

@@ -1526,3 +1526,46 @@ describe('captureLargeInput (the bound every capture is scanned under)', () => {
     expect(CAPTURE_SCAN_DEADLINE_MS).toBeLessThanOrEqual(2_000);
   });
 });
+
+describe('who wrote a captured text', () => {
+  it('stamps a composer capture as the user, and a reply as the assistant', async () => {
+    await handleRequest(
+      {
+        type: 'capture',
+        requestId: 'o1',
+        sessionId: 'browser-origin',
+        tool: 'chatgpt',
+        kind: 'prompt',
+        text: `here is ${AWS_EXAMPLE_KEY} value`,
+      },
+      config,
+    );
+    await handleRequest(
+      {
+        type: 'exchange',
+        requestId: 'o2',
+        sessionId: 'browser-origin',
+        tool: 'chatgpt',
+        exchange: baseExchange({
+          messageId: 'msg_origin',
+          responseText: `the answer is ${AWS_EXAMPLE_KEY} ok`,
+        }),
+      },
+      consentedConfig('always'),
+    );
+
+    const db = open();
+    const rows = db
+      .prepare(
+        "SELECT event_type, attributes FROM audit_events WHERE event_type IN ('prompt', 'response') ORDER BY event_type",
+      )
+      .all() as { event_type: string; attributes: string }[];
+    db.close();
+    expect(
+      rows.map((r) => [r.event_type, (JSON.parse(r.attributes) as { origin?: string }).origin]),
+    ).toEqual([
+      ['prompt', 'user'],
+      ['response', 'assistant'],
+    ]);
+  });
+});

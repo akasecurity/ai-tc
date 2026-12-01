@@ -18,6 +18,7 @@
 // join used to build the hash input.
 import * as z from 'zod';
 
+import { CaptureOrigin } from './event.ts';
 import {
   ActionTaken,
   DetectionCategory,
@@ -401,6 +402,9 @@ export const CaptureAttributes = z
     // join back to the `llm_call` leaf for the same assistant turn.
     message_id: z.string().optional(),
     conversation_id: z.string().optional(),
+    // The persisted spellings of EventMetadata's toolUseId and origin.
+    tool_use_id: z.string().optional(),
+    origin: CaptureOrigin.optional(),
     // Whole milliseconds this capture's inspection blocked its caller — the
     // plugin's own added latency (see EventMetadata.inspectionMs, whose value
     // this is). Promoted to the `inspection_ms` generated column so the facet is

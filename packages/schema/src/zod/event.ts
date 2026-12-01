@@ -76,6 +76,11 @@ export const ReviewValue = z
   .meta({ id: 'ReviewValue' });
 export type ReviewValue = z.infer<typeof ReviewValue>;
 
+// Who or what produced the text a capture holds. `tool_output` is text a tool
+// returned to the model, which is not something the person typed.
+export const CaptureOrigin = z.enum(['user', 'context', 'subagent', 'assistant', 'tool_output']);
+export type CaptureOrigin = z.infer<typeof CaptureOrigin>;
+
 export const EventMetadata = z
   .object({
     sessionId: z.string().optional(),
@@ -130,6 +135,10 @@ export const EventMetadata = z
     // nothing, which is why `toCaptureAttributes` omits a blank one separately.
     messageId: z.string().min(1).optional(),
     conversationId: z.string().optional(),
+    // The host's id for the tool call this capture belongs to; a call and its
+    // result carry the same one, which is how the two are paired.
+    toolUseId: z.string().min(1).max(200).optional(),
+    origin: CaptureOrigin.optional(),
     // How long THIS capture's inspection blocked its caller, in whole
     // milliseconds — the plugin's own added latency, NOT the LLM call it sat in
     // front of. Measured inside `capture()` (@akasecurity/plugin-sdk) across

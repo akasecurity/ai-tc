@@ -428,7 +428,10 @@ export async function handleRequest(
           kind: request.kind,
           sourceTool: WEB_TOOL_TO_SOURCE[request.tool],
           text: request.text,
-          metadata: { sessionId: request.sessionId },
+          metadata: {
+            sessionId: request.sessionId,
+            ...(request.kind === 'prompt' ? { origin: 'user' as const } : {}),
+          },
         },
         config,
         withheld(config) === null ? {} : { persist: 'never' },
@@ -629,6 +632,7 @@ export async function handleRequest(
             ...(account === undefined ? {} : { scopeKey: account }),
             metadata: {
               sessionId: request.sessionId,
+              origin: 'assistant',
               ...(model !== undefined ? { model } : {}),
               // Omitted for an unkeyable exchange rather than blanked: this is
               // correlation metadata, and an empty id correlates to nothing

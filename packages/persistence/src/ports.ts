@@ -62,6 +62,8 @@ import type {
   SourceKind,
   TimeRange,
   TopSourcesResponse,
+  TranscriptPage,
+  TranscriptPart,
 } from '@akasecurity/schema';
 
 import type { InstalledPackCounts } from './repositories/installed-packs.ts';
@@ -352,4 +354,38 @@ export interface ActivityReadPort {
   // The harnesses that actually have sessions (optionally within `fromMs`), so
   // the filter only offers present harnesses rather than the whole enum.
   harnessFacets(fromMs?: number): Promise<Harness[]>;
+}
+
+/** Returns a stored body with the values that must not be shown masked. */
+export type TranscriptMask = (text: string) => string;
+
+/**
+ * One session's transcript, a page of turns at a time.
+ *
+ * A page holds at most 20 turns and 200 steps, and a step is never split: a
+ * call and its result are on the page that holds the call. A turn cut at a page
+ * edge is `continued` on both sides of it. `getTranscript` is null for a
+ * session the store does not hold.
+ *
+ * While a session is live, a call recorded after its result takes over as the
+ * row their step is placed by, so a step can move between two page reads and be
+ * read twice or not at all. A finished session is read whole.
+ *
+ * Stored text is redacted only where enforcement reached, so both reads take
+ * the caller's `mask` and pass it every stored body they return. A body is
+ * masked whole, before it is cut, because a value split by the cut would match
+ * no rule. A caller that shows the text to anyone passes a real masker.
+ */
+export interface TranscriptReadPort {
+  getTranscript(
+    sessionId: string,
+    q: { cursor?: string | undefined; limit?: number | undefined },
+    mask: TranscriptMask,
+  ): Promise<TranscriptPage | null>;
+  /** One row's whole text, masked, or null when the session has no such row. */
+  getEventText(
+    sessionId: string,
+    eventId: string,
+    mask: TranscriptMask,
+  ): Promise<{ text: string | null; absence: TranscriptPart['absence'] } | null>;
 }

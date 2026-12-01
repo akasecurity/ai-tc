@@ -1405,6 +1405,10 @@ export function toCaptureAttributes(event: IngestEvent): CaptureAttributes {
       ? { message_id: metadata.messageId }
       : {}),
     ...(metadata?.conversationId !== undefined ? { conversation_id: metadata.conversationId } : {}),
+    ...(metadata?.toolUseId !== undefined && metadata.toolUseId !== ''
+      ? { tool_use_id: metadata.toolUseId }
+      : {}),
+    ...(metadata?.origin !== undefined ? { origin: metadata.origin } : {}),
   };
 }
 

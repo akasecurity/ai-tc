@@ -79,6 +79,7 @@ test('hands a tool result to the helper, cut to the cap, when the settings forwa
   expect(asked[0]?.stdin.row).toEqual({
     door: 'tool-result',
     tool: 'Read',
+    tool_use_id: 'toolu_1',
     forward: { maxChars: 5, length: 10 },
   });
 });

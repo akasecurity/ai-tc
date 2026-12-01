@@ -50,6 +50,7 @@ async function main(): Promise<void> {
   // The RAW name only — an absent tool_name must not be recorded as the
   // literal 'tool' placeholder the display fallback uses.
   if (rawToolName) metadata.toolName = rawToolName;
+  metadata.origin = 'tool_output';
   const rawToolInput = input.tool_input;
   const filePath =
     typeof rawToolInput === 'object' && rawToolInput !== null

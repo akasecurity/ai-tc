@@ -847,6 +847,28 @@ describe('recordCapture — at-rest path disambiguation', () => {
   });
 });
 
+describe('recordCapture: the call id', () => {
+  it('keeps the first id when a later call in the session captures the same text', () => {
+    const db = store.open();
+    const sessionId = randomUUID();
+    const capture = (toolUseId: string): IngestEvent =>
+      event({ kind: 'tool_use', contentHash: 'hash-call', metadata: { sessionId, toolUseId } });
+    db.recordCapture(capture('toolu_1'), []);
+    db.recordCapture(capture('toolu_2'), [finding()]);
+
+    const r = raw();
+    const rows = r
+      .prepare(
+        `SELECT id, json_extract(attributes, '$.tool_use_id') AS call
+           FROM audit_events WHERE event_type = 'tool_use'`,
+      )
+      .all();
+    expect(rows).toEqual([{ id: captureId(sessionId, 'hash-call'), call: 'toolu_1' }]);
+    r.close();
+    db.close();
+  });
+});
+
 // The STRUCTURAL half of the same seam. Kept beside markCaptureDelivered
 // deliberately: the two stamps share one column across two disjoint drains, and
 // the boundary between them is only testable where both are in view.

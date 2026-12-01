@@ -5,7 +5,8 @@
  * read for read.
  *
  * One case per read the OSS dashboard makes on a page load (stats, the session
- * list, the token chip, the harness facet, a session's detail) plus the list's
+ * list, the token chip, the harness facet, a session's detail and its first
+ * transcript page) plus the list's
  * filtered forms. The corpus is `seedActivityCorpus`, which mirrors a real
  * single-machine store observed 2026-09-03; see the helper for its shape.
  *
@@ -19,11 +20,14 @@
 import { bench, describe } from 'vitest';
 
 import { SqliteActivityRepository } from '../src/repositories/activity.ts';
+import { SqliteTranscriptRepository } from '../src/repositories/transcript.ts';
 import type { ActivityCorpus } from '../test/helpers/activity-corpus.ts';
 import { seedActivityCorpus } from '../test/helpers/activity-corpus.ts';
 import { corpusConnection } from '../test/helpers/corpus.ts';
 import type { OwnedTempStore } from '../test/helpers/temp-store.ts';
 import { createTempStore } from '../test/helpers/temp-store.ts';
+
+const asStored = (text: string): string => text;
 
 /** Captures per corpus; the larger is the real store's size, the smaller a tenth of it. */
 const SCALES = [20_000, 200_000] as const;
@@ -33,6 +37,7 @@ const DAY_MS = 86_400_000;
 interface Surfaces {
   readonly store: OwnedTempStore;
   readonly activity: SqliteActivityRepository;
+  readonly transcripts: SqliteTranscriptRepository;
   readonly corpus: ActivityCorpus;
 }
 
@@ -48,6 +53,7 @@ function fixtureFor(captures: number): Surfaces {
   const surfaces: Surfaces = {
     store,
     activity: new SqliteActivityRepository(raw, () => corpus.endsAt),
+    transcripts: new SqliteTranscriptRepository(raw),
     corpus,
   };
   fixtures.set(captures, surfaces);
@@ -101,6 +107,14 @@ const READS: readonly (readonly [string, (s: Surfaces) => Promise<unknown>])[] =
   ['token-usage: 30d', (s) => s.activity.tokenReports(s.corpus.endsAt - 30 * DAY_MS)],
   ['session: median', (s) => s.activity.getSession(s.corpus.medianSessionId)],
   ['session: largest', (s) => s.activity.getSession(s.corpus.largestSessionId)],
+  [
+    'transcript: median',
+    (s) => s.transcripts.getTranscript(s.corpus.medianSessionId, {}, asStored),
+  ],
+  [
+    'transcript: largest',
+    (s) => s.transcripts.getTranscript(s.corpus.largestSessionId, {}, asStored),
+  ],
 ];
 
 const OPTIONS = { time: 2000, iterations: 3 };

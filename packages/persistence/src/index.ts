@@ -245,6 +245,8 @@ export type {
   RecommendationInputRow,
   SecurityViews,
   SharesReadPort,
+  TranscriptMask,
+  TranscriptReadPort,
 } from './ports.ts';
 export { SqliteActivityRepository } from './repositories/activity.ts';
 export {
@@ -327,6 +329,7 @@ export type {
   StaleFindingsReport,
 } from './repositories/stale-findings.ts';
 export { SqliteStaleFindingsRepository } from './repositories/stale-findings.ts';
+export { SqliteTranscriptRepository } from './repositories/transcript.ts';
 export { compareBinaryVersions, isParseableBinaryVersion } from './semver.ts';
 export {
   clearSessionAccountState,

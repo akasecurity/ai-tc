@@ -17,4 +17,6 @@ export * from './security/recommendations.ts';
 export * from './token/cost-model.ts';
 export * from './token/format.ts';
 export * from './token/token-report.ts';
+export * from './transcript/assemble.ts';
+export * from './transcript/prompt-origin.ts';
 export * from './zod/index.ts';

@@ -166,6 +166,17 @@ describe('appendTurns', () => {
     expect(out[0]?.endedAt).toBe('2026-01-01T00:00:05.000Z');
   });
 
+  it('adds no turn that is left with no opener and no steps', () => {
+    const page = [turn('t', ['a', 'b'])];
+    const held = appendTurns([], page);
+    const empty = turn('u', ['a', 'b'], { opener: null });
+    expect(appendTurns(held, [empty]).map((t) => t.id)).toEqual(['t']);
+    expect(appendTurns([], [turn('v', [], { opener: null })])).toEqual([]);
+    expect(
+      appendTurns(held, [turn('t-open', ['a'], { opener: held[0]?.opener ?? null })]),
+    ).toHaveLength(1);
+  });
+
   it('does not change its inputs', () => {
     const held = [turn('t', ['a'], { continued: true })];
     const next = [turn('c', ['b'], { continued: true, opener: null })];
@@ -291,6 +302,54 @@ describe('diffLines', () => {
   });
 });
 
+describe('diffLines inside a hunk', () => {
+  const kinds = (patch: string) => diffLines(patch).map((l) => l.kind);
+
+  it('reads a removed comment and an added increment as lines, not headers', () => {
+    const lines = diffLines('@@ -1,2 +1,2 @@\n-- comment\n+++i\n keep');
+    expect(lines.map((l) => l.kind)).toEqual(['meta', 'del', 'add', 'context']);
+    expect(lines[1]?.text).toBe('- comment');
+    expect(lines[2]?.text).toBe('++i');
+  });
+
+  it('reads --- x and +++ y as lines when no hunk header follows them', () => {
+    expect(kinds('@@ -1 +1 @@\n--- x\n+++ y\n z')).toEqual(['meta', 'del', 'add', 'context']);
+  });
+
+  it('starts a new file at a header pair after a hunk', () => {
+    const patch = '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-c\n+d';
+    expect(kinds(patch)).toEqual([
+      'meta',
+      'meta',
+      'meta',
+      'del',
+      'add',
+      'meta',
+      'meta',
+      'meta',
+      'del',
+      'add',
+    ]);
+  });
+
+  it('reads an added file section as plain added lines', () => {
+    const patch = '*** Begin Patch\n*** Add File: n.ts\n+++i\n+x\n*** End Patch';
+    expect(kinds(patch)).toEqual(['meta', 'meta', 'add', 'add', 'meta']);
+  });
+
+  it('ends a hunk at a file section of a patch and allows a bare hunk', () => {
+    const patch = '*** Update File: a\n@@\n-- c\n*** Update File: b\n@@\n+++i';
+    expect(kinds(patch)).toEqual(['meta', 'meta', 'del', 'meta', 'meta', 'add']);
+  });
+
+  it('reads CRLF patches the same and loses no line', () => {
+    const lf = '--- a\n+++ b\n@@ -1 +1 @@\n-- c\n+++i\n k';
+    const crlf = lf.replaceAll('\n', '\r\n');
+    expect(kinds(crlf)).toEqual(kinds(lf));
+    expect(diffLines(crlf)).toHaveLength(crlf.split('\n').length);
+  });
+});
+
 describe('noteOf', () => {
   it.each<[ActionTaken, string, string]>([
     ['block', 'blocked', 'Blocked'],
@@ -308,8 +367,14 @@ describe('captureNote', () => {
     for (const h of Harness.options) expect(captureNote(h)).toMatch(/first appeared\.$/);
   });
 
+  it('says replies are kept only where something was found', () => {
+    expect(captureNote('claudecode')).toContain('Replies are kept only where AKA found something.');
+    expect(captureNote('codex')).toContain('Replies are kept only where AKA found something.');
+    expect(captureNote('antigravity')).toContain('File edits are kept whole.');
+  });
+
   it('says what each source records', () => {
-    expect(captureNote('codex')).toContain('Replies are not recorded.');
+    expect(captureNote('cursor')).toContain('Replies are not recorded.');
     expect(captureNote('cursor')).toBe(captureNote('copilot'));
     expect(captureNote('chatgpt')).toBe(captureNote('claudeai'));
     expect(captureNote('windsurf')).toContain('This source records part of each session.');

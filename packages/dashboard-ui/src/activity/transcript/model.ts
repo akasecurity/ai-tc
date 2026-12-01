@@ -60,7 +60,7 @@ export function appendTurns(
     const base = target >= 0 ? out[target] : undefined;
 
     if (base === undefined) {
-      if (opener === null && steps.length === 0 && incoming.opener !== null) return;
+      if (opener === null && steps.length === 0) return;
       out.push(recount({ ...incoming, opener, steps, continued: incoming.continued }));
       return;
     }
@@ -129,19 +129,47 @@ export interface DiffLine {
 }
 
 export function diffLines(patch: string): DiffLine[] {
-  return patch.split('\n').map((line): DiffLine => {
-    if (
-      line.startsWith('***') ||
-      line.startsWith('@@') ||
-      line.startsWith('+++') ||
-      line.startsWith('---')
-    ) {
-      return { kind: 'meta', text: line };
+  const lines = patch.split('\n');
+  const bare = (line: string | undefined): string => (line ?? '').replace(/\r$/, '');
+  let inHunk = false;
+  let addingFile = false;
+  const out: DiffLine[] = [];
+  lines.forEach((line, i) => {
+    const text = bare(line);
+    if (text.startsWith('***')) {
+      inHunk = false;
+      addingFile = text.startsWith('*** Add File');
+      out.push({ kind: 'meta', text: line });
+      return;
     }
-    if (line.startsWith('+')) return { kind: 'add', text: line.slice(1) };
-    if (line.startsWith('-')) return { kind: 'del', text: line.slice(1) };
-    return { kind: 'context', text: line };
+    if (text.startsWith('@@')) {
+      inHunk = true;
+      out.push({ kind: 'meta', text: line });
+      return;
+    }
+    const startsFile =
+      inHunk &&
+      text.startsWith('--- ') &&
+      bare(lines[i + 1]).startsWith('+++ ') &&
+      bare(lines[i + 2]).startsWith('@@');
+    const closesPair =
+      inHunk &&
+      text.startsWith('+++ ') &&
+      bare(lines[i - 1]).startsWith('--- ') &&
+      bare(lines[i + 1]).startsWith('@@');
+    if (startsFile || closesPair) {
+      out.push({ kind: 'meta', text: line });
+      return;
+    }
+    if (!inHunk && !addingFile && (text.startsWith('---') || text.startsWith('+++'))) {
+      out.push({ kind: 'meta', text: line });
+      return;
+    }
+    if (text.startsWith('+')) out.push({ kind: 'add', text: line.slice(1) });
+    else if (text.startsWith('-')) out.push({ kind: 'del', text: line.slice(1) });
+    else out.push({ kind: 'context', text: line });
   });
+  return out;
 }
 
 export type NoteTone = 'blocked' | 'masked' | 'warned' | 'logged' | 'allowed';
@@ -162,15 +190,15 @@ const MARKED = 'A value AKA found is marked where it first appeared.';
 
 const CAPTURE: Partial<Record<Harness, string>> = {
   claudecode:
-    'Tool input and output are kept only where AKA found something, unless your organization forwards output. File edits are kept whole. Replies are recorded only where AKA changed them.',
+    'Tool input and output are kept only where AKA found something, unless your organization forwards output. File edits are kept whole. Replies are kept only where AKA found something.',
   codex:
-    'Tool input and output are kept only where AKA found something, unless your organization forwards output. File edits are kept whole. Replies are not recorded.',
+    'Tool input and output are kept only where AKA found something, unless your organization forwards output. File edits are kept whole. Replies are kept only where AKA found something.',
   cursor:
     'Tool calls and their output are kept only where AKA found something. File edits are kept whole. Replies are not recorded.',
   copilot:
     'Tool calls and their output are kept only where AKA found something. File edits are kept whole. Replies are not recorded.',
   antigravity:
-    'Prompts and replies are read from its own log afterwards and kept only where AKA found something. Tool output is not recorded.',
+    'Prompts and replies are read from its own log afterwards and kept only where AKA found something. File edits are kept whole. Tool output is not recorded.',
   claudeai: 'Replies are kept according to your web chat setting.',
   chatgpt: 'Replies are kept according to your web chat setting.',
 };

@@ -2,67 +2,283 @@
   {
     "label": ".internal domain",
     "text": "DB: db.internal.com",
-    "shouldMatch": true
+    "shouldMatch": true,
+    "eventKind": "response"
   },
   {
     "label": ".corp domain",
     "text": "VPN: vpn.corp.net",
-    "shouldMatch": true
+    "shouldMatch": true,
+    "eventKind": "response"
   },
   {
     "label": ".local hostname",
     "text": "NAS: nas.local",
-    "shouldMatch": true
+    "shouldMatch": true,
+    "eventKind": "response"
   },
   {
     "label": "public domain",
     "text": "example.com",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "response"
   },
   {
     "label": "not internal",
     "text": "github.com",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "response"
   },
   {
     "label": "adversarial long dotted run",
     "text": "a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "response"
   },
   {
     "label": "test file name",
     "text": "see packages/plugin-sdk/test/hook-output-shapes.test.ts",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "response"
   },
   {
     "label": "public .dev domain",
     "text": "docs live at web.dev and go.dev",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "response"
   },
   {
     "label": "internal host still matches beside a file name",
     "text": "curl http://ci-runner.lan/api from deploy.test.mjs",
-    "shouldMatch": true
+    "shouldMatch": true,
+    "eventKind": "response"
   },
   {
     "label": "file names whose extension no list names",
     "text": "edit db.internal.tf, api.test.env, app.private.sql, svc.local.ini and x.staging.xml",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "response"
   },
   {
     "label": "chained extensions after a keyword",
     "text": "update hook.test.ts.snap and types.test.d.ts",
-    "shouldMatch": false
+    "shouldMatch": false,
+    "eventKind": "response"
   },
   {
     "label": "host under a further domain keeps matching",
     "text": "connect to db.internal.example.de on 5432",
     "shouldMatch": true,
-    "expectedSpans": [{ "start": 11, "end": 22 }]
+    "expectedSpans": [
+      {
+        "start": 11,
+        "end": 22
+      }
+    ],
+    "eventKind": "response"
   },
   {
     "label": "accepted loss: a keyword followed by exactly one more label reads as a file extension",
     "text": "ssh to myhost.corp.de, then tail logs.corp.archive on prod.test.aws",
+    "shouldMatch": false,
+    "eventKind": "response"
+  },
+  {
+    "label": "regex test call",
+    "text": "if (ACCOUNT_ID_RE.test(value)) return;",
+    "shouldMatch": false,
+    "eventKind": "response"
+  },
+  {
+    "label": "method call with a space",
+    "text": "const ok = isPrivate.test (path);",
+    "shouldMatch": false,
+    "eventKind": "response"
+  },
+  {
+    "label": "reserved .test name",
+    "text": "CONTROL_PLANE_URL=https://cp.example.test",
+    "shouldMatch": false,
+    "eventKind": "code_change"
+  },
+  {
+    "label": "property access on a .test field",
+    "text": "if (delivery.test) return label;",
+    "shouldMatch": false,
+    "eventKind": "code_change"
+  },
+  {
+    "label": "property access on a .private field",
+    "text": "const isPrivate = repo.private === true;",
+    "shouldMatch": false,
+    "eventKind": "code_change"
+  },
+  {
+    "label": "Qatar country domain",
+    "text": "see https://news.qa/today",
+    "shouldMatch": false,
+    "eventKind": "code_change"
+  },
+  {
+    "label": "keyword followed by a hyphen",
+    "text": "open host-status.test-d.ts and the staging-plan",
+    "shouldMatch": false,
+    "eventKind": "code_change"
+  },
+  {
+    "label": "documentation example host",
+    "text": "placeholder: 'https://fleet.example.internal'",
+    "shouldMatch": false,
+    "eventKind": "code_change"
+  },
+  {
+    "label": "Docker host alias",
+    "text": "URL=http://host.docker.internal:4790",
+    "shouldMatch": false,
+    "eventKind": "code_change"
+  },
+  {
+    "label": "GCE metadata host",
+    "text": "GET http://metadata.google.internal/computeMetadata/v1",
+    "shouldMatch": false,
+    "eventKind": "code_change"
+  },
+  {
+    "label": "internal host in a prompt",
+    "text": "the db is pg-main.corp on 5432",
+    "eventKind": "prompt",
+    "shouldMatch": true
+  },
+  {
+    "label": "internal host written into code",
+    "text": "const DB = 'postgres://db.internal.com/app';",
+    "eventKind": "code_change",
+    "shouldMatch": true
+  },
+  {
+    "label": "internal host in a tool call the agent wrote",
+    "text": "curl http://db.internal.com/health",
+    "eventKind": "tool_use",
     "shouldMatch": false
+  },
+  {
+    "label": "internal host in a folder scan",
+    "text": "DB: db.internal.com",
+    "filePath": "config/app.yaml",
+    "shouldMatch": false
+  },
+  {
+    "label": "hyphenated .private host",
+    "text": "replica is pg-mirror.private now",
+    "shouldMatch": true,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private host in a URL",
+    "text": "curl https://vault.private/v1/sys",
+    "shouldMatch": true,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private host after user info",
+    "text": "ssh deploy@vault.private",
+    "shouldMatch": true,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private host with a port",
+    "text": "connect to vault.private:5432",
+    "shouldMatch": true,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private field passed as an argument",
+    "text": "render(pkg.private, name)",
+    "shouldMatch": false,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private field in a ternary",
+    "text": "const v = repo.private ? 1 : 2;",
+    "shouldMatch": false,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private decorator",
+    "text": "@attr.private",
+    "shouldMatch": false,
+    "eventKind": "code_change"
+  },
+  {
+    "label": "accepted loss: .test is reserved for testing, so no .test name matches",
+    "text": "host zt-core12.test",
+    "shouldMatch": false,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private key in an object literal",
+    "text": "const o = {a.private:5432};",
+    "shouldMatch": false,
+    "eventKind": "code_change"
+  },
+  {
+    "label": "later .private key in an object literal",
+    "text": "const o = {min: 1, max.private:5432};",
+    "shouldMatch": false,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private field in an unspaced ternary",
+    "text": "const v = ok ? pool.private:5432;",
+    "shouldMatch": false,
+    "eventKind": "code_change"
+  },
+  {
+    "label": "quoted .private host with a port inside a block",
+    "text": "function go() { connect('vault.private:5432'); }",
+    "shouldMatch": true,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private host with a port after a closed brace",
+    "text": "${scheme} vault.private:5432",
+    "shouldMatch": true,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private hosts with ports in a list",
+    "text": "hosts: a.private:5432, b.private:5432",
+    "shouldMatch": true,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private host with a port in a braced config value",
+    "text": "db { host: redis.private:6379 }",
+    "shouldMatch": true,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private host with a port assigned in a block",
+    "text": "if (ok) { r = redis.private:6379 }",
+    "shouldMatch": true,
+    "eventKind": "code_change"
+  },
+  {
+    "label": ".private host with a port long after an open brace",
+    "text": "x = { setup word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word redis.private:6379",
+    "shouldMatch": true,
+    "eventKind": "code_change"
+  },
+  {
+    "label": "the else branch of a ternary reads as a host with a port",
+    "text": "const v = ok ? a.private:6379 : b.private:6379;",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "expectedSpans": [
+      {
+        "start": 32,
+        "end": 41
+      }
+    ]
   }
 ]

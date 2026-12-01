@@ -18,5 +18,20 @@
     "label": "generic",
     "text": "The flag was set",
     "shouldMatch": false
+  },
+  {
+    "label": "FF_ inside a longer identifier",
+    "text": "DIFF_FILE=$(mktemp)",
+    "shouldMatch": false
+  },
+  {
+    "label": "FF_ inside a word",
+    "text": "const STAFF_TOKENS = 3;",
+    "shouldMatch": false
+  },
+  {
+    "label": "feature flag prefix",
+    "text": "FEATURE_FLAG_NEW_NAV=1",
+    "shouldMatch": true
   }
 ]

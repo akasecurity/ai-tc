@@ -25,5 +25,8 @@
     ],
     "caseSensitive": false
   },
-  "examples": ["SELECT * FROM users WHERE id = 1"]
+  "examples": ["SELECT * FROM users WHERE id = 1"],
+  "appliesTo": {
+    "eventKinds": ["prompt", "response", "code_change"]
+  }
 }

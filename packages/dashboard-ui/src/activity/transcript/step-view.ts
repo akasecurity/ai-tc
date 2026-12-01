@@ -1,0 +1,98 @@
+import type { TranscriptPart, TranscriptStep } from '@akasecurity/schema';
+
+/** How much of a step a theme draws: a band, a reply, a one-line call, or a fold. */
+export type StepShape = 'prompt' | 'reply' | 'line' | 'folded';
+
+export interface StepBodyPart {
+  key: string;
+  part: TranscriptPart;
+  heading: string | null;
+  /** The part starts folded under this label. */
+  foldLabel: string | null;
+}
+
+export interface StepView {
+  shape: StepShape;
+  label: string;
+  /** Short values drawn beside the label. */
+  details: string[];
+  body: StepBodyPart[];
+}
+
+const CONTEXT_LABEL = 'Context added by the tool';
+const INLINE_MAX = 500;
+
+/** Whether a part has anything to draw: text, or a stated reason for its absence. */
+export function drawsPart(part: TranscriptPart): boolean {
+  if (part.text !== null) return part.text !== '';
+  return part.absence === 'expired' || part.absence === 'not_held';
+}
+
+function inlineText(part: TranscriptPart): string | null {
+  const { text } = part;
+  if (text === null || text.trim() === '') return null;
+  if (part.truncatedFrom !== null || text.length > INLINE_MAX || text.includes('\n')) return null;
+  return text;
+}
+
+function shapeOf(step: TranscriptStep): { shape: StepShape; label: string } {
+  switch (step.kind) {
+    case 'user':
+      return { shape: 'prompt', label: 'Prompt' };
+    case 'assistant':
+      return { shape: 'reply', label: 'Reply' };
+    case 'tool':
+      return { shape: 'line', label: step.tool ?? 'Tool call' };
+    case 'edit':
+      return { shape: 'line', label: step.tool ?? 'Edit' };
+    case 'commit':
+      return { shape: 'line', label: 'Commit' };
+    case 'refusal':
+      return { shape: 'line', label: 'Model refused' };
+    case 'context':
+      return { shape: 'folded', label: CONTEXT_LABEL };
+    case 'subagent_report':
+      return { shape: 'folded', label: 'Subagent report' };
+    default:
+      return { shape: 'folded', label: 'Recorded text' };
+  }
+}
+
+function headingOf(step: TranscriptStep, part: TranscriptPart): string | null {
+  if (step.kind !== 'tool' && step.kind !== 'edit') return null;
+  if (part.role === 'output') return 'Output';
+  if (step.kind === 'tool') return 'Input';
+  if (part.label === 'target' || part.format === 'patch' || part.text === null) return null;
+  return 'New text';
+}
+
+/** One step as the pieces every theme draws, in recorded order. */
+export function viewOf(step: TranscriptStep): StepView {
+  const { shape, label } = shapeOf(step);
+  const details: string[] = [];
+  const addDetail = (value: string): void => {
+    if (value !== label && !details.includes(value)) details.push(value);
+  };
+  if (step.tool !== null) addDetail(step.tool);
+
+  const isRecord = step.kind === 'commit' || step.kind === 'refusal';
+  const body: StepBodyPart[] = [];
+  step.parts.forEach((part, index) => {
+    if (!drawsPart(part)) return;
+    const inline =
+      shape === 'line' && (isRecord || part.label === 'target') ? inlineText(part) : null;
+    if (inline !== null) {
+      addDetail(inline);
+      return;
+    }
+    const folds = shape !== 'folded' && part.role === 'input' && part.label === 'context';
+    body.push({
+      key: `${part.role} ${part.eventId} ${String(index)}`,
+      part,
+      heading: folds ? null : headingOf(step, part),
+      foldLabel: folds ? CONTEXT_LABEL : null,
+    });
+  });
+  if (step.filePath !== null) addDetail(step.filePath);
+  return { shape, label, details, body };
+}

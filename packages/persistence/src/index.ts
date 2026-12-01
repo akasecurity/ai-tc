@@ -155,6 +155,8 @@ export {
   readHistorySyncState,
   writeHistorySyncState,
 } from './history-sync-state.ts';
+export type { KeptDirs } from './home-data-dirs.ts';
+export { HOME_DATA_DIRS } from './home-data-dirs.ts';
 export {
   captureId,
   captureWireId,
@@ -319,6 +321,14 @@ export {
   withoutDroppedFiles,
 } from './repositories/shares.ts';
 export { SqliteSourceProjectRepository } from './repositories/source-project.ts';
+export type {
+  RuleKindScope,
+  SkippedDirs,
+  StaleFindingsOptions,
+  StaleFindingsOutcome,
+  StaleFindingsReport,
+} from './repositories/stale-findings.ts';
+export { SqliteStaleFindingsRepository } from './repositories/stale-findings.ts';
 export { SqliteTranscriptRepository } from './repositories/transcript.ts';
 export { compareBinaryVersions, isParseableBinaryVersion } from './semver.ts';
 export {

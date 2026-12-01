@@ -1,6 +1,7 @@
 export * from './drizzle/deferred-migrations.ts';
 export * from './drizzle/sqlite-ddl.ts';
 export * from './exception-scope.ts';
+export * from './grant-value.ts';
 export * from './identity.ts';
 export * from './invisible-padding.ts';
 // Curated model catalog: vendor/platform vocabulary, the builder that declares a
@@ -16,4 +17,6 @@ export * from './security/recommendations.ts';
 export * from './token/cost-model.ts';
 export * from './token/format.ts';
 export * from './token/token-report.ts';
+export * from './transcript/assemble.ts';
+export * from './transcript/prompt-origin.ts';
 export * from './zod/index.ts';

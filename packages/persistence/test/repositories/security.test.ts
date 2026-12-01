@@ -1041,20 +1041,15 @@ describe('scanCoverage', () => {
     ]);
   });
 
-  it('pins the two web-chat rows: supported at partial (40) coverage', async () => {
-    // The browser extension scans the typed prompt at the submit gesture on
-    // both sites, so neither is "not yet supported" — but content.ts watches a
-    // single composer element, so every other way bytes reach the model is
-    // uncovered by construction: assistant responses, attachments, and
-    // edit-and-resend among them. That is why these are partial rather than
-    // 100, and why they must stay strictly below every terminal harness row
-    // rather than matching one — a web-chat row reaching 100 would claim
-    // scanning the extension structurally does not do.
+  it('pins the two web-chat rows: supported at partial (45) coverage', async () => {
+    // The browser extension scans the prompt typed into one composer element
+    // and, under capture consent, the replies. Attachments and edit-and-resend
+    // are uncovered by construction.
     const res = await security().scanCoverage('30d');
     for (const provider of ['claudeai', 'chatgpt'] as const) {
       expect(res.providers.find((p) => p.provider === provider)).toEqual({
         provider,
-        coverage: 40,
+        coverage: 45,
         supported: true,
       });
     }
@@ -1066,34 +1061,36 @@ describe('scanCoverage', () => {
     // reads as an oversight, a zero row reads as a decision.
     const res = await security().scanCoverage('30d');
     const unsupported = res.providers.filter((p) => !p.supported).map((p) => p.provider);
-    expect(unsupported).toEqual(['cursor', 'api']);
+    expect(unsupported).toEqual(['api']);
   });
 
-  it('pins the copilot row BELOW antigravity: supported at partial (30) coverage', async () => {
-    // The lowest of the terminal-harness rows, and the reason is what the
-    // ADAPTER ships rather than what the host offers. The Copilot CLI's
-    // contract is the richest of the three — prompt capture, an observed input
-    // rewrite and a documented output rewrite — but only the pre-tool-use event
-    // is wired today, so shell command text is scanned and enforced before the
-    // call runs while prompts, tool results and the history backfill are not
-    // covered at all. Pinned strictly under Antigravity's 60 so a later event
-    // landing has to move this number deliberately rather than leaving a row
-    // that overstates what runs.
+  it('pins the copilot row BELOW antigravity: supported at partial (50) coverage', async () => {
+    // Prompts, tool calls and tool results are scanned, but only a tool call
+    // (and a VS Code prompt) can be stopped, and there is no history backfill.
     const res = await security().scanCoverage('30d');
     const copilot = res.providers.find((p) => p.provider === 'copilot');
-    expect(copilot).toEqual({ provider: 'copilot', coverage: 30, supported: true });
+    expect(copilot).toEqual({ provider: 'copilot', coverage: 50, supported: true });
     const antigravity = res.providers.find((p) => p.provider === 'antigravity');
     expect(copilot?.coverage).toBeLessThan(antigravity?.coverage ?? 0);
   });
 
-  it('pins the codex row: supported at partial (80) coverage', async () => {
-    // The Codex plugin's live PreToolUse/PostToolUse hooks cover Bash calls but
-    // not yet apply_patch, so the curated fact is partial coverage — never 100,
-    // never unsupported.
+  it('pins the cursor row BELOW copilot: supported at partial (40) coverage', async () => {
+    // Prompts, tool calls and tool output are scanned, but no event has been
+    // verified against a live Cursor install.
+    const res = await security().scanCoverage('30d');
+    const cursor = res.providers.find((p) => p.provider === 'cursor');
+    expect(cursor).toEqual({ provider: 'cursor', coverage: 40, supported: true });
+    const copilot = res.providers.find((p) => p.provider === 'copilot');
+    expect(cursor?.coverage).toBeLessThan(copilot?.coverage ?? 0);
+  });
+
+  it('pins the codex row: supported at partial (90) coverage', async () => {
+    // Bash and apply_patch calls are scanned before they run and Bash, web and
+    // MCP output after; web and MCP inputs are not.
     const res = await security().scanCoverage('30d');
     expect(res.providers.find((p) => p.provider === 'codex')).toEqual({
       provider: 'codex',
-      coverage: 80,
+      coverage: 90,
       supported: true,
     });
   });
@@ -1116,8 +1113,8 @@ describe('scanCoverage', () => {
       res.providers.find((row) => row.provider === p)?.coverage ?? -1;
     expect(coverageOf('antigravity')).toBeLessThan(coverageOf('codex'));
     expect(coverageOf('codex')).toBeLessThan(coverageOf('claudecode'));
-    // The web-chat rows scan prompts only, so they stay below every terminal
-    // harness row — including the most constrained one.
+    // The web-chat rows see one composer element and consented replies, so they
+    // stay below every harness whose tool calls are covered on a live host.
     expect(coverageOf('chatgpt')).toBeLessThan(coverageOf('antigravity'));
     expect(coverageOf('claudeai')).toBeLessThan(coverageOf('antigravity'));
   });

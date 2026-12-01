@@ -9,7 +9,7 @@
  * same code the command hook runs (src/hooks/pre-tool-use-run.ts), and answers
  * what that pipeline decided.
  *
- * stdin:  {"v":1,"tool":"Bash","input":{...},"sessionId":"...","cwd":"..."}
+ * stdin:  {"v":1,"tool":"Bash","input":{...},"tool_use_id"?:"...","sessionId":"...","cwd":"..."}
  * stdout: {"v":1,"deny":string|null,"input":{...}|null,"context":string|null,"message":string|null,"findings":[...]}
  *   `message` is null when it says no more than `findings`, which the mod shows.
  * Exit 1 with nothing on stdout means "no decision": the mod passes the call on
@@ -69,6 +69,7 @@ async function toolCall(stdin: string): Promise<HelperRun> {
     {
       tool_name: tool,
       tool_input: toolInput,
+      tool_use_id: input.tool_use_id,
       session_id: sessionId,
       cwd: getString(input, 'cwd'),
       transcript_path: locateSessionTranscript(config, sessionId),

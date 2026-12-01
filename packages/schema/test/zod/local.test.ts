@@ -245,6 +245,36 @@ describe('row mappers (tenant-free local store)', () => {
     expect(withoutKey.findingKey).toBeNull();
   });
 
+  describe('tool call id and origin', () => {
+    const withMetadata = (metadata: EventMetadata): IngestEvent => ({
+      id: EVENT,
+      sourceTool: 'claude-code',
+      kind: 'tool_use',
+      occurredAt: ISO,
+      contentHash: 'hash',
+      content: 'a tool field',
+      metadata,
+    });
+
+    it('stores the call id and origin of a capture', () => {
+      expect(
+        toCaptureAttributes(withMetadata({ toolUseId: 'toolu_1', origin: 'tool_output' })),
+      ).toMatchObject({ tool_use_id: 'toolu_1', origin: 'tool_output' });
+    });
+
+    it('omits a blank call id', () => {
+      expect(toCaptureAttributes(withMetadata({ toolUseId: '' }))).not.toHaveProperty(
+        'tool_use_id',
+      );
+    });
+
+    it('omits both when the metadata has neither', () => {
+      const attributes = toCaptureAttributes(withMetadata({}));
+      expect(attributes).not.toHaveProperty('tool_use_id');
+      expect(attributes).not.toHaveProperty('origin');
+    });
+  });
+
   // The capture-row mapper is a shared, published function: every key it
   // emits is stored by whoever maps an event through it. The scope key is
   // deliberately not one of them. The local writer adds `scope_key` itself,
@@ -267,6 +297,8 @@ describe('row mappers (tenant-free local store)', () => {
       exceptionIds: ['22222222-2222-4222-8222-222222222222'],
       messageId: 'msg_1',
       conversationId: 'conv_1',
+      toolUseId: 'toolu_1',
+      origin: 'tool_output',
       inspectionMs: 7,
       redactDegradedTo: 'warn',
       scanIncomplete: 'timeout',
@@ -294,11 +326,13 @@ describe('row mappers (tenant-free local store)', () => {
       'inspection_ms',
       'message_id',
       'model',
+      'origin',
       'redact_degraded_to',
       'repo',
       'scan_incomplete',
       'source_tool',
       'tool_name',
+      'tool_use_id',
       'trace_id',
       'turn_index',
       'whole_file',

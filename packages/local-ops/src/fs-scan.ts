@@ -20,6 +20,7 @@ import {
 } from '@akasecurity/detections';
 import type {
   FingerprintKey,
+  KeptDirs,
   LocalDatabase,
   ScanSighting,
   SightingKeys,
@@ -29,6 +30,7 @@ import {
   dataDir as dataDirOf,
   defaultDataDir,
   fingerprintValue,
+  HOME_DATA_DIRS,
   loadOrCreateFingerprintKey,
   readWorkspaceSettings,
 } from '@akasecurity/persistence';
@@ -172,6 +174,14 @@ const SKIP_DIRS = new Set([
   '.venv',
   '.yarn',
 ]);
+// What is walked of the child `name`: 'all', part of it, or undefined for none.
+function keptChild(kept: KeptDirs, name: string): KeptDirs | undefined {
+  if (kept === 'all') return 'all';
+  if (Object.hasOwn(kept, name)) return kept[name];
+  return kept['*'];
+}
+// Per-repository agent worktree copies, skipped as `<parent>/<child>`.
+const NESTED_SKIP_DIRS = new Map([['.claude', 'worktrees']]);
 // Skip files larger than this — they're almost never hand-authored secrets, and
 // reading them as text is wasteful. (1 MB.)
 const MAX_BYTES = 1_000_000;
@@ -328,6 +338,9 @@ interface WalkFrame {
   markLayers: readonly IgnoreLayer[];
   skipLayers: readonly IgnoreLayer[];
   inIgnoredDir: boolean;
+  // 'all' everywhere except on the way into a HOME_DATA_DIRS directory, where
+  // only the kept children are entered and no file is yielded.
+  kept: KeptDirs;
 }
 
 // Depth-first and in listing order, with an explicit stack rather than
@@ -353,6 +366,7 @@ function* visit(
     markLayers: readonly IgnoreLayer[],
     skipLayers: readonly IgnoreLayer[],
     inIgnoredDir: boolean,
+    kept: KeptDirs,
   ): void => {
     // The listing comes FIRST, before either ignore file is read: a directory
     // that turns out to be unlistable then pays no `readFileSync` attempts and
@@ -397,10 +411,11 @@ function* visit(
       ),
       skipLayers: withLayer(skipLayers, readIgnoreLayer(dir, AKAIGNORE_FILENAME, dirRel.length)),
       inIgnoredDir,
+      kept,
     });
   };
 
-  enter(root, rootCanonical, '', [], [], false);
+  enter(root, rootCanonical, '', [], [], false, 'all');
   for (let frame = stack.at(-1); frame !== undefined; frame = stack.at(-1)) {
     const entry = frame.dirents[frame.next];
     if (entry === undefined) {
@@ -431,16 +446,27 @@ function* visit(
       if (isProtectedScanPath(canonical, protectedRoots)) continue;
       const skipState = evaluateIgnore(dirSkipLayers, dirRel, entry.name, true);
       // Precedence: an explicit .akaignore re-include beats the default floor
-      // (SKIP_DIRS + dot-directories directly under the home directory);
-      // otherwise the floor and .akaignore matches both hard-skip.
+      // (SKIP_DIRS, dot-directories and HOME_DATA_DIRS directly under the home
+      // directory, NESTED_SKIP_DIRS) and is walked whole; otherwise the floor and
+      // .akaignore matches both hard-skip, and a HOME_DATA_DIRS directory is
+      // walked only for what it keeps. The floor applies to entries of the walk
+      // root too: a target named `.claude` is walked without its worktrees.
+      const inHome = dirCanonical === homeCanonical;
       if (
         skipState !== 'unignored' &&
         (SKIP_DIRS.has(entry.name) ||
-          (dirCanonical === homeCanonical && entry.name.startsWith('.')) ||
+          (inHome && entry.name.startsWith('.')) ||
+          NESTED_SKIP_DIRS.get(basename(dir)) === entry.name ||
           skipState === 'ignored')
       ) {
         continue;
       }
+      const kept =
+        skipState === 'unignored'
+          ? 'all'
+          : ((inHome ? HOME_DATA_DIRS.get(entry.name) : undefined) ??
+            keptChild(frame.kept, entry.name));
+      if (kept === undefined) continue;
       const dirIgnored =
         inIgnoredDir || evaluateIgnore(dirMarkLayers, dirRel, entry.name, true) === 'ignored';
       enter(
@@ -450,8 +476,10 @@ function* visit(
         dirMarkLayers,
         dirSkipLayers,
         dirIgnored,
+        kept,
       );
     } else if (entry.isFile()) {
+      if (frame.kept !== 'all') continue;
       // THE guarantee for a walked tree: a prefix match, so it covers a
       // protected file named directly and everything under a protected
       // directory, whatever the ignore files say. Before the stat, so an
@@ -569,11 +597,9 @@ export interface ScanPathResult {
 // What the egress pass extracts from one already-read file, or null when the
 // file is out of scope. URL/IP extraction runs on code extensions only;
 // manifests go through manifestKindOf, which returns null for lockfiles so
-// their registry URLs are never extracted; a file carrying a NUL byte is
-// treated as binary and yields nothing.
+// their registry URLs are never extracted. The scan loop has already dropped
+// files carrying a NUL byte.
 function extractFileEgress(file: string, text: string, calls: boolean): FileEgressHits | null {
-  if (text.includes('\u0000')) return null;
-
   const name = basename(file);
   // Lockfiles are regenerated dependency-resolution output — every transitive
   // package's registry URL is packaging noise, not egress. manifestKindOf
@@ -710,8 +736,10 @@ export async function scanPathIntoStore(
     try {
       text = readFileSync(file, 'utf8');
     } catch {
-      continue; // unreadable / binary — skip
+      continue; // unreadable — skip
     }
+    // A NUL byte marks a binary file, as `@akasecurity/scanner` treats it.
+    if (text.includes('\u0000')) continue;
     scanned++;
     // Egress rides every file whose content was read, before the finding
     // early-out below — a file with no detection match still has destinations.
@@ -804,9 +832,10 @@ export async function scanPathIntoStore(
     const findings: DetectedFindingWithKey[] = resolved.map(({ match: m, action }) => {
       const maskedMatch = maskMatch(m.rawMatch);
       const key = resolveFingerprintKey();
-      // The SAME keyed HMAC fingerprint used for detection exceptions /
-      // blocked_detections when a fingerprint key is available; falls back to
-      // the masked match when it is not (no dataDir, or a corrupt key file) —
+      // The keyed HMAC of the value as detected when a fingerprint key is
+      // available. A grant and the blocked ledger use grantFingerprint, which
+      // differs for the email and phone rules. Falls back to
+      // the masked match when there is no key (no dataDir, or a corrupt key file) —
       // mirrors createPluginRuntime's capture(), so the two callers derive
       // byte-identical finding_keys for the same (ruleId, filePath, value).
       // Either way a clean and an invisibly padded occurrence of one secret key

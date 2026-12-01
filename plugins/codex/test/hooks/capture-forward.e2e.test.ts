@@ -15,7 +15,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { useLoopbackServer } from '../../../../packages/remote/test/helpers/loopback.ts';
 import { removeTree } from '../../../../test/helpers/remove-tree.ts';
-import { SESSION_HELD_REASON } from '../../src/hooks/capture-forward.ts';
+import {
+  SESSION_HELD_REASON,
+  SESSION_PROMPT_HELD_REASON,
+} from '../../src/hooks/capture-forward.ts';
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts');
 
@@ -163,5 +166,63 @@ describe('tool output forwarding, through the built PostToolUse hook', () => {
     await hook('post-tool-use', bashResult('nothing sensitive in here'));
     const rows = storedResponses();
     expect(rows.map((row) => row.content)).toEqual(['nothing se']);
+  });
+});
+
+const userPrompt = () => ({
+  prompt: 'list the files here',
+  session_id: 'sess-hold',
+  cwd: home,
+  hook_event_name: 'UserPromptSubmit',
+});
+
+describe('the session hold, through the built UserPromptSubmit hook', () => {
+  it('blocks the prompt with the deployment reason when the session is held', async () => {
+    captureSettings({ sessionHold: true });
+    attach((respond) => {
+      respond(200, { held: true, reason: 'Paused for review.' });
+    });
+    const run = await hook('user-prompt-submit', userPrompt());
+    expect(JSON.parse(run.stdout)).toEqual({
+      decision: 'block',
+      reason: 'AKA: Paused for review.',
+    });
+    expect(seen).toEqual(['GET /v1/plugin/sessions/sess-hold/hold']);
+  });
+
+  it('names a generic reason when the deployment gives none', async () => {
+    captureSettings({ sessionHold: true });
+    attach((respond) => {
+      respond(200, { held: true });
+    });
+    const run = await hook('user-prompt-submit', userPrompt());
+    expect(run.stdout).toContain(SESSION_PROMPT_HELD_REASON);
+  });
+
+  it('lets the prompt go on when the session is not held', async () => {
+    captureSettings({ sessionHold: true });
+    attach((respond) => {
+      respond(200, { held: false });
+    });
+    const run = await hook('user-prompt-submit', userPrompt());
+    expect(run.stdout).not.toContain('"block"');
+    expect(seen[0]).toBe('GET /v1/plugin/sessions/sess-hold/hold');
+  });
+
+  it('lets the prompt go on when the deployment does not answer in time', async () => {
+    captureSettings({ sessionHold: true });
+    attach(() => {
+      // Never answers.
+    });
+    const run = await hook('user-prompt-submit', userPrompt());
+    expect(run.stdout).not.toContain('"block"');
+    expect(seen[0]).toBe('GET /v1/plugin/sessions/sess-hold/hold');
+  });
+
+  it('asks nothing on a machine that is not attached', async () => {
+    captureSettings({ sessionHold: true });
+    const run = await hook('user-prompt-submit', userPrompt());
+    expect(run.stdout).not.toContain('"block"');
+    expect(seen).toEqual([]);
   });
 });

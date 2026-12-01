@@ -18,5 +18,20 @@
     "label": "no separators",
     "text": "AABBCCDDEEFF",
     "shouldMatch": false
+  },
+  {
+    "label": "mixed separators",
+    "text": "id 3F:64:89-AE-D3-F8",
+    "shouldMatch": false
+  },
+  {
+    "label": "longer colon-separated hex run",
+    "text": "fp 3F:64:89:AE:D3:F8:1D:42",
+    "shouldMatch": false
+  },
+  {
+    "label": "six groups inside a longer dashed run",
+    "text": "uuid-ish 3F-64-89-AE-D3-F8-1D",
+    "shouldMatch": false
   }
 ]

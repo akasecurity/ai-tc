@@ -50,6 +50,7 @@ async function main(): Promise<void> {
   // The RAW name only — an absent tool_name must not be recorded as the
   // literal 'tool' placeholder the display fallback uses.
   if (rawToolName) metadata.toolName = rawToolName;
+  metadata.origin = 'tool_output';
   const rawToolInput = input.tool_input;
   const filePath =
     typeof rawToolInput === 'object' && rawToolInput !== null
@@ -69,7 +70,7 @@ async function main(): Promise<void> {
   // body names, which this hook does not parse. In a work thread, a result
   // outside an enrolled repository and every apply_patch result get the thread's
   // agent key instead.
-  const scopeKey = codexToolStamp(
+  const { scopeKey, repoKey } = codexToolStamp(
     gateway,
     input,
     rawToolName,
@@ -100,7 +101,7 @@ async function main(): Promise<void> {
       (text) =>
         captureStamped(
           runtime,
-          { kind: 'response', sourceTool: SOURCE_TOOL.Codex, text, metadata },
+          { kind: 'response', sourceTool: SOURCE_TOOL.Codex, text, metadata, repoKey },
           scopeKey,
           { persist: 'with-findings', ...(forward === undefined ? {} : { forward }) },
         ),

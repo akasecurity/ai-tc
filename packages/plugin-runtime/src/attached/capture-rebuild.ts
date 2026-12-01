@@ -141,6 +141,8 @@ export function rebuildCapture(row: AuditEventRow): IngestEvent | undefined {
       messageId: 'message_id',
       conversationId: 'conversation_id',
     }),
+    ...withField('toolUseId', keep(stringOrUndefined(attributes.tool_use_id), TOOL_USE_ID)),
+    ...withField('origin', keep(stringOrUndefined(attributes.origin), ORIGIN)),
     // The two constrained strings, kept only if they satisfy the wire.
     ...withField('traceId', keep(stringOrUndefined(attributes.trace_id), TRACE_ID)),
     ...withField(
@@ -249,6 +251,8 @@ const TRACE_ID = EventMetadata.shape.traceId;
 const EXCEPTION_ID = EventMetadata.shape.exceptionIds.unwrap().element;
 const REDACT_DEGRADED_TO = EventMetadata.shape.redactDegradedTo.unwrap();
 const SCAN_INCOMPLETE = EventMetadata.shape.scanIncomplete.unwrap();
+const TOOL_USE_ID = EventMetadata.shape.toolUseId.unwrap();
+const ORIGIN = EventMetadata.shape.origin.unwrap();
 
 function isoOrUndefined(epochMs: number): string | undefined {
   if (!Number.isFinite(epochMs)) return undefined;

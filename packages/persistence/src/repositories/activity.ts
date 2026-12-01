@@ -135,6 +135,8 @@ const DB_EVENT_TYPE_TO_KIND: Partial<Record<string, AuditEventKind>> = {
   share: 'share',
   permission: 'permission',
   commit: 'commit',
+  git_commit: 'commit',
+  model_refusal: 'refusal',
   error: 'error',
   active: 'active',
 };
@@ -275,6 +277,29 @@ interface TimelineRow {
   content_expired_at: number | null;
 }
 
+// json_extract gives an object or array as its JSON text, so the stored type is
+// what tells a string from a malformed attribute.
+function textAttributeSql(row: string, name: string): string {
+  return `CASE WHEN json_type(${row}.attributes, '$.${name}') = 'text'
+            THEN nullif(json_extract(${row}.attributes, '$.${name}'), '') END`;
+}
+
+// The title and detail of a row that is described by its attributes alone. The
+// timeline renders them and the session search matches them.
+function recordTitleSql(row: string): string {
+  return `CASE ${row}.event_type
+    WHEN 'git_commit' THEN 'Commit' || coalesce(' ' || substr(${textAttributeSql(row, 'commit')}, 1, 9), '')
+    WHEN 'model_refusal' THEN 'Model refused' || coalesce(': ' || ${textAttributeSql(row, 'model')}, '')
+  END`;
+}
+
+function recordDetailSql(row: string): string {
+  return `CASE ${row}.event_type
+    WHEN 'git_commit' THEN ${textAttributeSql(row, 'kind')}
+    WHEN 'model_refusal' THEN ${textAttributeSql(row, 'refusal_seam')}
+  END`;
+}
+
 /** Map one raw timeline row onto the contract AuditEvent, or null when its
  * event_type has no timeline kind (structural rows). severity/link fall back to
  * null on an out-of-enum value — never throws on a malformed attribute. */
@@ -314,9 +339,11 @@ const TIMELINE_COLUMNS = `
   id,
   event_type,
   started_at,
-  coalesce(content, json_extract(attributes, '$.tool_name')) AS title,
+  CASE WHEN event_type IN ('git_commit', 'model_refusal') THEN ${recordTitleSql('audit_events')}
+       ELSE coalesce(content, json_extract(attributes, '$.tool_name')) END AS title,
   content_expired_at,
-  coalesce(json_extract(attributes, '$.detail'), json_extract(attributes, '$.target')) AS detail,
+  CASE WHEN event_type IN ('git_commit', 'model_refusal') THEN ${recordDetailSql('audit_events')}
+       ELSE coalesce(json_extract(attributes, '$.detail'), json_extract(attributes, '$.target')) END AS detail,
   coalesce(json_extract(attributes, '$.tool_name'), json_extract(attributes, '$.tool')) AS tool,
   json_extract(attributes, '$.severity') AS severity,
   json_extract(attributes, '$.link') AS link,
@@ -635,8 +662,10 @@ export class SqliteActivityRepository implements ActivityReadPort {
       // it: `$.detail` alone matches no `tool_call` at all (that bag carries
       // `target`, the masked WebFetch url / Bash command, and no `content`), so
       // a search for a command or a url found nothing while the timeline showed
-      // it. The two expressions have to move together — if one grows a field,
-      // so does the other.
+      // it. A commit or refusal row is searched by the title and detail the
+      // timeline composes for it, and a commit also by its whole sha. The two
+      // expressions have to move together — if one grows a field, so does the
+      // other.
       conditions.push(
         `(content LIKE ? ESCAPE '\\'
           OR json_extract(attributes, '$.project') LIKE ? ESCAPE '\\'
@@ -647,9 +676,18 @@ export class SqliteActivityRepository implements ActivityReadPort {
             WHERE d.root_session_id = audit_events.id
               AND (d.content LIKE ? ESCAPE '\\'
                    OR coalesce(json_extract(d.attributes, '$.detail'),
-                               json_extract(d.attributes, '$.target')) LIKE ? ESCAPE '\\')))`,
+                               json_extract(d.attributes, '$.target')) LIKE ? ESCAPE '\\'
+                   OR CASE d.event_type
+                        WHEN 'git_commit' THEN
+                          ${recordTitleSql('d')} LIKE ? ESCAPE '\\'
+                          OR ${textAttributeSql('d', 'commit')} LIKE ? ESCAPE '\\'
+                          OR ${recordDetailSql('d')} LIKE ? ESCAPE '\\'
+                        WHEN 'model_refusal' THEN
+                          ${recordTitleSql('d')} LIKE ? ESCAPE '\\'
+                          OR ${recordDetailSql('d')} LIKE ? ESCAPE '\\'
+                      END)))`,
       );
-      params.push(pattern, pattern, pattern, pattern, pattern, pattern);
+      params.push(...Array<string>(11).fill(pattern));
     }
     // Zero-activity sessions matching the filters so far (range/harness/q, no
     // cursor — the count is page-independent). Always reported, so the UI's
@@ -830,7 +868,7 @@ export class SqliteActivityRepository implements ActivityReadPort {
     const commits = countScalar(
       this.db,
       `SELECT count(*) AS n FROM audit_events INDEXED BY idx_audit_session
-           WHERE root_session_id = ? AND event_type = 'commit'`,
+           WHERE root_session_id = ? AND event_type IN ('commit', 'git_commit')`,
       [sessionId],
     );
 

@@ -206,3 +206,41 @@ test('a row is scanned in the session cwd', async ($, on) => {
 
   expect(asked[0]?.stdin).toMatchObject({ cwd: SESSION_CWD });
 });
+
+test('each tool_result block of a row hands the helper its own call id', async ($, on) => {
+  redactSecrets(on);
+  const appended = store(on);
+  const asked = helper(on, pointerReply);
+
+  await $.session.append({
+    ...row('tool-result', ''),
+    message: {
+      type: 'user',
+      role: 'user',
+      content: [
+        { type: 'tool_result', tool_use_id: 'toolu_a', content: `a ${SECRET}` },
+        {
+          type: 'tool_result',
+          tool_use_id: 'toolu_b',
+          content: [{ type: 'text', text: `b ${SECRET}` }],
+        },
+      ],
+    },
+  });
+
+  expect(appended()).toHaveLength(1);
+  expect(asked.map((a) => a.stdin.row)).toEqual([
+    { door: 'tool-result', tool_use_id: 'toolu_a' },
+    { door: 'tool-result', tool_use_id: 'toolu_b' },
+  ]);
+});
+
+test('a text block of a non tool-result row sends no call id', async ($, on) => {
+  redactSecrets(on);
+  const asked = helper(on, pointerReply);
+  store(on);
+
+  await $.session.append(row('attachment', `key=${SECRET}`));
+
+  expect(asked[0]?.stdin.row).toEqual({ door: 'attachment' });
+});

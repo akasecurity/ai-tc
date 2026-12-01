@@ -13,9 +13,10 @@
  *
  * stdin:  {"v":1,"text":"<prompt>","sessionId":"...","cwd":"..."}
  *         or, for a conversation row the session.append backstop found a value
- *         in, {"v":1,"row":{"door":"attachment"},"text":"<block>",...}. A row is
- *         recorded as a `response` (only when it has findings, like PostToolUse),
- *         never as a prompt, leaves no prompt handoff, and carries no model note.
+ *         in, {"v":1,"row":{"door":"attachment"},"text":"<block>",...}. A
+ *         tool-result row also carries `tool_use_id`. A row is recorded as a
+ *         `response` (only when it has findings, like PostToolUse), never as a
+ *         prompt, leaves no prompt handoff, and carries no model note.
  * stdout: {"v":1,"text":"<rewritten prompt>","note":"<model note>"|null}
  * Exit 1 with nothing on stdout means "no rewrite": the mod then lets the
  * prompt through unchanged and the command hook decides it as it always did.
@@ -31,8 +32,18 @@
 import { redact } from '@akasecurity/detections';
 import { readHookCaptureSettings, toolOutputForwardFor } from '@akasecurity/plugin-runtime';
 import type { CaptureResult } from '@akasecurity/plugin-sdk';
-import { createPluginRuntime, createVaultGlue, loadConfig } from '@akasecurity/plugin-sdk';
-import type { ModFinding, ModFindingWhere } from '@akasecurity/schema';
+import {
+  createPluginRuntime,
+  createVaultGlue,
+  loadConfig,
+  toolUseIdOf,
+} from '@akasecurity/plugin-sdk';
+import type {
+  CaptureOrigin,
+  EventMetadata,
+  ModFinding,
+  ModFindingWhere,
+} from '@akasecurity/schema';
 import { isVaultConsentValid, SOURCE_TOOL } from '@akasecurity/schema';
 
 import { pastedCredentialNote, swapPastedCredentialsOnMachine } from '../credentials/pasted.ts';
@@ -60,6 +71,15 @@ function whereOfRow(door: string, agentId: string | undefined): ModFindingWhere 
   if (door === 'tool-result') return 'tool-output';
   if (door === 'attachment') return 'attachment';
   return 'memory';
+}
+
+// Who wrote a conversation row, from the door the mod found it at. A subagent's
+// own tool results and replies keep the door's origin; its other rows are its.
+function originOfRow(door: string, agentId: string | undefined): CaptureOrigin {
+  if (door === 'tool-result') return 'tool_output';
+  if (door === 'response') return 'assistant';
+  if (agentId !== undefined) return 'subagent';
+  return 'context';
 }
 
 // `[[aka:<category>:...]]` -> the category segment. Callers pass only tokens the
@@ -119,9 +139,12 @@ async function forwardToolResult(
     const metadata = baseMetadata(hookInput) ?? {};
     const tool = getString(row, 'tool');
     if (tool !== undefined) metadata.toolName = tool;
+    metadata.origin = 'tool_output';
+    const toolUseId = toolUseIdOf(row.tool_use_id);
+    if (toolUseId !== undefined) metadata.toolUseId = toolUseId;
     const deferred = await captureDeferredStamped(
       runtime,
-      { kind: 'response', sourceTool: SOURCE_TOOL.ClaudeCode, text, metadata },
+      { kind: 'response', sourceTool: SOURCE_TOOL.ClaudeCode, text, metadata, repoKey },
       stampFor(opened.gateway, account, repoKey),
       {
         persist: 'with-findings',
@@ -161,6 +184,7 @@ async function tokenize(stdin: string): Promise<HelperRun> {
     session_id: sessionId,
     cwd: getString(input, 'cwd'),
   };
+  const repoKey = captureScopeKey(hookInput);
   const config = loadConfig();
   const opened = openGateway(config);
   if (opened.gateway === null) return { code: 1, stdout: '' };
@@ -181,6 +205,20 @@ async function tokenize(stdin: string): Promise<HelperRun> {
     cwd: getString(input, 'cwd'),
   });
   let answer: { text: string; note: string | null; findings: ModFinding[] } | null;
+  const rowMetadata = (): EventMetadata | undefined => {
+    const metadata = baseMetadata(hookInput);
+    if (!isRow || rowDoor === undefined) return metadata;
+    const agentId = getString(rowInput as Record<string, unknown>, 'agentId');
+    const toolUseId =
+      rowDoor === 'tool-result'
+        ? toolUseIdOf((rowInput as Record<string, unknown>).tool_use_id)
+        : undefined;
+    return {
+      ...metadata,
+      origin: originOfRow(rowDoor, agentId),
+      ...(toolUseId === undefined ? {} : { toolUseId }),
+    };
+  };
   const decideText = (subject: string) =>
     captureDeferredStamped(
       runtime,
@@ -188,9 +226,10 @@ async function tokenize(stdin: string): Promise<HelperRun> {
         kind: isRow ? 'response' : 'prompt',
         sourceTool: SOURCE_TOOL.ClaudeCode,
         text: subject,
-        metadata: baseMetadata(hookInput),
+        metadata: rowMetadata(),
+        repoKey,
       },
-      stampFor(opened.gateway, account, captureScopeKey(hookInput)),
+      stampFor(opened.gateway, account, repoKey),
       isRow ? { persist: 'with-findings' } : undefined,
     );
   try {

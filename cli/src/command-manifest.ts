@@ -46,6 +46,15 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
   },
   { name: 'stats', summary: 'Print findings / enforcement / detections from the local store' },
   {
+    name: 'findings',
+    argHint: 'prune [--apply]',
+    summary: 'Delete findings the current rules and folder scan do not produce',
+    args: ['prune', '--yes', '--skipped-dirs', '--keep'],
+    flags: [
+      { name: '--apply', summary: 'Delete them after a confirmation; without it, only report.' },
+    ],
+  },
+  {
     name: 'detections',
     argHint: '[update|unquarantine]',
     summary: 'List installed detection packs + available updates (updates are manual)',
@@ -66,6 +75,11 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
     name: 'exception',
     summary: 'Manage detection exceptions (approve, add, list, show, revoke, rotate-key)',
     args: ['approve', 'add', 'list', 'show', 'revoke', 'rotate-key'],
+  },
+  {
+    name: 'allow',
+    summary: 'Allow your own data through: your identity, email domain, or fixture paths',
+    args: ['me', 'domain', 'path', 'list', 'show', 'revoke'],
   },
   {
     name: 'vault',

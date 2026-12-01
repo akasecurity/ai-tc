@@ -316,7 +316,12 @@ export {
   RecommendedActionsCardView,
   type RecommendedActionsView,
 } from './security/RecommendedActionsCardView.tsx';
-export { ScanCoverageCardView, type ScanCoverageView } from './security/ScanCoverageCardView.tsx';
+export {
+  ScanCoverageCardView,
+  type ScanCoverageRow,
+  type ScanCoverageSection,
+  type ScanCoverageView,
+} from './security/ScanCoverageCardView.tsx';
 export { SeverityCardView, type SeveritySummaryView } from './security/SeverityCardView.tsx';
 export { SPLIT_STATUS_COLUMNS, statusHrefKey } from './security/status-columns.ts';
 export {
@@ -345,8 +350,18 @@ export {
   type ApproveSubmission,
 } from './exceptions/ApproveExceptionDialog.tsx';
 export { ScopePicker, StateTag, StateTagFor } from './exceptions/atoms.tsx';
-export { BlockedLedgerView, type BlockedLedgerViewProps } from './exceptions/BlockedLedgerView.tsx';
+export {
+  type BlockedLedgerSelection,
+  BlockedLedgerView,
+  type BlockedLedgerViewProps,
+} from './exceptions/BlockedLedgerView.tsx';
 export { BlockedWindowSelect } from './exceptions/BlockedWindowSelect.tsx';
+export {
+  BulkApproveExceptionsDialog,
+  type BulkApproveExceptionsDialogProps,
+  type BulkApproveFailure,
+  type BulkApproveSubmission,
+} from './exceptions/BulkApproveExceptionsDialog.tsx';
 export {
   ExceptionDetailView,
   type ExceptionDetailViewProps,
@@ -376,6 +391,35 @@ export {
   RotateKeyDialog,
   type RotateKeyDialogProps,
 } from './exceptions/RotateKeyDialog.tsx';
+
+// Allow rules views — props-driven (no data fetching); the web twin of the
+// `aka allow` verbs.
+export {
+  AddAllowRuleForm,
+  type AddAllowRuleFormProps,
+  type AddAllowRuleSubmission,
+} from './allow-rules/AddAllowRuleForm.tsx';
+export {
+  AllowRuleDetailView,
+  type AllowRuleDetailViewProps,
+} from './allow-rules/AllowRuleDetailView.tsx';
+export {
+  AllowRulesTableView,
+  type AllowRulesTableViewProps,
+} from './allow-rules/AllowRulesTableView.tsx';
+export { AllowRuleStateTag } from './allow-rules/atoms.tsx';
+export {
+  ALLOW_RULE_KIND_LABEL,
+  ALLOW_RULE_KINDS,
+  ALLOW_RULE_STATE_TONE,
+  ALLOW_RULE_VIA_LABEL,
+  type AllowRuleState,
+  allowRuleState,
+  IDENTITY_ATTRIBUTE_LABEL,
+  PATH_RULE_CATEGORIES,
+  PATH_RULE_CATEGORY_LABEL,
+  type PathRuleCategory,
+} from './allow-rules/meta.ts';
 
 // Vault views — props-driven (no data fetching); the raw-free register of
 // vaulted values, the same-machine reuse signal, and the de-reference audit

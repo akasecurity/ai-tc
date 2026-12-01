@@ -1,0 +1,80 @@
+import * as z from 'zod';
+
+import { ActionTaken, Severity } from './finding.ts';
+
+export const TranscriptStepKind = z.enum([
+  'user',
+  'context',
+  'subagent_report',
+  'assistant',
+  'tool',
+  'edit',
+  'commit',
+  'refusal',
+  'other',
+]);
+export type TranscriptStepKind = z.infer<typeof TranscriptStepKind>;
+
+// Why a part has no text. `not_held` is a store that keeps no capture text at
+// all, which says nothing about whether the text was recorded elsewhere.
+export const TranscriptAbsence = z.enum(['not_recorded', 'expired', 'not_held']);
+export type TranscriptAbsence = z.infer<typeof TranscriptAbsence>;
+
+export const TranscriptPart = z.object({
+  role: z.enum(['input', 'output']),
+  text: z.string().nullable(),
+  absence: TranscriptAbsence.nullable(),
+  /** The length of the whole text when `text` is only its start. */
+  truncatedFrom: z.number().int().nonnegative().nullable(),
+  /**
+   * `context` marks the injected text that precedes what the person typed, and
+   * `target` what a call row says the call acted on, as opposed to its captured
+   * input.
+   */
+  label: z.enum(['context', 'target']).nullable(),
+  format: z.enum(['text', 'patch']),
+});
+export type TranscriptPart = z.infer<typeof TranscriptPart>;
+
+export const TranscriptFinding = z.object({
+  findingId: z.string(),
+  ruleId: z.string(),
+  name: z.string(),
+  severity: Severity,
+  action: ActionTaken,
+});
+export type TranscriptFinding = z.infer<typeof TranscriptFinding>;
+
+export const TranscriptStep = z.object({
+  id: z.string(),
+  occurredAt: z.iso.datetime(),
+  kind: TranscriptStepKind,
+  tool: z.string().nullable(),
+  status: z.enum(['ok', 'error', 'unknown']),
+  filePath: z.string().nullable(),
+  parts: z.array(TranscriptPart),
+  findings: z.array(TranscriptFinding),
+  /** An exception applied to some row of this step; it names no finding. */
+  exceptionApplied: z.boolean(),
+  sourceEventIds: z.array(z.string()),
+});
+export type TranscriptStep = z.infer<typeof TranscriptStep>;
+
+export const TranscriptTurn = z.object({
+  id: z.string(),
+  startedAt: z.iso.datetime(),
+  endedAt: z.iso.datetime(),
+  /** The step that opens the turn. It is not repeated in `steps`. */
+  opener: TranscriptStep.nullable(),
+  steps: z.array(TranscriptStep),
+  findingCount: z.number().int().nonnegative(),
+  /** The turn runs past a page edge. */
+  continued: z.boolean(),
+});
+export type TranscriptTurn = z.infer<typeof TranscriptTurn>;
+
+export const TranscriptPage = z.object({
+  turns: z.array(TranscriptTurn),
+  nextCursor: z.string().nullable(),
+});
+export type TranscriptPage = z.infer<typeof TranscriptPage>;

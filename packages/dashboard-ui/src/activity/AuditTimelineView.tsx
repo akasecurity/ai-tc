@@ -5,7 +5,7 @@ import { Badge, Button, cn, SeverityBadge } from '@akasecurity/ui-kit';
 
 import { AlertIcon, ArrowUpRightIcon, ShieldCheckIcon } from '../shared/icons.tsx';
 import { eventTime } from './format.ts';
-import { EVENT_META, LINK_LABEL, TOOL_META } from './meta.ts';
+import { EVENT_META, LINK_LABEL, TOOL_META, UNKNOWN_EVENT_META } from './meta.ts';
 
 /**
  * Host-supplied href builder for an event's cross-referencing deep link
@@ -28,7 +28,8 @@ function EventRow({
   linkHref?: BuildActivityLinkHref;
   locale: string;
 }) {
-  const meta = EVENT_META[event.kind];
+  // A newer backend can send a kind this build has no entry for.
+  const meta = Object.hasOwn(EVENT_META, event.kind) ? EVENT_META[event.kind] : UNKNOWN_EVENT_META;
   const Icon =
     event.kind === 'tool' && event.tool ? (TOOL_META[event.tool] ?? meta.icon) : meta.icon;
   const pulse = event.kind === 'active';

@@ -32,6 +32,9 @@ import {
 import { defaultWorkspaceSettings, PRODUCT_NAME, PRODUCT_TAGLINE } from '@akasecurity/schema';
 
 import { HOME_OPTION, homeBase } from '../lib/args.ts';
+import type { Prompter } from '../lib/prompter.ts';
+import { terminalPrompter } from '../lib/prompter.ts';
+import { promptIdentityRules } from './allow.ts';
 import { runPlugins } from './plugins.ts';
 
 // The init plugin-offer copy, built from the canonical product identity single-sourced
@@ -229,7 +232,12 @@ function existsAsNonDirectory(path: string): boolean {
 // re-running re-applies no migration and re-seeds nothing. Also checks for the
 // Claude Code plugin — the default install path — and offers to add it via the
 // marketplace when it's missing, so a CLI-first install ends up with both.
-export async function runInit(argv: string[]): Promise<void> {
+export interface InitDeps {
+  // The terminal the "who you are" step asks on. Omitted, the real one.
+  identityPrompter?: Prompter | undefined;
+}
+
+export async function runInit(argv: string[], deps: InitDeps = {}): Promise<void> {
   const { values } = parseArgs({
     args: argv,
     options: { ...HOME_OPTION, yes: { type: 'boolean', short: 'y' } },
@@ -327,6 +335,39 @@ export async function runInit(argv: string[]): Promise<void> {
   );
 
   await offerPluginInstall(values.yes === true);
+  if (values.yes !== true)
+    await offerIdentityStep(home, deps.identityPrompter ?? terminalPrompter());
+}
+
+// Offers to write identity allow rules, so the person's own email, phone, name
+// and address stop being redacted from the agent and counted as findings. Only
+// on a terminal, and only while no identity rule exists yet.
+async function offerIdentityStep(home: string, io: Prompter): Promise<void> {
+  if (!io.isInteractive) return;
+  const dir = dataDir(home);
+  const db = openLocalDatabase(dir);
+  try {
+    const rules = await db.allowRules.list();
+    if (rules.some((rule) => rule.matcher.kind === 'identity')) return;
+    const answer = (
+      await io.ask(
+        '\nTell AKA who you are, so your own email, phone, name and address are not redacted or counted? [y/N] ',
+      )
+    )
+      .trim()
+      .toLowerCase();
+    if (answer !== 'y' && answer !== 'yes') {
+      io.out("Skipped. Run 'aka allow me' any time.\n");
+      return;
+    }
+    await promptIdentityRules(db, dir, io, {
+      attributes: ['email', 'phone', 'name', 'address'],
+      conditions: null,
+      createdVia: 'cli-init',
+    });
+  } finally {
+    db.close();
+  }
 }
 
 // The CLI alone only scans on demand (`aka scan`) — it doesn't see live agent

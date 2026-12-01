@@ -3,13 +3,17 @@
 import { userInfo } from 'node:os';
 
 import { maskMatch, scan } from '@akasecurity/detections';
-import type { CreateExceptionInput, FingerprintKey } from '@akasecurity/persistence';
+import type {
+  CreateExceptionInput,
+  CreateManyExceptionResult,
+  FingerprintKey,
+} from '@akasecurity/persistence';
 import {
   BLOCKED_DETECTIONS_RETENTION_MS,
   createKeyProvider,
   dataDir,
   DuplicateActiveExceptionError,
-  fingerprintValue,
+  grantFingerprint,
   isCurrentKeyVersion,
   keysDir,
   loadOrCreateFingerprintKey,
@@ -17,12 +21,15 @@ import {
   readWorkspaceSettings,
   rotateFingerprintKey,
   SecretVault,
+  typedRepoKey,
 } from '@akasecurity/persistence';
 import type {
   ActionInputFailure,
   AddExceptionInput,
+  ApproveBlockedBatchInput,
   ApproveBlockedInput,
   BlockedDetection,
+  ExceptionConditions,
   GrantRevealInput,
   PointerDescriptor,
   PointerIdentity,
@@ -31,10 +38,12 @@ import type {
 } from '@akasecurity/schema';
 import {
   AddExceptionInput as AddExceptionInputSchema,
+  ApproveBlockedBatchInput as ApproveBlockedBatchInputSchema,
   ApproveBlockedInput as ApproveBlockedInputSchema,
   DetectionCategory,
   DismissMethod,
   GrantRevealInput as GrantRevealInputSchema,
+  isRepoShapedScopeKey,
   isVaultConsentValid,
   parseActionInput,
   PointerToken,
@@ -151,22 +160,28 @@ function resolveMethod(raw: string | undefined): DismissMethod | null | { error:
     : { error: `The reason must be one of ${DismissMethod.options.join(', ')}.` };
 }
 
-function createGrant(input: CreateExceptionInput): Promise<ActionResult> {
-  return db()
-    .exceptions.create(input)
-    .then(() => {
-      revalidatePath('/exceptions');
-      return { ok: true };
-    })
-    .catch((err: unknown) => {
-      if (err instanceof DuplicateActiveExceptionError) {
-        return {
-          ok: false,
-          error: 'An active exception for this value already exists — revoke it first.',
-        };
-      }
-      return { ok: false, error: 'Could not create the exception.' };
-    });
+// Matched on the error's code as well as its class: the Next server bundle can
+// hold a second copy of the persistence module, and an error thrown from one
+// copy is not an instance of the other copy's class.
+function isDuplicateActiveException(err: unknown): boolean {
+  return (
+    err instanceof DuplicateActiveExceptionError ||
+    (err as { code?: unknown } | null)?.code === 'duplicate-active-exception'
+  );
+}
+
+const DUPLICATE_ERROR = 'An active exception for this value already exists — revoke it first.';
+const BATCH_NOT_WRITTEN_ERROR = 'Could not write the exceptions; none were granted.';
+
+async function createGrant(input: CreateExceptionInput): Promise<ActionResult> {
+  try {
+    await db().exceptions.create(input);
+  } catch (err) {
+    if (isDuplicateActiveException(err)) return { ok: false, error: DUPLICATE_ERROR };
+    return { ok: false, error: 'Could not create the exception.' };
+  }
+  revalidatePath('/exceptions');
+  return { ok: true };
 }
 
 /**
@@ -177,17 +192,69 @@ function createGrant(input: CreateExceptionInput): Promise<ActionResult> {
  * a key version that is no longer current is refused: the grant could never
  * match.
  */
+interface GrantTerms {
+  scope: ResolvedScope;
+  reason: string;
+  method: DismissMethod | null;
+}
+
+function resolveGrantTerms(input: {
+  scope: string;
+  reason: string;
+  method?: string | undefined;
+}): GrantTerms | { error: string } {
+  const reason = input.reason.trim();
+  if (reason === '') return { error: 'A reason is required — it is the audit trail.' };
+  const scope = resolveScope(input.scope);
+  if ('error' in scope) return { error: scope.error };
+  const method = resolveMethod(input.method);
+  if (method !== null && typeof method === 'object') return { error: method.error };
+  return { scope, reason, method };
+}
+
+// The ledger row carries the fingerprint computed when the hook blocked the
+// value, under whichever key version was live then. Enforcement fingerprints
+// under the CURRENT key and the bundle query is scoped to it, so a grant minted
+// from a rotated-away (or deleted) key could never match.
+function staleKeyRefusal(entry: BlockedDetection, key: FingerprintKey | null): string | null {
+  if (isCurrentKeyVersion(key, entry.keyVersion)) return null;
+  return key === null
+    ? 'The exception key file is missing, so the fingerprint recorded for this detection can no longer be matched. Trigger the detection again.'
+    : `That detection was blocked under fingerprint key v${String(entry.keyVersion)}; the key is now v${String(key.version)}, so a grant from it could never match. Trigger the detection again.`;
+}
+
+const LEDGER_EXPIRED_ERROR =
+  'That blocked detection has expired from the ledger — trigger it again.';
+const PERMANENT_CONFIRMATION_ERROR =
+  'Permanent grants require retyping the masked value exactly as shown.';
+
+function grantFromEntry(
+  entry: BlockedDetection,
+  terms: GrantTerms,
+  conditions: ExceptionConditions | null = null,
+): CreateExceptionInput {
+  return {
+    ruleId: entry.ruleId,
+    category: entry.category,
+    valueFingerprint: entry.valueFingerprint,
+    keyVersion: entry.keyVersion,
+    maskedValue: entry.maskedValue,
+    ...terms.scope,
+    justification: terms.reason,
+    method: terms.method,
+    conditions,
+    createdBy: resolveCreatedBy(),
+    createdVia: 'web-approve',
+  };
+}
+
 export async function approveBlocked(raw: ApproveBlockedInput): Promise<ActionResult> {
   const parsed = parseActionInput(ApproveBlockedInputSchema, raw);
   if (!parsed.ok) return { ok: false, error: malformedInput(parsed) };
   const input = parsed.data;
 
-  const reason = input.reason.trim();
-  if (reason === '') return { ok: false, error: 'A reason is required — it is the audit trail.' };
-  const scope = resolveScope(input.scope);
-  if ('error' in scope) return { ok: false, error: scope.error };
-  const method = resolveMethod(input.method);
-  if (method !== null && typeof method === 'object') return { ok: false, error: method.error };
+  const terms = resolveGrantTerms(input);
+  if ('error' in terms) return { ok: false, error: terms.error };
 
   // Looked up against the full retention window, not just the UI's currently
   // selected lookback — approving a row the user can see must not depend on
@@ -200,20 +267,8 @@ export async function approveBlocked(raw: ApproveBlockedInput): Promise<ActionRe
   } catch {
     return { ok: false, error: STORE_ERROR };
   }
-  if (!entry) {
-    return {
-      ok: false,
-      error: 'That blocked detection has expired from the ledger — trigger it again.',
-    };
-  }
+  if (!entry) return { ok: false, error: LEDGER_EXPIRED_ERROR };
 
-  // The ledger row carries the fingerprint computed when the hook blocked the
-  // value, under whichever key version was live then. Enforcement fingerprints
-  // under the CURRENT key and the bundle query is scoped to it, so a grant
-  // minted from a rotated-away (or deleted) key could never match. Reject
-  // rather than write a grant that is inert the moment it is created — the
-  // ledger outlives a rotation, so this is one click away.
-  //
   // Checked BEFORE the confirmation gate on purpose: an unusable row is
   // unusable whatever the user types, and asking someone to retype a masked
   // value only to then refuse the grant is worse than refusing it up front.
@@ -223,36 +278,125 @@ export async function approveBlocked(raw: ApproveBlockedInput): Promise<ActionRe
   } catch (err) {
     return { ok: false, error: keyAccessError(err) };
   }
-  if (!isCurrentKeyVersion(key, entry.keyVersion)) {
-    return {
-      ok: false,
-      error:
-        key === null
-          ? 'The exception key file is missing, so the fingerprint recorded for this detection can no longer be matched. Trigger the detection again.'
-          : `That detection was blocked under fingerprint key v${String(entry.keyVersion)}; the key is now v${String(key.version)}, so a grant from it could never match. Trigger the detection again.`,
-    };
+  const stale = staleKeyRefusal(entry, key);
+  if (stale !== null) return { ok: false, error: stale };
+
+  if (terms.scope.scope === 'permanent' && input.confirmation !== entry.maskedValue) {
+    return { ok: false, error: PERMANENT_CONFIRMATION_ERROR };
   }
 
-  if (scope.scope === 'permanent' && input.confirmation !== entry.maskedValue) {
-    return {
-      ok: false,
-      error: 'Permanent grants require retyping the masked value exactly as shown.',
-    };
+  let conditions: ExceptionConditions | null = null;
+  if (input.where === 'blocked-repo') {
+    if (entry.repo === null || !isRepoShapedScopeKey(entry.repo)) {
+      return {
+        ok: false,
+        error:
+          'No repository is recorded for that detection, so there is no repository to scope the grant to.',
+      };
+    }
+    conditions = { repo: entry.repo };
   }
 
-  return createGrant({
-    ruleId: entry.ruleId,
-    category: entry.category,
-    valueFingerprint: entry.valueFingerprint,
-    keyVersion: entry.keyVersion,
-    maskedValue: entry.maskedValue,
-    ...scope,
-    justification: reason,
-    method,
-    conditions: null,
-    createdBy: resolveCreatedBy(),
-    createdVia: 'web-approve',
+  return createGrant(grantFromEntry(entry, terms, conditions));
+}
+
+export interface BatchApproveFailure {
+  reference: string;
+  error: string;
+}
+
+export interface BatchApproveResult {
+  /** True only when every requested reference was granted. */
+  ok: boolean;
+  /** A refusal of the whole request, before any row was considered. */
+  error?: string;
+  granted: string[];
+  failures: BatchApproveFailure[];
+}
+
+/**
+ * Grant one set of terms to several blocked-ledger rows. Each row is checked on
+ * its own exactly as `approveBlocked` checks one, and a row that fails does not
+ * stop the others: the result names every reference granted and every one
+ * refused, with its reason. Rows of the same rule and value share one grant.
+ */
+export async function approveBlockedBatch(
+  raw: ApproveBlockedBatchInput,
+): Promise<BatchApproveResult> {
+  const refuse = (error: string): BatchApproveResult => ({
+    ok: false,
+    error,
+    granted: [],
+    failures: [],
   });
+  const parsed = parseActionInput(ApproveBlockedBatchInputSchema, raw);
+  if (!parsed.ok) return refuse(malformedInput(parsed));
+  const input = parsed.data;
+
+  const terms = resolveGrantTerms(input);
+  if ('error' in terms) return refuse(terms.error);
+
+  let ledger: Map<string, BlockedDetection>;
+  try {
+    const rows = await db().exceptions.recentBlocked(BLOCKED_DETECTIONS_RETENTION_MS);
+    ledger = new Map(rows.map((b) => [b.reference, b]));
+  } catch {
+    return refuse(STORE_ERROR);
+  }
+  let key: FingerprintKey | null;
+  try {
+    key = readFingerprintKey(dataDir());
+  } catch (err) {
+    return refuse(keyAccessError(err));
+  }
+
+  const granted: string[] = [];
+  const failures: BatchApproveFailure[] = [];
+  // Several ledger rows can record the same value; the first one creates the
+  // grant and the rest share its outcome rather than tripping the duplicate
+  // guard against a grant made a moment earlier in this same request.
+  const byValue = new Map<string, { entry: BlockedDetection; references: string[] }>();
+
+  for (const reference of new Set(input.references)) {
+    const entry = ledger.get(reference);
+    if (!entry) {
+      failures.push({ reference, error: LEDGER_EXPIRED_ERROR });
+      continue;
+    }
+    const stale = staleKeyRefusal(entry, key);
+    if (stale !== null) {
+      failures.push({ reference, error: stale });
+      continue;
+    }
+    if (
+      terms.scope.scope === 'permanent' &&
+      input.confirmations?.[reference] !== entry.maskedValue
+    ) {
+      failures.push({ reference, error: PERMANENT_CONFIRMATION_ERROR });
+      continue;
+    }
+    const valueKey = `${entry.ruleId}\u0000${entry.valueFingerprint}`;
+    const group = byValue.get(valueKey);
+    if (group) group.references.push(reference);
+    else byValue.set(valueKey, { entry, references: [reference] });
+  }
+
+  const groups = [...byValue.values()];
+  let results: CreateManyExceptionResult[];
+  try {
+    results = await db().exceptions.createMany(
+      groups.map(({ entry }) => grantFromEntry(entry, terms)),
+    );
+  } catch {
+    return { ok: false, error: BATCH_NOT_WRITTEN_ERROR, granted: [], failures };
+  }
+  for (const [i, { references }] of groups.entries()) {
+    if (results[i]?.ok) granted.push(...references);
+    else failures.push(...references.map((reference) => ({ reference, error: DUPLICATE_ERROR })));
+  }
+
+  if (granted.length > 0) revalidatePath('/exceptions');
+  return { ok: failures.length === 0, granted, failures };
 }
 
 /**
@@ -281,6 +425,16 @@ export async function addException(raw: AddExceptionInput): Promise<ActionResult
   const method = resolveMethod(input.method);
   if (method !== null && typeof method === 'object') return { ok: false, error: method.error };
   if (input.value === '') return { ok: false, error: 'No value supplied — nothing to except.' };
+  const repo = input.repo?.trim() ?? '';
+  const repoKey = repo === '' ? undefined : typedRepoKey(repo);
+  if (repo !== '' && repoKey === undefined) {
+    return {
+      ok: false,
+      error:
+        'Name one repository: a clone URL, or host/owner/name such as github.com/acme/payments.',
+    };
+  }
+  const conditions: ExceptionConditions | null = repoKey === undefined ? null : { repo: repoKey };
   if (scope.scope === 'permanent' && input.confirmation !== input.value) {
     return { ok: false, error: 'Permanent grants require retyping the value exactly.' };
   }
@@ -333,7 +487,7 @@ export async function addException(raw: AddExceptionInput): Promise<ActionResult
     return { ok: false, error: keyAccessError(err) };
   }
   const grant = {
-    valueFingerprint: fingerprintValue(key, span),
+    valueFingerprint: grantFingerprint(key, rule.id, span),
     keyVersion: key.version,
     maskedValue: maskMatch(span),
   };
@@ -345,7 +499,7 @@ export async function addException(raw: AddExceptionInput): Promise<ActionResult
     ...scope,
     justification: reason,
     method,
-    conditions: null,
+    conditions,
     createdBy: resolveCreatedBy(),
     createdVia: 'web-add',
   });

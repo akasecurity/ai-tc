@@ -1356,6 +1356,10 @@ export class AttachedDataGateway
     return this.deps.local.consumeException(id);
   }
 
+  async recordAllowRuleUse(ids: readonly string[]): Promise<void> {
+    await this.deps.local.recordAllowRuleUse?.(ids);
+  }
+
   async recentFindings(opts?: { limit?: number }): Promise<FindingView[]> {
     return this.deps.local.recentFindings(opts);
   }

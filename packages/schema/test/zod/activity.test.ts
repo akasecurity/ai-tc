@@ -59,7 +59,7 @@ describe('SessionStatus enum', () => {
 });
 
 describe('AuditEventKind enum', () => {
-  it('accepts all 11 contract kinds', () => {
+  it('accepts all 12 contract kinds', () => {
     for (const v of [
       'session',
       'prompt',
@@ -71,6 +71,7 @@ describe('AuditEventKind enum', () => {
       'permission',
       'commit',
       'error',
+      'refusal',
       'active',
     ]) {
       expect(AuditEventKind.safeParse(v).success).toBe(true);

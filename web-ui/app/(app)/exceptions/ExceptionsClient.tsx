@@ -1,10 +1,16 @@
 'use client';
 
-import type { ApproveSubmission, BlockedWindow } from '@akasecurity/dashboard-ui';
+import type {
+  ApproveSubmission,
+  BlockedWindow,
+  BulkApproveFailure,
+  BulkApproveSubmission,
+} from '@akasecurity/dashboard-ui';
 import {
   ApproveExceptionDialog,
   BlockedLedgerView,
   blockedRowBlockReason,
+  BulkApproveExceptionsDialog,
   ExceptionsTableView,
   PageHead,
   RotateKeyDialog,
@@ -21,7 +27,7 @@ import Link from 'next/link';
 import { useState, useTransition } from 'react';
 
 import { useNavigationTransition } from '../../components/NavigationTransition';
-import { approveBlocked, rotateKey } from './actions';
+import { approveBlocked, approveBlockedBatch, rotateKey } from './actions';
 
 export function ExceptionsClient({
   items,
@@ -33,6 +39,7 @@ export function ExceptionsClient({
   approvableBlocked,
   vaultFingerprints,
   renderedAt,
+  keywordRuleIds = [],
 }: {
   items: ExceptionDescriptor[];
   blocked: BlockedDetectionDescriptor[];
@@ -49,6 +56,8 @@ export function ExceptionsClient({
   vaultFingerprints: { stale: number; total: number };
   /** The instant the server rendered against. */
   renderedAt: number;
+  // Rules whose match is a keyword rather than a value; the approve dialogs say so.
+  keywordRuleIds?: readonly string[];
 }) {
   // Navigation transition (the blocked-window filter, the audit toggle and row
   // navigation) — distinct from the write transition below, which tracks the
@@ -76,6 +85,10 @@ export function ExceptionsClient({
   const now = useRenderClock(renderedAt);
   const [approving, setApproving] = useState<BlockedDetectionDescriptor | null>(null);
   const [rotating, setRotating] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const [bulkApproving, setBulkApproving] = useState<BlockedDetectionDescriptor[] | null>(null);
+  const [bulkFailures, setBulkFailures] = useState<BulkApproveFailure[]>([]);
+  const [bulkOpenings, setBulkOpenings] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [busy, startTransition] = useTransition();
 
@@ -116,6 +129,35 @@ export function ExceptionsClient({
         setError(result.error ?? 'Could not grant the exception.');
       }
     });
+  };
+
+  const submitBulkApprove = (submission: BulkApproveSubmission) => {
+    startTransition(async () => {
+      const result = await approveBlockedBatch(submission);
+      const granted = new Set(result.granted);
+      setSelected((prev) => new Set([...prev].filter((r) => !granted.has(r))));
+      if (result.ok) {
+        setBulkApproving(null);
+        setBulkFailures([]);
+        setError(null);
+        return;
+      }
+      // Keep only the rows still to resolve in the dialog, each with its reason.
+      setBulkApproving((prev) => prev?.filter((b) => !granted.has(b.reference)) ?? null);
+      setBulkFailures(result.failures);
+      setError(
+        result.error ??
+          (result.granted.length > 0
+            ? `Granted ${String(result.granted.length)}; the rows below were not granted.`
+            : 'None of the selected detections could be granted.'),
+      );
+    });
+  };
+
+  const closeBulkApprove = () => {
+    setBulkApproving(null);
+    setBulkFailures([]);
+    setError(null);
   };
 
   const submitRotate = (confirmation: string) => {
@@ -213,6 +255,16 @@ export function ExceptionsClient({
           // act on it.
           blockReason={(row) => blockedRowBlockReason(row, keyState)}
           renderedAt={now}
+          selection={{
+            selected,
+            onChange: setSelected,
+            onApproveSelected: () => {
+              setError(null);
+              setBulkFailures([]);
+              setBulkOpenings((n) => n + 1);
+              setBulkApproving(blocked.filter((b) => selected.has(b.reference)));
+            },
+          }}
         />
       </div>
 
@@ -240,6 +292,21 @@ export function ExceptionsClient({
         onSubmit={submitApprove}
         busy={busy}
         error={error}
+        keywordRule={approving !== null && keywordRuleIds.includes(approving.ruleId)}
+      />
+
+      <BulkApproveExceptionsDialog
+        key={bulkOpenings}
+        entries={bulkApproving ?? []}
+        open={bulkApproving !== null}
+        onOpenChange={(open) => {
+          if (!open) closeBulkApprove();
+        }}
+        onSubmit={submitBulkApprove}
+        keywordRuleIds={keywordRuleIds}
+        busy={busy}
+        error={error}
+        failures={bulkFailures}
       />
 
       <RotateKeyDialog

@@ -108,7 +108,7 @@ async function main(): Promise<void> {
   // verdict), so no key is a coverage gap and never a leak. In a work thread, a
   // Bash call outside an enrolled repository and every apply_patch get the
   // thread's agent key instead. Beside the metadata, never inside it.
-  const scopeKey = codexToolStamp(
+  const { scopeKey, repoKey } = codexToolStamp(
     gateway,
     input,
     toolName,
@@ -128,7 +128,7 @@ async function main(): Promise<void> {
 
       const result = await captureStamped(
         runtime,
-        { kind, sourceTool: SOURCE_TOOL.Codex, text: value, metadata },
+        { kind, sourceTool: SOURCE_TOOL.Codex, text: value, metadata, repoKey },
         scopeKey,
         {
           ...(kind === 'tool_use' ? { persist: 'with-findings' as const } : {}),

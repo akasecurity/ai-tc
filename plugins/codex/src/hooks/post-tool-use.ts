@@ -69,7 +69,7 @@ async function main(): Promise<void> {
   // body names, which this hook does not parse. In a work thread, a result
   // outside an enrolled repository and every apply_patch result get the thread's
   // agent key instead.
-  const scopeKey = codexToolStamp(
+  const { scopeKey, repoKey } = codexToolStamp(
     gateway,
     input,
     rawToolName,
@@ -100,7 +100,7 @@ async function main(): Promise<void> {
       (text) =>
         captureStamped(
           runtime,
-          { kind: 'response', sourceTool: SOURCE_TOOL.Codex, text, metadata },
+          { kind: 'response', sourceTool: SOURCE_TOOL.Codex, text, metadata, repoKey },
           scopeKey,
           { persist: 'with-findings', ...(forward === undefined ? {} : { forward }) },
         ),

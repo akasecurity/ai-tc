@@ -43,6 +43,7 @@ import { claimOnboardingNudge, createPluginRuntime, loadConfig } from '@akasecur
 import { SOURCE_TOOL } from '@akasecurity/schema';
 
 import { threadAccountKey } from './account-stamp.ts';
+import { sessionHoldPromptBlock } from './capture-forward.ts';
 import { HOOK_SCAN_DEADLINE_MS, largeInputBound } from './large-input.ts';
 import { handleProhibitedTurn } from './model-guard.ts';
 import {
@@ -73,6 +74,13 @@ async function main(): Promise<void> {
   // A symlinked store path redirects the corpus without failing anything;
   // say so once per session (stderr, so the stdout contract is untouched).
   warnIfStoreRedirected(config, sessionId);
+  // A session the deployment holds refuses every prompt, whatever it contains
+  // and whether or not the store opens.
+  const held = await sessionHoldPromptBlock(config.dataDir, sessionId);
+  if (held !== null) {
+    await emit(held);
+    return;
+  }
   const metadata = input ? baseMetadata(input) : undefined;
   // Beside the metadata, never inside it: the key is local, the metadata is a
   // wire shape. A prompt names no file, so this is the cwd key, and free:
@@ -126,7 +134,7 @@ async function main(): Promise<void> {
   try {
     result = await captureStamped(
       runtime,
-      { kind: 'prompt', sourceTool: SOURCE_TOOL.Codex, text: prompt, metadata },
+      { kind: 'prompt', sourceTool: SOURCE_TOOL.Codex, text: prompt, metadata, repoKey },
       stampFor(gateway, repoKey, accountKey),
     );
   } finally {

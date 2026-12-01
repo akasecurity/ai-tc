@@ -544,6 +544,19 @@ export function enrollableRepoKey(input: string): string | undefined {
 }
 
 /**
+ * `enrollableRepoKey` for text with no directory to compare it with: a bare key
+ * must also have a dot in its host. `src/acme/payments-api` reads as a key
+ * whose host has none, and is far more often a path. A clone URL names its
+ * host, dotted or not. Pure; no I/O.
+ */
+export function typedRepoKey(input: string): string | undefined {
+  const value = input.trim();
+  const [host = ''] = value.split('/');
+  if (!value.includes(':') && !host.includes('.')) return undefined;
+  return enrollableRepoKey(value);
+}
+
+/**
  * The key a repository stored under the spelling `input` is keyed by NOW, when
  * that differs from the spelling itself — and `undefined` when the spelling is
  * already the key, or names nothing this build can key.

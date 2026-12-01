@@ -253,3 +253,65 @@ describe("tool output forwarding, through the mod's helper", () => {
     });
   });
 });
+
+const userPrompt = (home: string) =>
+  JSON.stringify({
+    prompt: 'list the files here',
+    session_id: 'sess-hold',
+    cwd: home,
+    hook_event_name: 'UserPromptSubmit',
+  });
+
+describe('the session hold, through the built UserPromptSubmit hook', () => {
+  it('blocks the prompt with the deployment reason when the session is held', async () => {
+    await withTempHomeAsync(async (home) => {
+      captureSettings(home, { sessionHold: true });
+      const seen = attach(home, (respond) => {
+        respond(200, { held: true, reason: 'Paused for review.' });
+      });
+      const run = await runHookAsync('user-prompt-submit', userPrompt(home), { env: env(home) });
+      expect(JSON.parse(run.stdout)).toEqual({
+        decision: 'block',
+        reason: 'AKA: Paused for review.',
+      });
+      expect(seen).toEqual(['GET /v1/plugin/sessions/sess-hold/hold']);
+    });
+  });
+
+  it('lets the prompt go on when the session is not held', async () => {
+    await withTempHomeAsync(async (home) => {
+      captureSettings(home, { sessionHold: true });
+      const seen = attach(home, (respond) => {
+        respond(200, { held: false });
+      });
+      const run = await runHookAsync('user-prompt-submit', userPrompt(home), { env: env(home) });
+      expect(run.status).toBe(0);
+      expect(run.stdout).not.toContain('"block"');
+      expect(seen[0]).toBe('GET /v1/plugin/sessions/sess-hold/hold');
+    });
+  });
+
+  it('lets the prompt go on when the deployment does not answer in time', async () => {
+    await withTempHomeAsync(async (home) => {
+      captureSettings(home, { sessionHold: true });
+      const seen = attach(home, () => {
+        // Never answers.
+      });
+      const run = await runHookAsync('user-prompt-submit', userPrompt(home), { env: env(home) });
+      expect(run.status).toBe(0);
+      expect(run.stdout).not.toContain('"block"');
+      expect(seen[0]).toBe('GET /v1/plugin/sessions/sess-hold/hold');
+    });
+  });
+
+  it('asks nothing on a machine that is not attached', async () => {
+    await withTempHomeAsync(async (home) => {
+      captureSettings(home, { sessionHold: true });
+      const before = server.received.length;
+      const run = await runHookAsync('user-prompt-submit', userPrompt(home), { env: env(home) });
+      expect(run.status).toBe(0);
+      expect(run.stdout).not.toContain('"block"');
+      expect(server.received).toHaveLength(before);
+    });
+  });
+});

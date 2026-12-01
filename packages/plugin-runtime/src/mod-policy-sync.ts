@@ -8,6 +8,7 @@ import {
   ruleProbeKey,
 } from '@akasecurity/plugin-sdk';
 import type { PolicyBundle, Rule } from '@akasecurity/schema';
+import { allowRuleCoveredRuleIds } from '@akasecurity/schema';
 
 /**
  * What the effective policy bundle says, in the shape a mod snapshot is built
@@ -25,7 +26,15 @@ export function modPolicyInputFromBundle(bundle: PolicyBundle): ModPolicyInput {
   return {
     rules,
     policies: bundle.policies,
-    exceptionRuleIds: (bundle.exceptions ?? []).map((entry) => entry.ruleId),
+    exceptionRuleIds: [
+      ...(bundle.exceptions ?? []).map((entry) => entry.ruleId),
+      ...(bundle.allowRules ?? []).flatMap((entry) =>
+        allowRuleCoveredRuleIds(
+          entry.matcher,
+          rules ?? bundledDetections().flatMap((pack) => pack.rules),
+        ),
+      ),
+    ],
   };
 }
 

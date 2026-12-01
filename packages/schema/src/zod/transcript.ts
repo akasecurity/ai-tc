@@ -21,6 +21,11 @@ export const TranscriptAbsence = z.enum(['not_recorded', 'expired', 'not_held'])
 export type TranscriptAbsence = z.infer<typeof TranscriptAbsence>;
 
 export const TranscriptPart = z.object({
+  /**
+   * The row the part was read from. An output no row holds has the id of its
+   * step.
+   */
+  eventId: z.string(),
   role: z.enum(['input', 'output']),
   text: z.string().nullable(),
   absence: TranscriptAbsence.nullable(),
@@ -78,3 +83,15 @@ export const TranscriptPage = z.object({
   nextCursor: z.string().nullable(),
 });
 export type TranscriptPage = z.infer<typeof TranscriptPage>;
+
+export const TranscriptPageQuery = z.object({
+  sessionId: z.string().min(1).max(200),
+  cursor: z.string().max(2000).optional(),
+});
+export type TranscriptPageQuery = z.infer<typeof TranscriptPageQuery>;
+
+export const TranscriptTextQuery = z.object({
+  sessionId: z.string().min(1).max(200),
+  eventId: z.string().min(1).max(200),
+});
+export type TranscriptTextQuery = z.infer<typeof TranscriptTextQuery>;

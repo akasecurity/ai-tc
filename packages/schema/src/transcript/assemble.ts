@@ -141,16 +141,22 @@ function cut(text: string): string {
   return text.slice(0, splitsPair ? TRANSCRIPT_PART_MAX - 1 : TRANSCRIPT_PART_MAX);
 }
 
-function absentPart(role: TranscriptPart['role'], absence: TranscriptAbsence): TranscriptPart {
-  return { role, text: null, absence, truncatedFrom: null, label: null, format: 'text' };
+function absentPart(
+  eventId: string,
+  role: TranscriptPart['role'],
+  absence: TranscriptAbsence,
+): TranscriptPart {
+  return { eventId, role, text: null, absence, truncatedFrom: null, label: null, format: 'text' };
 }
 
 function textPart(
+  eventId: string,
   role: TranscriptPart['role'],
   text: string,
   over: Partial<Pick<TranscriptPart, 'label' | 'format'>> = {},
 ): TranscriptPart {
   return {
+    eventId,
     role,
     text: cut(text),
     absence: null,
@@ -161,8 +167,10 @@ function textPart(
   };
 }
 
-function valuePart(value: string | null): TranscriptPart {
-  return value === null ? absentPart('input', 'not_recorded') : textPart('input', value);
+function valuePart(eventId: string, value: string | null): TranscriptPart {
+  return value === null
+    ? absentPart(eventId, 'input', 'not_recorded')
+    : textPart(eventId, 'input', value);
 }
 
 // Why a capture has no text to show, or null when it has. A refused scan stores '' for a text
@@ -187,10 +195,13 @@ function promptParts(
   if (capturedOrigin(row) === null) {
     const { origin, contextText, typedText } = promptOrigin(text, opts.sourceTool);
     if (origin === 'user' && contextText !== null) {
-      return [textPart('input', contextText, { label: 'context' }), textPart('input', typedText)];
+      return [
+        textPart(row.id, 'input', contextText, { label: 'context' }),
+        textPart(row.id, 'input', typedText),
+      ];
     }
   }
-  return [textPart('input', text)];
+  return [textPart(row.id, 'input', text)];
 }
 
 function captureParts(
@@ -201,27 +212,33 @@ function captureParts(
   const injected = kind === 'user' || kind === 'context' || kind === 'subagent_report';
   const role = row.eventType === 'response' && !injected ? 'output' : 'input';
   const absence = captureAbsence(row, opts.textHeld);
-  if (absence !== null) return [absentPart(role, absence)];
+  if (absence !== null) return [absentPart(row.id, role, absence)];
   const text = row.content ?? '';
   if (row.eventType === 'prompt') return promptParts(row, text, opts);
   const patch = row.eventType === 'code_change' && isPatch(text);
-  return [textPart(role, text, { format: patch ? 'patch' : 'text' })];
+  return [textPart(row.id, role, text, { format: patch ? 'patch' : 'text' })];
 }
 
 function recordParts(row: TranscriptRow): TranscriptPart[] {
   if (row.eventType === 'git_commit') {
-    return [valuePart(textAttribute(row, 'commit')), valuePart(textAttribute(row, 'kind'))];
+    return [
+      valuePart(row.id, textAttribute(row, 'commit')),
+      valuePart(row.id, textAttribute(row, 'kind')),
+    ];
   }
   if (row.eventType === 'model_refusal') {
-    return [valuePart(textAttribute(row, 'model')), valuePart(textAttribute(row, 'refusal_seam'))];
+    return [
+      valuePart(row.id, textAttribute(row, 'model')),
+      valuePart(row.id, textAttribute(row, 'refusal_seam')),
+    ];
   }
   const parts: TranscriptPart[] = [];
-  if (row.expired) parts.push(absentPart('input', 'expired'));
-  else if (row.content !== null) parts.push(textPart('input', row.content));
+  if (row.expired) parts.push(absentPart(row.id, 'input', 'expired'));
+  else if (row.content !== null) parts.push(textPart(row.id, 'input', row.content));
   const detail = textAttribute(row, 'detail', 'target');
   if (detail !== null) {
     parts.push(
-      textPart('input', detail, { label: row.eventType === 'tool_call' ? 'target' : null }),
+      textPart(row.id, 'input', detail, { label: row.eventType === 'tool_call' ? 'target' : null }),
     );
   }
   return parts;
@@ -279,7 +296,7 @@ function distinctOutputs(
 
 function stepParts(
   ordered: readonly StepRow[],
-  paired: boolean,
+  anchor: TranscriptRow,
   opts: TranscriptAssembleOptions,
 ): TranscriptPart[] {
   const inputs: TranscriptPart[] = [];
@@ -295,8 +312,8 @@ function stepParts(
   const outputs = distinctOutputs(results, opts);
   // `not_recorded` means no stored row was paired with this call. An output
   // stored without an id can still be a step of its own.
-  if (outputs.length === 0 && paired && isCall) {
-    outputs.push(absentPart('output', 'not_recorded'));
+  if (outputs.length === 0 && isCall && textAttribute(anchor, 'tool_use_id') !== null) {
+    outputs.push(absentPart(anchor.id, 'output', 'not_recorded'));
   }
   return [...inputs, ...outputs];
 }
@@ -351,7 +368,7 @@ function buildStep(
     tool: firstText(callsFirstRows, 'tool_name', 'tool'),
     status: callStatus(calls.map(({ row }) => row)),
     filePath: firstText([...edits, ...callsFirstRows], 'file_path'),
-    parts: stepParts(callsFirst, textAttribute(anchor.row, 'tool_use_id') !== null, opts),
+    parts: stepParts(callsFirst, anchor.row, opts),
     findings: mergeFindings(rows),
     exceptionApplied: rows.some(hasException),
     sourceEventIds: rows.map((row) => row.id),

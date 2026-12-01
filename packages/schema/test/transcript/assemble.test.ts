@@ -8,7 +8,11 @@ import {
 } from '../../src/transcript/assemble.ts';
 import type { ActionTaken, Severity } from '../../src/zod/finding.ts';
 import type { TranscriptPart, TranscriptStep, TranscriptTurn } from '../../src/zod/transcript.ts';
-import { TranscriptPage } from '../../src/zod/transcript.ts';
+import {
+  TranscriptPage,
+  TranscriptPageQuery,
+  TranscriptTextQuery,
+} from '../../src/zod/transcript.ts';
 
 type Attributes = Record<string, unknown>;
 type RowFinding = TranscriptRow['findings'][number];
@@ -291,8 +295,9 @@ describe('pairing', () => {
   });
 
   it('marks a paired call with no result as not recorded', () => {
-    expect(onlyStep(call('1')).parts).toEqual([
+    expect(onlyStep(call('1', {}, { id: 'c' })).parts).toEqual([
       {
+        eventId: 'c',
         role: 'input',
         text: 'ls',
         absence: null,
@@ -301,6 +306,7 @@ describe('pairing', () => {
         format: 'text',
       },
       {
+        eventId: 'c',
         role: 'output',
         text: null,
         absence: 'not_recorded',
@@ -337,6 +343,91 @@ describe('pairing', () => {
     const out = result('1', 'out');
     const step = onlyStep([out, use('1', 'in'), call('1')]);
     expect(step.parts.map((p) => p.text)).toEqual(['ls', 'in', 'out']);
+  });
+});
+
+describe('the row of a part', () => {
+  const rowsOf = (s: TranscriptStep | undefined) => s?.parts.map((p) => [p.role, p.eventId]);
+
+  it('names the row each part came from', () => {
+    const [step] = allSteps([
+      call('1', {}, { id: 'c' }),
+      use('1', 'in', { id: 'u' }),
+      result('1', 'out', { id: 'r' }),
+    ]);
+    expect(rowsOf(step)).toEqual([
+      ['input', 'c'],
+      ['input', 'u'],
+      ['output', 'r'],
+    ]);
+  });
+
+  it.each([
+    ['first', ['m', 'p']],
+    ['last', ['p', 'm']],
+  ])('names the kept row of a duplicate output that came %s', (_name, order) => {
+    const copies: Record<string, string> = {
+      m: 'k=[REDACTED:SECRET]',
+      p: 'k=[[aka:' + 'secret:AE.x]]',
+    };
+    const step = onlyStep([
+      call('1', {}, { id: 'c' }),
+      ...order.map((id) => result('1', copies[id] ?? '', { id })),
+    ]);
+    expect(rowsOf(step)).toEqual([
+      ['input', 'c'],
+      ['output', 'm'],
+    ]);
+  });
+
+  it('gives an output that was not recorded the id of its step', () => {
+    const step = onlyStep([use('1', 'in', { id: 'u' }), call('1', {}, { id: 'c' })]);
+    expect(step.id).toBe('c');
+    expect(rowsOf(step)).toEqual([
+      ['input', 'c'],
+      ['input', 'u'],
+      ['output', 'c'],
+    ]);
+  });
+
+  it('gives both parts of a split prompt the id of the prompt', () => {
+    const step = onlyStep(prompt('<system-reminder>x</system-reminder>\nfix it', { id: 'ask' }));
+    expect(rowsOf(step)).toEqual([
+      ['input', 'ask'],
+      ['input', 'ask'],
+    ]);
+  });
+
+  it('names the row of a body, a detail, a record and an absent text', () => {
+    const both = row('hook', { id: 'h', content: 'a', attributes: { detail: 'b' } });
+    const commit = row('git_commit', { id: 'g', attributes: { commit: 'abc' } });
+    const gone = row('hook', { id: 'x', expired: true, attributes: {} });
+    expect(allSteps([both, commit, gone]).map((s) => s.parts.map((p) => p.eventId))).toEqual([
+      ['h', 'h'],
+      ['g', 'g'],
+      ['x'],
+    ]);
+  });
+});
+
+describe('query shapes', () => {
+  it('bounds a page query', () => {
+    const ok = (q: unknown): boolean => TranscriptPageQuery.safeParse(q).success;
+    expect(ok({ sessionId: 'x' })).toBe(true);
+    expect(ok({ sessionId: 'x'.repeat(200), cursor: 'c'.repeat(2000) })).toBe(true);
+    expect(ok({ sessionId: '' })).toBe(false);
+    expect(ok({ sessionId: 'x'.repeat(201) })).toBe(false);
+    expect(ok({ sessionId: 'x', cursor: 'c'.repeat(2001) })).toBe(false);
+  });
+
+  it('bounds a text query', () => {
+    const ok = (q: unknown): boolean => TranscriptTextQuery.safeParse(q).success;
+    expect(ok({ sessionId: 'x', eventId: 'e'.repeat(200) })).toBe(true);
+    expect(ok({ sessionId: 'x' })).toBe(false);
+    expect(ok({ sessionId: 'x', eventId: '' })).toBe(false);
+    expect(ok({ sessionId: 'x', eventId: 'e'.repeat(201) })).toBe(false);
+    expect(ok({ sessionId: 'x'.repeat(201), eventId: 'e' })).toBe(false);
+    expect(ok({ sessionId: '', eventId: 'e' })).toBe(false);
   });
 });
 

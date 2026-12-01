@@ -356,7 +356,7 @@ export interface ActivityReadPort {
   harnessFacets(fromMs?: number): Promise<Harness[]>;
 }
 
-/** Returns a stored body with the values that must not be shown masked. */
+/** Returns a stored text with the values that must not be shown masked. */
 export type TranscriptMask = (text: string) => string;
 
 /**
@@ -372,9 +372,10 @@ export type TranscriptMask = (text: string) => string;
  * read twice or not at all. A finished session is read whole.
  *
  * Stored text is redacted only where enforcement reached, so both reads take
- * the caller's `mask` and pass it every stored body they return. A body is
- * masked whole, before it is cut, because a value split by the cut would match
- * no rule. A caller that shows the text to anyone passes a real masker.
+ * the caller's `mask` and pass it every stored body and every attribute text
+ * they return. A text is masked whole, before it is cut, because a value split
+ * by the cut would match no rule. A caller that shows the text to anyone passes
+ * a real masker.
  */
 export interface TranscriptReadPort {
   getTranscript(

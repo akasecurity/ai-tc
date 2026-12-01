@@ -37,6 +37,20 @@ const CAPTURE_TYPES: ReadonlySet<string> = new Set(EventKind.options);
 // Rows whose text is in their attributes alone.
 const RECORD_TYPES: ReadonlySet<string> = new Set(['git_commit', 'model_refusal']);
 
+// The attributes a step shows as text. Those that pair or place a row are not
+// among them and are read as stored.
+const SHOWN_ATTRIBUTES: readonly string[] = [
+  'tool_name',
+  'tool',
+  'file_path',
+  'detail',
+  'target',
+  'commit',
+  'kind',
+  'model',
+  'refusal_seam',
+];
+
 const sqlList = (values: readonly string[]): string =>
   values.map((value) => `'${value}'`).join(', ');
 
@@ -263,9 +277,15 @@ function toRow(stored: StoredRow): TranscriptRow {
 }
 
 function maskRow(row: TranscriptRow, mask: TranscriptMask): TranscriptRow {
-  return row.content === null || row.content === '' || row.expired
-    ? row
-    : { ...row, content: mask(row.content) };
+  const attributes = { ...row.attributes };
+  for (const name of SHOWN_ATTRIBUTES) {
+    const value = attributes[name];
+    if (typeof value === 'string' && value.trim() !== '') attributes[name] = mask(value);
+  }
+  const { content } = row;
+  return content === null || content === '' || row.expired
+    ? { ...row, attributes }
+    : { ...row, attributes, content: mask(content) };
 }
 
 interface StoredSession {

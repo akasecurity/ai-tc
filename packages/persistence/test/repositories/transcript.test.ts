@@ -1154,6 +1154,113 @@ describe('masking', () => {
     });
   });
 
+  // Every attribute a step shows as text, found by what it returns.
+  function shownAttributes(): string[] {
+    const found = new Set<string>();
+    const bag = new Proxy(
+      {},
+      {
+        get: (_, name) =>
+          typeof name === 'string' && !found.has(name) ? `attr-${name}.` : undefined,
+      },
+    );
+    for (;;) {
+      const before = found.size;
+      const rows = TRANSCRIPT_ROW_TYPES.map((eventType, i) => ({
+        id: String(i),
+        eventType,
+        occurredAtMs: T0 + i,
+        content: 'body',
+        expired: false,
+        attributes: bag,
+        findings: [],
+      }));
+      for (const row of rows) {
+        const out = JSON.stringify(
+          assembleTranscript([row], { sourceTool: 'claude-code', textHeld: true }),
+        );
+        for (const [, name] of out.matchAll(/attr-(\w+)\./g)) if (name) found.add(name);
+      }
+      if (found.size === before) return [...found].sort();
+    }
+  }
+
+  it('masks every attribute a step shows', async () => {
+    const names = shownAttributes();
+    expect(names).toEqual([
+      'commit',
+      'detail',
+      'file_path',
+      'kind',
+      'model',
+      'refusal_seam',
+      'target',
+      'tool',
+      'tool_name',
+    ]);
+    seedSession();
+    const rows = names.flatMap((name, n) =>
+      TRANSCRIPT_ROW_TYPES.filter((type) => type !== 'session').map((type, t) => ({
+        id: `${name}-${type}`,
+        type,
+        at: n * 100 + t + 1,
+        content: 'go',
+        bag: { [name]: `see val-000001 ${name}-seen` },
+      })),
+    );
+    seed(...rows);
+    let cursor: string | undefined;
+    let read = '';
+    do {
+      const next = await repo.getTranscript('s', cursor === undefined ? {} : { cursor }, mask);
+      read += JSON.stringify(next);
+      cursor = next?.nextCursor ?? undefined;
+    } while (cursor !== undefined);
+    for (const name of names) expect(read).toContain(`see [REDACTED:SECRET] ${name}-seen`);
+    expect(read).not.toContain('val-');
+    for (const { id } of rows) {
+      expect(JSON.stringify(await repo.getEventText('s', id, mask))).not.toContain('val-');
+    }
+  });
+
+  it('masks an attribute value the cut would split', async () => {
+    seedSession();
+    const target = `${'y'.repeat(TRANSCRIPT_PART_MAX - 6)} val-000001 end`;
+    seed({ id: 'call', type: 'tool_call', at: 1, bag: { target } });
+    expect(JSON.stringify(await repo.getTranscript('s', {}, mask))).not.toContain('val-');
+    expect(await repo.getEventText('s', 'call', mask)).toEqual({
+      text: target.replace('val-000001', '[REDACTED:SECRET]'),
+      absence: null,
+    });
+  });
+
+  it('masks the attributes of a row whose body is gone', async () => {
+    seedSession();
+    seed({ id: 'gone', type: 'hook', at: 1, expiredAt: T0, bag: { detail: 'val-000001' } });
+    seed({ id: 'empty', type: 'hook', at: 2, content: '', bag: { detail: 'val-000002' } });
+    expect(JSON.stringify(await repo.getTranscript('s', {}, mask))).not.toContain('val-');
+  });
+
+  it('pairs and places rows on what was stored', async () => {
+    seedSession();
+    seed(
+      call(1),
+      call(2),
+      result(1, 3, { bag: { tool_use_id: 'toolu_1', origin: 'tool_output' } }),
+      result(2, 4, { bag: { tool_use_id: 'toolu_2', origin: 'tool_output' } }),
+      { id: 'other', type: 'response', at: 5, content: 'x', bag: { tool_name: 'Read' } },
+      { id: 'report', type: 'prompt', at: 6, content: 'x', bag: { origin: 'subagent' } },
+    );
+    const read = await repo.getTranscript('s', {}, () => '[REDACTED]');
+    expect(read?.turns.flatMap(stepsOf).map((s) => [s.id, s.kind, s.sourceEventIds])).toEqual([
+      ['s', 'other', ['s']],
+      ['tc-1', 'tool', ['tc-1', 'res-1']],
+      ['tc-2', 'tool', ['tc-2', 'res-2']],
+      ['other', 'tool', ['other']],
+      ['report', 'subagent_report', ['report']],
+    ]);
+  });
+
   it('never passes a body it does not show', async () => {
     seedSession();
     seed({ id: 'gone', type: 'prompt', at: 1, content: 'val-000001', expiredAt: T0 + 5 });

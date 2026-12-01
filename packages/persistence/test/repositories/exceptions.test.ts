@@ -530,6 +530,66 @@ describe('SqliteExceptionsRepository', () => {
       expect((await repo.list()).map((e) => e.id)).toEqual([again.id]);
     });
 
+    describe('createMany', () => {
+      let changes: number;
+      let many: SqliteExceptionsRepository;
+
+      beforeEach(() => {
+        changes = 0;
+        many = new SqliteExceptionsRepository(
+          db,
+          () => clock,
+          () => {
+            changes += 1;
+          },
+        );
+      });
+
+      it('writes every input in order and reports the change once', async () => {
+        const inputs = [input(), input(), input()];
+        const results = await many.createMany(inputs);
+        expect(results.map((r) => (r.ok ? r.exception.valueFingerprint : null))).toEqual(
+          inputs.map((i) => i.valueFingerprint),
+        );
+        expect(await many.list()).toHaveLength(3);
+        expect(changes).toBe(1);
+        assertNoOpenTransaction(db);
+      });
+
+      it('refuses an already-active value on its own and grants the rest', async () => {
+        const taken = input();
+        await repo.create(taken);
+        const results = await many.createMany([input(), taken, input()]);
+        expect(results.map((r) => r.ok)).toEqual([true, false, true]);
+        expect(results[1]).toMatchObject({ error: { code: 'duplicate-active-exception' } });
+        expect(await many.list()).toHaveLength(3);
+      });
+
+      it('supersedes a consumed grant inside the batch', async () => {
+        const first = input({ scope: 'once', maxUses: 1 });
+        const created = await repo.create(first);
+        expect(await repo.consume(created.id)).toBe(true);
+        const results = await many.createMany([first, input()]);
+        expect(results.map((r) => r.ok)).toEqual([true, true]);
+        expect((await many.getByIdPrefix(created.id))?.revokeReason).toMatch(/superseded/);
+      });
+
+      it('writes nothing and reports no change when one input fails for another reason', async () => {
+        const bad = input({ conditions: { provider: 'anthropic' } });
+        await expect(many.createMany([input(), bad])).rejects.toThrow(/provider conditions/);
+        expect(await many.list({ includeTerminal: true })).toEqual([]);
+        expect(changes).toBe(0);
+        assertNoOpenTransaction(db);
+      });
+
+      it('reports no change when every input was refused', async () => {
+        const taken = input();
+        await repo.create(taken);
+        await many.createMany([taken]);
+        expect(changes).toBe(0);
+      });
+    });
+
     it('supersedes a naturally-expired collider', async () => {
       const past = new Date(Date.now() - HOUR_MS).toISOString();
       const first = input({ expiresAt: past });

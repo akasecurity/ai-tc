@@ -15,7 +15,12 @@ import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
 import type { FingerprintKeyState } from '@akasecurity/schema';
-import { isMatchableUnder, stripInvisiblePadding } from '@akasecurity/schema';
+import {
+  canonicalGrantValue,
+  identityCanonicalValue,
+  isMatchableUnder,
+  stripInvisiblePadding,
+} from '@akasecurity/schema';
 
 import { getRow } from './internal/rows.ts';
 import {
@@ -352,6 +357,28 @@ export function rotateFingerprintKey(dataDir: string): FingerprintKey {
  */
 export function fingerprintValue(key: FingerprintKey, raw: string): string {
   return exactFingerprintValue(key, stripInvisiblePadding(raw));
+}
+
+/**
+ * The keyed fingerprint an exception grant for `ruleId` is written and matched
+ * under: `fingerprintValue` over the value's canonical form, so every spelling of
+ * one email address or phone number shares one grant. For a rule without a
+ * canonical form it equals `fingerprintValue`.
+ *
+ * Used for grants and the blocked-detections ledger only. Finding keys, the
+ * vault and backfills keep `fingerprintValue`.
+ */
+export function grantFingerprint(key: FingerprintKey, ruleId: string, raw: string): string {
+  return fingerprintValue(key, canonicalGrantValue(ruleId, stripInvisiblePadding(raw)));
+}
+
+/**
+ * The keyed fingerprint an identity allow rule for `ruleId` holds: over the
+ * value's identity form (see identityCanonicalValue), so a name or address
+ * matches however it is cased or punctuated.
+ */
+export function identityFingerprint(key: FingerprintKey, ruleId: string, raw: string): string {
+  return fingerprintValue(key, identityCanonicalValue(ruleId, stripInvisiblePadding(raw)));
 }
 
 /**

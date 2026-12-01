@@ -1,5 +1,6 @@
 'use client';
 import type { DismissMethod } from '@akasecurity/schema';
+import { KEYWORD_GRANT_NOTE } from '@akasecurity/schema';
 import {
   Button,
   Input,
@@ -19,6 +20,8 @@ import { GRANT_METHODS } from './meta.ts';
 export interface AddExceptionRuleOption {
   id: string;
   name: string;
+  // The rule matches a keyword rather than a value.
+  keyword?: boolean;
 }
 
 export interface AddExceptionSubmission {
@@ -31,6 +34,9 @@ export interface AddExceptionSubmission {
   // Present when scope is permanent: the value retyped. The server action
   // compares them — a permanent grant is a deliberate, double-entered choice.
   confirmation?: string;
+  // Present when the grant is narrowed to one repository: a clone URL or a
+  // canonical `host/owner/repo`.
+  repo?: string;
 }
 
 export interface AddExceptionFormProps {
@@ -53,6 +59,8 @@ export function AddExceptionForm({ rules, onSubmit, busy, error }: AddExceptionF
   const [reason, setReason] = useState('');
   const [method, setMethod] = useState<DismissMethod | null>(null);
   const [confirmation, setConfirmation] = useState('');
+  const [repo, setRepo] = useState('');
+  const keywordRule = rules.find((r) => r.id === ruleId)?.keyword === true;
 
   const needsConfirmation = scope === 'permanent';
   const ready =
@@ -80,6 +88,7 @@ export function AddExceptionForm({ rules, onSubmit, busy, error }: AddExceptionF
             ))}
           </SelectContent>
         </Select>
+        {keywordRule && <p className="mt-1.5 text-xs text-text-2">{KEYWORD_GRANT_NOTE}</p>}
       </div>
 
       <div>
@@ -103,6 +112,20 @@ export function AddExceptionForm({ rules, onSubmit, busy, error }: AddExceptionF
           Scope — pick one
         </div>
         <ScopePicker value={scope} onChange={setScope} />
+      </div>
+
+      <div>
+        <div className="mb-1.5 text-label font-semibold uppercase tracking-wider text-text-3">
+          Only in repository (optional)
+        </div>
+        <Input
+          value={repo}
+          onChange={(e) => {
+            setRepo(e.target.value);
+          }}
+          placeholder="github.com/acme/payments — empty applies in every repository"
+          className="font-mono"
+        />
       </div>
 
       {needsConfirmation && (
@@ -168,6 +191,7 @@ export function AddExceptionForm({ rules, onSubmit, busy, error }: AddExceptionF
               reason: reason.trim(),
               ...(method !== null ? { method } : {}),
               ...(needsConfirmation ? { confirmation } : {}),
+              ...(repo.trim() !== '' ? { repo: repo.trim() } : {}),
             });
           }}
         >

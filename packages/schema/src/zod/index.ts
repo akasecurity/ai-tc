@@ -10,6 +10,7 @@
 
 export * from './activity.ts';
 export * from './agent-scope.ts';
+export * from './allow-rule.ts';
 export * from './config-inventory.ts';
 export * from './control-plane.ts';
 export * from './credential-handles.ts';

@@ -1,5 +1,6 @@
 'use client';
 import type { ExceptionDescriptor } from '@akasecurity/schema';
+import { exceptionAppliesWhere } from '@akasecurity/schema';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@akasecurity/ui-kit';
 
 import { relativeTime } from '../lib/relativeTime.ts';
@@ -75,7 +76,12 @@ export function ExceptionsTableView({
                   <CapabilityTagFor exception={ex} />
                 </span>
               </TableCell>
-              <TableCell className="text-xs">{SCOPE_LABEL[ex.scope]}</TableCell>
+              <TableCell className="text-xs">
+                {SCOPE_LABEL[ex.scope]}
+                {ex.conditions !== null && (
+                  <div className="text-text-3">{exceptionAppliesWhere(ex.conditions)}</div>
+                )}
+              </TableCell>
               <TableCell className="text-xs text-text-2">
                 {ex.expiresAt === null ? '—' : relativeTime(ex.expiresAt, renderedAt)}
               </TableCell>

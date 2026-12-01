@@ -22,8 +22,8 @@ import { drawsPart, type StepBodyPart } from './step-view.ts';
 const FOLD_LINES = 12;
 const FOLD_CHARS = 1200;
 
-// An outline rather than a shadow ring, so it survives forced colors.
-const FOCUS =
+/** Class names of a keyboard focus outline. */
+export const FOCUS =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
 
 /** Class names of a small text button inside a transcript. */
@@ -31,6 +31,9 @@ export const TEXT_BUTTON = cn(
   'cursor-pointer rounded-sm text-left font-ui text-xs font-semibold text-primary underline-offset-4 hover:underline',
   FOCUS,
 );
+
+/** Opens a row's whole text; focus returns to `opener` when it closes. */
+export type ReadWhole = (eventId: string, opener: HTMLElement) => void;
 
 const ABSENCE_TEXT: Record<TranscriptAbsence, string | null> = {
   expired: 'Body expired',
@@ -61,7 +64,7 @@ const DIFF_CLASS: Record<DiffLine['kind'], string> = {
   meta: 'text-text-3',
 };
 
-// Walks the whole patch, so a line near the fold is read with the lines after it.
+// Draws the first `length` characters of a patch, reading each line in the whole patch.
 function DiffText({ text, length }: { text: string; length: number }) {
   const lines = useMemo(() => diffLines(text), [text]);
   const rows: ReactNode[] = [];
@@ -93,7 +96,7 @@ export function PartText({
 }: {
   part: TranscriptPart;
   locale: string;
-  onReadWhole: (eventId: string) => void;
+  onReadWhole: ReadWhole;
   className?: string | undefined;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -125,8 +128,8 @@ export function PartText({
         <button
           type="button"
           className={TEXT_BUTTON}
-          onClick={() => {
-            onReadWhole(part.eventId);
+          onClick={(event) => {
+            onReadWhole(part.eventId, event.currentTarget);
           }}
         >
           {`Show whole text (${formatNumber(part.truncatedFrom, locale)} characters)`}
@@ -184,7 +187,7 @@ export function StepBody({
 }: {
   body: readonly StepBodyPart[];
   locale: string;
-  onReadWhole: (eventId: string) => void;
+  onReadWhole: ReadWhole;
   textClass: string;
   headingClass: string;
   foldClass: string;
@@ -243,9 +246,10 @@ type WholeTextState =
 
 export interface WholeText {
   current: { eventId: string; state: WholeTextState } | null;
-  open: (eventId: string) => void;
+  open: ReadWhole;
+  retry: () => void;
   close: () => void;
-  /** Puts focus back where it was when the text was opened. */
+  /** Puts focus back on the control that opened the text. */
   restoreFocus: () => void;
 }
 
@@ -271,18 +275,12 @@ export function useWholeText(
     [],
   );
 
-  const open = useCallback(
+  const read = useCallback(
     (eventId: string) => {
       request.current += 1;
       const mine = request.current;
-      if (document.activeElement instanceof HTMLElement) {
-        // A retry is pressed inside the dialog, and is not where focus returns to.
-        if (document.activeElement.closest('[role="dialog"]') === null || opener.current === null) {
-          opener.current = document.activeElement;
-        }
-      }
       setCurrent({ eventId, state: { status: 'loading' } });
-      const read = async (): Promise<void> => {
+      const answerOnce = async (): Promise<void> => {
         let answer: WholeTextAnswer | null;
         try {
           answer = await readWhole(eventId);
@@ -292,10 +290,22 @@ export function useWholeText(
         if (request.current !== mine) return;
         setCurrent({ eventId, state: stateOf(answer) });
       };
-      void read();
+      void answerOnce();
     },
     [readWhole],
   );
+
+  const open = useCallback<ReadWhole>(
+    (eventId, from) => {
+      opener.current = from;
+      read(eventId);
+    },
+    [read],
+  );
+
+  const retry = () => {
+    if (current !== null) read(current.eventId);
+  };
 
   const close = useCallback(() => {
     request.current += 1;
@@ -307,7 +317,7 @@ export function useWholeText(
     opener.current = null;
   }, []);
 
-  return { current, open, close, restoreFocus };
+  return { current, open, retry, close, restoreFocus };
 }
 
 /** The whole recorded text of the part {@link useWholeText} has open. */
@@ -325,10 +335,7 @@ export function WholeTextDialog({ whole }: { whole: WholeText }) {
         <DialogContent
           aria-describedby={undefined}
           className="w-[calc(100vw-2rem)] max-w-3xl"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            whole.restoreFocus();
-          }}
+          onCloseAutoFocus={whole.restoreFocus}
         >
           <DialogHeader>
             <DialogTitle>
@@ -342,12 +349,7 @@ export function WholeTextDialog({ whole }: { whole: WholeText }) {
             tabIndex={0}
             className="focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
           >
-            <WholeTextBody
-              state={current.state}
-              onRetry={() => {
-                whole.open(current.eventId);
-              }}
-            />
+            <WholeTextBody state={current.state} onRetry={whole.retry} />
           </DialogBody>
           <DialogFooter>
             <DialogClose asChild>

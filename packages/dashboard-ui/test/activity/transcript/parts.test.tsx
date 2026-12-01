@@ -130,9 +130,15 @@ describe('PartText', () => {
     ['a text that was not recorded', { text: null, absence: 'not_recorded' }],
     ['a text with no reason for its absence', { text: null, absence: null }],
     ['an empty text', { text: '' }],
+    ['a blank text', { text: ' \n\t ' }],
   ] as const)('draws nothing for %s', (_, over) => {
     draw(over);
     expect(mounted.host.innerHTML).toBe('');
+  });
+
+  it('keeps the way to the rest of a text whose start is blank', () => {
+    draw({ text: '   ', truncatedFrom: 9000 });
+    buttonNamed(mounted.host, 'Show whole text (9,000 characters)');
   });
 
   it('keeps the signs of a patch as text', () => {
@@ -203,15 +209,15 @@ describe('the whole-text dialog', () => {
     return (
       <>
         <button
-          onClick={() => {
-            whole.open('row-a');
+          onClick={(event) => {
+            whole.open('row-a', event.currentTarget);
           }}
         >
           a
         </button>
         <button
-          onClick={() => {
-            whole.open('row-b');
+          onClick={(event) => {
+            whole.open('row-b', event.currentTarget);
           }}
         >
           b
@@ -366,12 +372,21 @@ describe('the whole-text dialog', () => {
     expect(read).toBe(false);
   });
 
-  it('returns focus to the control that opened it', async () => {
+  it('returns focus to the control that was clicked, after a retry too', async () => {
     const opener = buttonNamed(mounted.host, 'a');
-    click(opener);
+    act(() => {
+      opener.click();
+    });
+    await settle(0, (c) => {
+      c.resolve(null);
+    });
+    click(buttonNamed(openDialog(), 'Retry'));
+    await settle(1, (c) => {
+      c.resolve({ text: 'all', absence: null });
+    });
     expect(openDialog().contains(document.activeElement)).toBe(true);
+    click(buttonNamed(openDialog(), 'Close'));
     await act(async () => {
-      buttonNamed(openDialog(), 'Close').click();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(document.activeElement).toBe(opener);

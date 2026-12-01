@@ -196,6 +196,41 @@ describe('steps', () => {
     expect(host.textContent).toContain('New text');
   });
 
+  const headings = (host: HTMLElement, words: string) =>
+    [...host.querySelectorAll('p')].filter((p) => p.textContent === words).length;
+
+  it('heads several texts of one edit as recorded text', () => {
+    const host = render({
+      turns: one({
+        kind: 'edit',
+        tool: 'Bash',
+        parts: [part({ text: 'the command' }), part({ text: 'the file' })],
+      }),
+    });
+    expect(headings(host, 'Recorded text')).toBe(2);
+    expect(headings(host, 'New text')).toBe(0);
+  });
+
+  it('heads an edit’s one text as new text beside parts that have no such heading', () => {
+    const host = render({
+      turns: one({
+        kind: 'edit',
+        tool: 'Write',
+        parts: [
+          part({ label: 'target', text: 'a.ts' }),
+          part({ label: 'context', text: 'ctx' }),
+          part({ text: null, absence: 'expired' }),
+          part({ format: 'patch', text: '@@ -1 +1 @@\n+b' }),
+          part({ text: ' \n ' }),
+          part({ text: 'the file' }),
+          part({ role: 'output', text: 'written' }),
+        ],
+      }),
+    });
+    expect(headings(host, 'New text')).toBe(1);
+    expect(headings(host, 'Recorded text')).toBe(0);
+  });
+
   it('draws an edit’s patch as a diff with no such heading', () => {
     const host = render({
       turns: one({
@@ -278,13 +313,19 @@ describe('steps', () => {
         ],
       }),
     });
+    const opener = buttonNamed(host, 'Show whole text (9,000 characters)');
     await act(async () => {
-      buttonNamed(host, 'Show whole text (9,000 characters)').click();
+      opener.click();
       await Promise.resolve();
     });
     expect(readWhole).toHaveBeenCalledTimes(1);
     expect(readWhole).toHaveBeenCalledWith('row-of-second-part');
     expect(document.querySelector('[role="dialog"] pre')?.textContent).toBe('all of it');
+    click(buttonNamed(document, 'Close'));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(document.activeElement).toBe(opener);
   });
 });
 
@@ -437,6 +478,123 @@ describe('states', () => {
     const host = render({ state: 'loading', turns: TURNS, hasMore: true, onLoadMore });
     click(buttonNamed(host, 'Load more'));
     expect(onLoadMore).not.toHaveBeenCalled();
+  });
+
+  const active = () => document.activeElement;
+  const turnEl = (host: HTMLElement, id: string) =>
+    [...host.querySelectorAll('[data-turn-id]')].find(
+      (el) => el.getAttribute('data-turn-id') === id,
+    );
+  const T = (id: string, over: Partial<TranscriptTurn> = {}) =>
+    turn({ id, steps: [step({ id: `s-${id}` })], ...over });
+  const A = T('a');
+  const B = T('b "]');
+  const C = T('c');
+
+  it('moves focus to the first new turn when the last page removes Load more', () => {
+    const host = render({ turns: [A], hasMore: true });
+    buttonNamed(host, 'Load more').focus();
+    render({ turns: [A], hasMore: true, loadingMore: true });
+    render({ turns: [A, B, C], hasMore: false });
+    expect(active()).toBe(turnEl(host, 'b "]'));
+  });
+
+  it('moves focus to the turn that grew when the last page adds no turn', () => {
+    const host = render({ turns: [A, B], hasMore: true });
+    buttonNamed(host, 'Load more').focus();
+    const grown = { ...B, steps: [...B.steps, step({ id: 'more' })] };
+    render({ turns: [A, grown], hasMore: false });
+    expect(active()).toBe(turnEl(host, 'b "]'));
+  });
+
+  it('moves focus to a new turn rather than one that grew', () => {
+    const host = render({ turns: [A], hasMore: true });
+    buttonNamed(host, 'Load more').focus();
+    const grown = { ...A, steps: [...A.steps, step({ id: 'more' })] };
+    render({ turns: [grown, B], hasMore: false });
+    expect(active()).toBe(turnEl(host, 'b "]'));
+  });
+
+  it('leaves focus on Load more while there is a next page', () => {
+    const host = render({ turns: [A], hasMore: true });
+    const more = buttonNamed(host, 'Load more');
+    more.focus();
+    render({ turns: [A, B], hasMore: true });
+    expect(active()).toBe(more);
+  });
+
+  it('leaves focus alone when it is not on the control that goes away', () => {
+    const host = render({ turns: [A], hasMore: true });
+    const before = active();
+    render({ turns: [A, B], hasMore: false });
+    expect(active()).toBe(before);
+    expect(host.contains(active())).toBe(false);
+  });
+
+  it('moves focus between Load more and Retry as one replaces the other', () => {
+    const host = render({ turns: [A], hasMore: true });
+    buttonNamed(host, 'Load more').focus();
+    render({ turns: [A], hasMore: true, state: 'error' });
+    expect(active()).toBe(buttonNamed(host, 'Retry'));
+    render({ turns: [A], hasMore: true, state: 'loading' });
+    expect(active()).toBe(buttonNamed(host, 'Load more'));
+  });
+
+  it('keeps focus in the view through a retried first load and lands on the first turn', () => {
+    const host = render({ state: 'error' });
+    buttonNamed(host, 'Retry').focus();
+    render({ state: 'loading' });
+    expect(active()).toBe(host.querySelector('[role="region"]'));
+    render({ state: 'error' });
+    expect(active()).toBe(buttonNamed(host, 'Retry'));
+    render({ state: 'loading' });
+    render({ turns: [A, B] });
+    expect(active()).toBe(turnEl(host, 'a'));
+  });
+
+  it('does not take focus back once it has left the waiting view', () => {
+    const host = render({ state: 'error' });
+    buttonNamed(host, 'Retry').focus();
+    render({ state: 'loading' });
+    (active() as HTMLElement).blur();
+    render({ turns: [A] });
+    expect(active()).toBe(document.body);
+  });
+
+  it('announces how many turns were added', () => {
+    const host = render({ state: 'loading', locale: 'de-DE' });
+    const live = () => host.querySelector('[aria-live="polite"]');
+    const region = live();
+    expect(region?.textContent).toBe('');
+    render({ turns: [A], hasMore: true, locale: 'de-DE' });
+    expect(region?.textContent).toBe('');
+    render({ turns: [A, B, C], hasMore: true, locale: 'de-DE' });
+    expect(region?.textContent).toBe('2 more turns loaded');
+    const first = region?.firstChild;
+
+    const many = Array.from({ length: 1234 }, (_, i) => T(`m${String(i)}`));
+    render({ turns: [A, B, C, ...many.slice(0, 2)], hasMore: true, locale: 'de-DE' });
+    expect(region?.textContent).toBe('2 more turns loaded');
+    expect(region?.firstChild).not.toBe(first);
+    render({ turns: [A, B, C, ...many, T('z'), T('y')], locale: 'de-DE' });
+    expect(region?.textContent).toBe('1.234 more turns loaded');
+    render({ turns: [A, B, C, ...many, T('z'), T('y'), T('x')], locale: 'de-DE' });
+    expect(region?.textContent).toBe('1 more turn loaded');
+    expect(live()).toBe(region);
+  });
+
+  it('announces nothing when the turns are another session’s', () => {
+    const host = render({ turns: [A] });
+    render({ turns: [A, T('d')] });
+    render({ turns: [B, C] });
+    expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe('');
+  });
+
+  it('scrolls by keyboard under a name', () => {
+    const body = render({ turns: [A] }).querySelector('[role="region"]');
+    expect(body?.getAttribute('aria-label')).toBe('Session transcript');
+    expect(body?.getAttribute('tabindex')).toBe('0');
+    expect(body?.className).toContain('focus-visible:outline-2');
   });
 
   it('reads no whole text while rendering', () => {

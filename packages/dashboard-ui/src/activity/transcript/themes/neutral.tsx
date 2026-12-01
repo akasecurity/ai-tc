@@ -37,9 +37,9 @@ function StatusMark({ status }: { status: TranscriptStep['status'] }) {
 }
 
 function Details({ values }: { values: readonly string[] }) {
-  return values.map((value) => (
+  return values.map((value, index) => (
     <span
-      key={value}
+      key={index}
       className="min-w-0 whitespace-pre-wrap font-mono text-xs text-text-2 wrap-anywhere"
     >
       {value}

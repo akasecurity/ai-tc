@@ -24,7 +24,7 @@ const INLINE_MAX = 500;
 
 /** Whether a part has anything to draw: text, or a stated reason for its absence. */
 export function drawsPart(part: TranscriptPart): boolean {
-  if (part.text !== null) return part.text !== '';
+  if (part.text !== null) return part.truncatedFrom !== null || part.text.trim() !== '';
   return part.absence === 'expired' || part.absence === 'not_held';
 }
 
@@ -58,12 +58,22 @@ function shapeOf(step: TranscriptStep): { shape: StepShape; label: string } {
   }
 }
 
+function isEditText(part: TranscriptPart): boolean {
+  return (
+    part.role === 'input' &&
+    part.text !== null &&
+    drawsPart(part) &&
+    part.label === null &&
+    part.format !== 'patch'
+  );
+}
+
 function headingOf(step: TranscriptStep, part: TranscriptPart): string | null {
   if (step.kind !== 'tool' && step.kind !== 'edit') return null;
   if (part.role === 'output') return 'Output';
   if (step.kind === 'tool') return 'Input';
-  if (part.label === 'target' || part.format === 'patch' || part.text === null) return null;
-  return 'New text';
+  if (!isEditText(part)) return null;
+  return step.parts.filter(isEditText).length === 1 ? 'New text' : 'Recorded text';
 }
 
 /** One step as the pieces every theme draws, in recorded order. */

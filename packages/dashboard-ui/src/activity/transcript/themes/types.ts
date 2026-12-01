@@ -1,12 +1,14 @@
 import type { TranscriptStep } from '@akasecurity/schema';
 import type { ReactNode } from 'react';
 
+import type { ReadWhole } from '../parts.tsx';
+
 export interface StepProps {
   step: TranscriptStep;
   locale: string;
   /** The step's AKA notes, already built. A theme only places them. */
   notes: ReactNode;
-  onReadWhole: (eventId: string) => void;
+  onReadWhole: ReadWhole;
 }
 
 /** A source's look: class names and a step renderer, with no data logic. */

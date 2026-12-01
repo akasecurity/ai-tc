@@ -101,6 +101,35 @@ describe('AkaNotes', () => {
     buttonNamed(mounted.host, '+1.234 more');
   });
 
+  it('puts the strongest action first, then severity, then recorded order', () => {
+    const rows = [
+      ['a', 'allow', 'critical'],
+      ['b', 'log', 'low'],
+      ['c', 'quarantine', 'critical'],
+      ['d', 'warn', 'low'],
+      ['e', 'warn', 'critical'],
+      ['f', 'redact', 'medium'],
+      ['g', 'redact', 'medium'],
+      ['h', 'block', 'low'],
+      ['i', 'warn', 'high'],
+    ] as const;
+    notes({
+      exceptionApplied: true,
+      findings: rows.map(([name, action, severity]) =>
+        finding({ findingId: name, name, action: action as ActionTaken, severity }),
+      ),
+    });
+    const names = () => items().map((t) => /(?:ed|quarantine)(\w) ·/.exec(t)?.[1] ?? t);
+    expect(names()).toEqual(['h', 'f', 'g']);
+    act(() => {
+      buttonNamed(mounted.host, '+7 more').click();
+    });
+    expect(names()).toEqual([
+      ...['h', 'f', 'g', 'e', 'i', 'd', 'b', 'a', 'c'],
+      'An exception applied to this step.',
+    ]);
+  });
+
   it('says an exception applied without naming a finding', () => {
     notes({ exceptionApplied: true });
     expect(items()).toEqual(['An exception applied to this step.']);

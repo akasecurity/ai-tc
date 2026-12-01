@@ -1,5 +1,5 @@
 'use client';
-import type { TranscriptFinding } from '@akasecurity/schema';
+import type { ActionTaken, Severity, TranscriptFinding } from '@akasecurity/schema';
 import { Button, cn, type Tone, TONE_PARTS } from '@akasecurity/ui-kit';
 import { useState } from 'react';
 
@@ -29,9 +29,25 @@ const TONE_META: Record<NoteTone, { tone: Tone; icon: IconComponent }> = {
 
 const MAX_NOTES = 3;
 
+// Strongest first.
+const ACTION_ORDER: readonly ActionTaken[] = ['block', 'redact', 'warn', 'log', 'allow'];
+const SEVERITY_ORDER: readonly Severity[] = ['critical', 'high', 'medium', 'low'];
+
+function rank<T>(order: readonly T[], value: T): number {
+  const at = order.indexOf(value);
+  return at < 0 ? order.length : at;
+}
+
+function byStrength(a: TranscriptFinding, b: TranscriptFinding): number {
+  return (
+    rank(ACTION_ORDER, a.action) - rank(ACTION_ORDER, b.action) ||
+    rank(SEVERITY_ORDER, a.severity) - rank(SEVERITY_ORDER, b.severity)
+  );
+}
+
 /** What AKA did about one finding on a step. */
 export function AkaNote({ finding, href }: { finding: TranscriptFinding; href: string | null }) {
-  // A newer backend can send an action this build has no entry for.
+  // An action with no entry is shown by its own name.
   const note = noteOf(finding.action) as ReturnType<typeof noteOf> | undefined;
   const { tone, icon: Icon } = note
     ? TONE_META[note.tone]
@@ -93,7 +109,7 @@ export function AkaNotes({
   const total = findings.length + (exceptionApplied ? 1 : 0);
   if (total === 0) return null;
   const limit = expanded ? total : MAX_NOTES;
-  const shown = findings.slice(0, limit);
+  const shown = [...findings].sort(byStrength).slice(0, limit);
   return (
     <div className="flex flex-col items-start gap-1">
       <ul aria-label="AKA notes" className="flex flex-col gap-1">

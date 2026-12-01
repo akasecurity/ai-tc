@@ -1,14 +1,22 @@
 'use client';
 import type { Harness, TranscriptStep, TranscriptTurn } from '@akasecurity/schema';
-import { Button, cn, Skeleton } from '@akasecurity/ui-kit';
+import { cn, Skeleton } from '@akasecurity/ui-kit';
 import { memo, useMemo } from 'react';
 
 import { formatNumber } from '../../lib/numberFormat.ts';
 import { WidgetEmpty } from '../../shared/widget-state.tsx';
 import type { BuildActivityLinkHref } from '../AuditTimelineView.tsx';
 import { AkaNotes } from './AkaNote.tsx';
+import { LeavingButton, TurnsAdded, useLoadFocus } from './load-feedback.tsx';
 import { captureNote, groupSteps } from './model.ts';
-import { Fold, useWholeText, type WholeTextAnswer, WholeTextDialog } from './parts.tsx';
+import {
+  FOCUS,
+  Fold,
+  type ReadWhole,
+  useWholeText,
+  type WholeTextAnswer,
+  WholeTextDialog,
+} from './parts.tsx';
 import { themeFor } from './themes/index.ts';
 import type { TranscriptTheme } from './themes/types.ts';
 
@@ -31,7 +39,7 @@ export interface SessionTranscriptViewProps {
 interface StepContext {
   theme: TranscriptTheme;
   locale: string;
-  onReadWhole: (eventId: string) => void;
+  onReadWhole: ReadWhole;
   linkHref?: BuildActivityLinkHref | undefined;
 }
 
@@ -72,8 +80,9 @@ const TurnSection = memo(function TurnSection({
   return (
     <section
       data-turn-id={turn.id}
+      tabIndex={-1}
       aria-label={`Turn ${formatNumber(index + 1, locale)}`}
-      className={cn('min-w-0', theme.turn)}
+      className={cn('min-w-0 rounded-sm', FOCUS, theme.turn)}
     >
       {turn.opener !== null && <StepItem step={turn.opener} context={context} />}
       {groups.map((group) => {
@@ -114,6 +123,7 @@ export function SessionTranscriptView({
 }: SessionTranscriptViewProps) {
   const theme = themeFor(harness);
   const whole = useWholeText(readWhole);
+  const { bodyRef, lost } = useLoadFocus(turns);
   const onReadWhole = whole.open;
   const context = useMemo<StepContext>(
     () => ({ theme, locale, onReadWhole, linkHref }),
@@ -123,9 +133,19 @@ export function SessionTranscriptView({
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
+      <TurnsAdded turns={turns} locale={locale} />
       <div
+        ref={bodyRef}
+        role="region"
+        aria-label="Session transcript"
+        tabIndex={0}
         aria-busy={busy}
-        className={cn('min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto', theme.shell)}
+        className={cn(
+          'min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto',
+          FOCUS,
+          'focus-visible:-outline-offset-2',
+          theme.shell,
+        )}
       >
         <p className="mb-4 text-xs text-text-3">{captureNote(harness)}</p>
         {turns.map((turn, index) => (
@@ -152,21 +172,15 @@ export function SessionTranscriptView({
             <p role="alert" className="text-xs text-text-2">
               Could not read this session’s steps.
             </p>
-            <Button
-              variant="outline"
-              size="sm"
-              className="focus-visible:outline-hidden"
-              onClick={onRetry}
-            >
+            <LeavingButton lost={lost} className="focus-visible:outline-hidden" onClick={onRetry}>
               Retry
-            </Button>
+            </LeavingButton>
           </div>
         )}
         {state !== 'error' && hasMore && (
           <div>
-            <Button
-              variant="outline"
-              size="sm"
+            <LeavingButton
+              lost={lost}
               aria-disabled={busy}
               className={cn('focus-visible:outline-hidden', busy && 'cursor-default')}
               onClick={() => {
@@ -174,7 +188,7 @@ export function SessionTranscriptView({
               }}
             >
               {loadingMore ? 'Loading more' : 'Load more'}
-            </Button>
+            </LeavingButton>
           </div>
         )}
       </div>

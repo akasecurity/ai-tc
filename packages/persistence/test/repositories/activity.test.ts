@@ -463,6 +463,76 @@ describe('listSessions', () => {
     expect(session?.events.find((e) => e.id === 'B9')?.detail).toContain('needle-token');
   });
 
+  it('matches q against a commit sha and kind, which the timeline shows', async () => {
+    insertEvent({
+      id: 'B10',
+      sessionId: 'B',
+      type: 'git_commit',
+      startedAt: NOW - HOUR_MS + 3000,
+      attributes: { commit: 'c0ffee12'.repeat(5), kind: 'cherry_pick' },
+    });
+
+    const byTitle = await activity().listSessions({ limit: 50, q: 'Commit c0ffee12c' });
+    expect(byTitle.items.map((s) => s.id)).toEqual(['B']);
+    const bySha = await activity().listSessions({ limit: 50, q: 'c0ffee12c' });
+    expect(bySha.items.map((s) => s.id)).toEqual(['B']);
+    const byFullSha = await activity().listSessions({ limit: 50, q: 'c0ffee12'.repeat(5) });
+    expect(byFullSha.items.map((s) => s.id)).toEqual(['B']);
+    const byKind = await activity().listSessions({ limit: 50, q: 'cherry_pick' });
+    expect(byKind.items.map((s) => s.id)).toEqual(['B']);
+
+    const session = await activity().getSession('B');
+    expect(session?.events.find((e) => e.id === 'B10')).toMatchObject({
+      title: 'Commit c0ffee12c',
+      detail: 'cherry_pick',
+    });
+  });
+
+  it('matches q against a refused model and its seam, which the timeline shows', async () => {
+    insertEvent({
+      id: 'B11',
+      sessionId: 'B',
+      type: 'model_refusal',
+      startedAt: NOW - HOUR_MS + 3000,
+      attributes: { model: 'refused-model-x', refusal_seam: 'seam-y' },
+    });
+
+    const byTitle = await activity().listSessions({
+      limit: 50,
+      q: 'Model refused: refused-model-x',
+    });
+    expect(byTitle.items.map((s) => s.id)).toEqual(['B']);
+    const byModel = await activity().listSessions({ limit: 50, q: 'refused-model' });
+    expect(byModel.items.map((s) => s.id)).toEqual(['B']);
+    const bySeam = await activity().listSessions({ limit: 50, q: 'seam-y' });
+    expect(bySeam.items.map((s) => s.id)).toEqual(['B']);
+
+    const session = await activity().getSession('B');
+    expect(session?.events.find((e) => e.id === 'B11')).toMatchObject({
+      title: 'Model refused: refused-model-x',
+      detail: 'seam-y',
+    });
+  });
+
+  it('does not match q against commit or model keys on other event types', async () => {
+    insertEvent({
+      id: 'B12',
+      sessionId: 'B',
+      type: 'tool_call',
+      startedAt: NOW - HOUR_MS + 3000,
+      attributes: {
+        tool_name: 'Bash',
+        commit: 'hidden-commit',
+        kind: 'hidden-kind',
+        model: 'hidden-model',
+        refusal_seam: 'hidden-seam',
+      },
+    });
+
+    const res = await activity().listSessions({ limit: 50, q: 'hidden-' });
+    expect(res.items).toEqual([]);
+  });
+
   it('filters by from lower bound', async () => {
     const res = await activity().listSessions({
       limit: 50,
@@ -644,6 +714,76 @@ describe('getSession', () => {
 
     const internalShare = session.events.find((e) => e.id === 'A9');
     expect(internalShare?.internal).toBe(true);
+  });
+
+  it('shows a git_commit row and counts it with legacy commit rows', async () => {
+    insertSession({ id: 'G', startedAt: NOW, attributes: { harness: 'claude-code' } });
+    insertEvent({
+      id: 'G1',
+      sessionId: 'G',
+      type: 'git_commit',
+      startedAt: NOW + 1000,
+      attributes: { commit: 'a'.repeat(40), kind: 'merge', attribution: 'command_window' },
+    });
+    insertEvent({ id: 'G2', sessionId: 'G', type: 'commit', startedAt: NOW + 2000, title: 'c1' });
+    insertEvent({ id: 'G3', sessionId: 'G', type: 'git_commit', startedAt: NOW + 3000 });
+    const session = await activity().getSession('G');
+    expect(session?.commits).toBe(3);
+    const commits = (session?.events ?? []).filter((e) => e.kind === 'commit');
+    expect(commits).toContainEqual(
+      expect.objectContaining({ id: 'G1', title: 'Commit aaaaaaaaa', detail: 'merge' }),
+    );
+    expect(commits).toContainEqual(expect.objectContaining({ id: 'G2', title: 'c1' }));
+    expect(commits).toContainEqual(
+      expect.objectContaining({ id: 'G3', title: 'Commit', detail: '' }),
+    );
+  });
+
+  it('shows a model refusal', async () => {
+    insertSession({ id: 'R', startedAt: NOW, attributes: { harness: 'claude-code' } });
+    insertEvent({
+      id: 'R1',
+      sessionId: 'R',
+      type: 'model_refusal',
+      startedAt: NOW + 1000,
+      attributes: { model: 'gpt-x', refusal_seam: 'request' },
+    });
+    insertEvent({ id: 'R2', sessionId: 'R', type: 'model_refusal', startedAt: NOW + 2000 });
+    const session = await activity().getSession('R');
+    const refusals = (session?.events ?? []).filter((e) => e.kind === 'refusal');
+    expect(refusals).toEqual([
+      expect.objectContaining({ id: 'R1', title: 'Model refused: gpt-x', detail: 'request' }),
+      expect.objectContaining({ id: 'R2', title: 'Model refused', detail: '' }),
+    ]);
+  });
+
+  it.each([
+    ['numbers', 7],
+    ['objects', { a: 1 }],
+    ['arrays', ['a']],
+    ['booleans', true],
+  ])('renders commit and refusal rows whose attributes are %s', async (_, value) => {
+    insertSession({ id: 'N', startedAt: NOW, attributes: { harness: 'claude-code' } });
+    insertEvent({
+      id: 'N1',
+      sessionId: 'N',
+      type: 'git_commit',
+      startedAt: NOW + 1000,
+      attributes: { commit: value, kind: value },
+    });
+    insertEvent({
+      id: 'N2',
+      sessionId: 'N',
+      type: 'model_refusal',
+      startedAt: NOW + 2000,
+      attributes: { model: value, refusal_seam: value },
+    });
+    const session = await activity().getSession('N');
+    expect(session?.events).toEqual([
+      expect.anything(),
+      expect.objectContaining({ id: 'N1', title: 'Commit', detail: '' }),
+      expect.objectContaining({ id: 'N2', title: 'Model refused', detail: '' }),
+    ]);
   });
 
   it('returns null for an unknown id', async () => {

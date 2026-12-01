@@ -12,6 +12,7 @@ import { type BadgeProps, TONE_PARTS } from '@akasecurity/ui-kit';
 
 import type { IconComponent } from '../lib/icons.ts';
 import {
+  ActivityIcon,
   AlertIcon,
   BoltIcon,
   BranchIcon,
@@ -79,7 +80,15 @@ export const EVENT_META: Record<AuditEventKind, EventMeta> = {
   permission: { label: 'Permission', icon: LockIcon, ...TONE_PARTS.high },
   commit: { label: 'Commit', icon: BranchIcon, ...TONE_PARTS.neutral },
   error: { label: 'Error', icon: AlertIcon, ...TONE_PARTS.critical },
+  refusal: { label: 'Model refused', icon: LockIcon, ...TONE_PARTS.critical },
   active: { label: 'In progress', icon: BoltIcon, ...TONE_PARTS.primary },
+};
+
+/** Node glyph + tone for an event whose kind has no `EVENT_META` entry. */
+export const UNKNOWN_EVENT_META: EventMeta = {
+  label: 'Event',
+  icon: ActivityIcon,
+  ...TONE_PARTS.neutral,
 };
 
 // Per-tool glyphs for `tool` events and the tool-call chips. Index this directly

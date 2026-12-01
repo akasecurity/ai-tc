@@ -122,7 +122,7 @@ const DETAIL_PROBES: readonly Probe[] = [
   {
     // `(id = ? OR root_session_id = ?) AND event_type IN (…)`: the root by its
     // key and the descendants through the session index, never the event-type
-    // index over every row of eleven kinds.
+    // index over every row of every timeline kind.
     name: 'timeline',
     statement: (sql) => sql.includes('AS target_id'),
     mustUse: [
@@ -162,7 +162,7 @@ const DETAIL_PROBES: readonly Probe[] = [
   },
   {
     name: 'commits',
-    statement: (sql) => sql.includes("event_type = 'commit'"),
+    statement: (sql) => sql.includes("event_type IN ('commit', 'git_commit')"),
     mustUse: [/USING (COVERING )?INDEX idx_audit_session \(root_session_id=\?\)/],
     mustNotUse: [/idx_audit_(type_t|events_sync)/],
   },

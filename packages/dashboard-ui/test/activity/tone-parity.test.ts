@@ -18,6 +18,7 @@ const EXPECTED = {
   permission: 'high',
   commit: 'neutral',
   error: 'critical',
+  refusal: 'critical',
   active: 'primary',
 } as const;
 

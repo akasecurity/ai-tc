@@ -1,7 +1,7 @@
 import { Harness } from '@akasecurity/schema';
 import { describe, expect, it } from 'vitest';
 
-import { HARNESS_IDS, HARNESS_KIND } from '../../src/activity/meta.ts';
+import { EVENT_META, HARNESS_IDS, HARNESS_KIND } from '../../src/activity/meta.ts';
 import { PROVIDERS } from '../../src/shared/Provider.tsx';
 
 // The harness vocabulary lives in the schema; the filter list, kind labels,
@@ -49,5 +49,11 @@ describe('HARNESS_IDS', () => {
     for (const id of HARNESS_IDS) {
       expect(PROVIDERS[id]).toBeDefined();
     }
+  });
+});
+
+describe('EVENT_META', () => {
+  it('labels a refusal', () => {
+    expect(EVENT_META.refusal.label).toBe('Model refused');
   });
 });

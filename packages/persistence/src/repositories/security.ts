@@ -100,60 +100,37 @@ const ENFORCEMENT_KINDS: readonly EnforcementActionKind[] = ['blocked', 'redacte
 // Per-provider scan coverage — a curated business fact (constant across the
 // range, not a measured per-window metric), following the shared contract so
 // read surfaces render identically. Order is the dashboard display order.
-// Codex sits below 100 because the Codex CLI does not yet fire PreToolUse/
-// PostToolUse for apply_patch (file-write) calls. Covered: prompts, assistant
-// responses, Bash command text, worktree scans. NOT covered: file-write
-// content, in either direction — the history backfill does not close this gap,
-// because it scans conversation messages only and the tool-call reconciler
-// records a write's changed paths and byte sizes, never its bytes (see
-// plugins/codex/skills/setup/SKILL.md and
-// plugins/codex/src/history/transcripts.ts).
-// Antigravity sits lower still: its hook contract has no prompt-bearing event
+// Codex: prompts, assistant responses, Bash command text, `apply_patch` file
+// writes, and the output of Bash, the web tool and MCP tools are scanned. Web
+// and MCP tool INPUTS are not, and a Codex release that fires hooks for Bash
+// alone leaves file-write content unscanned (see
+// plugins/codex/skills/setup/SKILL.md).
+// Antigravity's hook contract has no prompt-bearing event
 // (PreInvocation carries no prompt text) and no field for rewriting tool args
 // or withholding a tool result, so a redact policy can only escalate to a deny
 // and PostToolUse is record-only. Tool calls are covered across every tool in
 // the CLI; the IDE fires no hooks at all (see
 // plugins/antigravity/skills/setup/SKILL.md).
-// GitHub Copilot sits at 30 and the argument is about what this adapter SHIPS
-// today, not about what the host can do. The Copilot CLI's contract is the
-// richest of the terminal harnesses — prompt capture, an observed input
-// rewrite (`modifiedArgs`) and a documented output rewrite (`modifiedResult`)
-// — and VS Code agent mode's is poorer (no output rewrite, and no prompt
-// channel that has been shown to block or rewrite). But only the pre-tool-use
-// event is implemented: shell command text and its model-authored description
-// are scanned and enforced before the call runs, on both surfaces. Prompts,
-// tool RESULTS and the history backfill are not yet wired, so nothing on those
-// paths is covered — which is why this sits below Antigravity's 60 rather than
-// above it. Raise it as each event lands; do not raise it for a capability the
-// host has and this package does not use. The cloud coding agent shares the
-// CLI's protocol and has no local store, so it is captured by the repo hook
-// alone (see plugins/copilot/skills/setup/SKILL.md).
-// The two web-chat surfaces sit lowest of the supported rows, and what bounds
-// them is structural: content.ts watches ONE element. findComposer() is
-// firstMatch(COMPOSER_SELECTORS) — the first match of the first selector that
-// matches anything, singular — and content.ts keeps a single composer/unwatch
-// pair, so the typed prompt in that one composer is scanned (and blocked,
-// redacted or warned) before it leaves the page, while EVERY other way text or
-// bytes reach the model is uncovered by construction. That is a property of
-// plugins/browser-extension/src/content.ts, not an observation about a vendor's
-// markup, so it holds through any redesign.
-//
-// Three such surfaces are known and none is scanned: assistant responses are
-// never read back out of the DOM; an ATTACHMENT is a sibling node rather than
-// composer text, so a file added by paperclip, drag-drop or paste egresses with
-// no scan, no event and no finding (extractText is extractComposerText
-// on both adapters and reads the composer element alone); and EDIT-AND-RESEND
-// submits from the message being edited rather than the composer, so nothing
-// watches it. Treat that list as a floor rather than a partition: the
-// one-element bound admits surfaces nobody has enumerated yet, which is why 40
-// is a curated position below every terminal-harness row rather than a fraction
-// computed from a channel count.
-//
-// This row also rests on weaker footing than the rows above it, which are
-// backed by a documented hook contract. Each adapter's selectors are
-// best-effort against a vendor's DOM, and a miss is silent by design
-// (findComposer() returns null and the adapter does nothing), so a redesign can
-// take real coverage to zero without changing this table.
+// GitHub Copilot: prompts, tool calls and tool results are captured and scanned
+// on the Copilot CLI and VS Code agent mode. Only a tool call can be stopped,
+// plus a prompt under VS Code; on the rest a finding is recorded and the text
+// is sent unchanged. There is no history backfill and assistant responses are
+// not read. The cloud coding agent is not covered by a plugin install (see
+// plugins/copilot/skills/setup/SKILL.md).
+// Cursor: prompts, Shell commands, file writes, MCP arguments and tool output
+// are scanned; a prompt or tool call can be stopped, and nothing is rewritten.
+// It sits below Copilot because every event is built from Cursor's published
+// reference and none is verified against a live install (see
+// plugins/cursor/README.md).
+// The two web-chat rows scan the typed prompt and can stop it, but
+// content.ts watches ONE composer element, so any other way text or bytes
+// reach the model is uncovered by construction: an attachment is a sibling node
+// rather than composer text, and edit-and-resend submits from the message being
+// edited. Of what the network tap captures only the reply text is scanned,
+// when web chat capture consent is on file, and it is never blocked.
+// Each adapter's selectors are best-effort against a vendor's DOM, and a miss is
+// silent (findComposer() returns null and the adapter does nothing), so a
+// redesign can take real coverage to zero without changing this table.
 // Keyed by every `Provider` value rather than an array, so a provider added to
 // the enum without a row here is a compile error — an omission the array shape
 // this replaced could not catch (see scanCoverage() below for the ordering,
@@ -169,12 +146,12 @@ const ENFORCEMENT_KINDS: readonly EnforcementActionKind[] = ['blocked', 'redacte
 const SCAN_COVERAGE: Record<Provider, { coverage: number; supported: boolean }> = {
   [HARNESS.Antigravity]: { coverage: 60, supported: true },
   [HARNESS.Api]: { coverage: 0, supported: false },
-  [HARNESS.ChatGpt]: { coverage: 40, supported: true },
-  [HARNESS.ClaudeAi]: { coverage: 40, supported: true },
+  [HARNESS.ChatGpt]: { coverage: 45, supported: true },
+  [HARNESS.ClaudeAi]: { coverage: 45, supported: true },
   [HARNESS.ClaudeCode]: { coverage: 100, supported: true },
-  [HARNESS.Codex]: { coverage: 80, supported: true },
-  [HARNESS.Copilot]: { coverage: 30, supported: true },
-  [HARNESS.Cursor]: { coverage: 0, supported: false },
+  [HARNESS.Codex]: { coverage: 90, supported: true },
+  [HARNESS.Copilot]: { coverage: 50, supported: true },
+  [HARNESS.Cursor]: { coverage: 40, supported: true },
 };
 
 // Bucket size per range. A table rather than a ternary so adding a range to

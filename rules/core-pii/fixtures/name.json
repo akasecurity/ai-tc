@@ -23,5 +23,15 @@
     "label": "package manifest name field is not a person",
     "text": "{\"name\": \"my-app\", \"version\": \"1.0.0\"}",
     "shouldMatch": false
+  },
+  {
+    "label": "YAML name key",
+    "text": "jobs:\n  build:\n    name:\n      lint",
+    "shouldMatch": false
+  },
+  {
+    "label": "workflow step name key",
+    "text": "steps:\n  - name:\n    run: pnpm test",
+    "shouldMatch": false
   }
 ]

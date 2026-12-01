@@ -6,7 +6,7 @@
   "severity": "low",
   "matcher": {
     "type": "regex",
-    "pattern": "\\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\\b",
+    "pattern": "(?<![0-9A-Fa-f:-])[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2}\\1){4}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:-])",
     "flags": "g"
   },
   "examples": ["AA:BB:CC:DD:EE:FF"]

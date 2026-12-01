@@ -36,9 +36,16 @@ export type ProviderId = Harness;
 /** Lettermark font size as a fraction of the tile size. */
 const FONT_SIZE_RATIO = 0.36;
 
-/** A colored square lettermark for an AI provider. */
-export function Provider({ id, size = 24 }: { id: ProviderId; size?: number }) {
-  const p = PROVIDERS[id];
+/** A colored square lettermark. */
+export function Lettermark({
+  short,
+  color,
+  size = 24,
+}: {
+  short: string;
+  color: string;
+  size?: number;
+}) {
   // Vendor brand colors are fixed, so some land close to the surface they sit on
   // (Cursor's IS the dark theme's card color). --color-mark-edge is a per-theme inset
   // ring that keeps the tile's edge visible either way without altering the brand
@@ -46,9 +53,15 @@ export function Provider({ id, size = 24 }: { id: ProviderId; size?: number }) {
   return (
     <span
       className="flex shrink-0 items-center justify-center rounded-lg font-display font-bold text-white ring-1 ring-inset ring-mark-edge"
-      style={{ width: size, height: size, background: p.color, fontSize: size * FONT_SIZE_RATIO }}
+      style={{ width: size, height: size, background: color, fontSize: size * FONT_SIZE_RATIO }}
     >
-      {p.short}
+      {short}
     </span>
   );
+}
+
+/** A colored square lettermark for an AI provider. */
+export function Provider({ id, size = 24 }: { id: ProviderId; size?: number }) {
+  const { short, color } = PROVIDERS[id];
+  return <Lettermark short={short} color={color} size={size} />;
 }

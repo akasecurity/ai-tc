@@ -123,13 +123,13 @@ export function SessionTranscriptView({
 }: SessionTranscriptViewProps) {
   const theme = themeFor(harness);
   const whole = useWholeText(readWhole);
-  const { bodyRef, lost } = useLoadFocus(turns);
   const onReadWhole = whole.open;
   const context = useMemo<StepContext>(
     () => ({ theme, locale, onReadWhole, linkHref }),
     [theme, locale, onReadWhole, linkHref],
   );
   const busy = loadingMore || state === 'loading';
+  const { bodyRef, lostRef, stopWaiting } = useLoadFocus(turns, busy);
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
@@ -140,6 +140,9 @@ export function SessionTranscriptView({
         aria-label="Session transcript"
         tabIndex={0}
         aria-busy={busy}
+        onKeyDown={stopWaiting}
+        onPointerDown={stopWaiting}
+        onWheel={stopWaiting}
         className={cn(
           'min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto',
           FOCUS,
@@ -172,7 +175,11 @@ export function SessionTranscriptView({
             <p role="alert" className="text-xs text-text-2">
               Could not read this session’s steps.
             </p>
-            <LeavingButton lost={lost} className="focus-visible:outline-hidden" onClick={onRetry}>
+            <LeavingButton
+              lostRef={lostRef}
+              className="focus-visible:outline-hidden"
+              onClick={onRetry}
+            >
               Retry
             </LeavingButton>
           </div>
@@ -180,7 +187,7 @@ export function SessionTranscriptView({
         {state !== 'error' && hasMore && (
           <div>
             <LeavingButton
-              lost={lost}
+              lostRef={lostRef}
               aria-disabled={busy}
               className={cn('focus-visible:outline-hidden', busy && 'cursor-default')}
               onClick={() => {

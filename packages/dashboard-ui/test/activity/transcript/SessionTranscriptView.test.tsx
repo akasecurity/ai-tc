@@ -5,7 +5,7 @@ import {
   TranscriptStepKind,
   type TranscriptTurn,
 } from '@akasecurity/schema';
-import { act } from 'react';
+import { act, StrictMode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -559,6 +559,81 @@ describe('states', () => {
     (active() as HTMLElement).blur();
     render({ turns: [A] });
     expect(active()).toBe(document.body);
+  });
+
+  function retryFrom(turns: readonly TranscriptTurn[]): HTMLElement {
+    const host = render({ state: 'error', turns });
+    buttonNamed(host, 'Retry').focus();
+    render({ state: 'loading', turns });
+    const body = host.querySelector<HTMLElement>('[role="region"]');
+    expect(active()).toBe(body);
+    if (body === null) throw new Error('no scroll body');
+    return body;
+  }
+
+  it('stops waiting when the retried load settles, whatever it added', () => {
+    const body = retryFrom([A]);
+    render({ turns: [A] });
+    render({ turns: [A, B] });
+    expect(active()).toBe(body);
+  });
+
+  it('keeps waiting through renders while the retried load runs', () => {
+    const body = retryFrom([A]);
+    render({ state: 'loading', turns: [A] });
+    render({ state: 'loading', turns: [A] });
+    expect(active()).toBe(body);
+    render({ turns: [A, B] });
+    expect(active()).toBe(turnEl(mounted.host, 'b "]'));
+  });
+
+  it.each([
+    ['a key', () => new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })],
+    ['a pointer', () => new MouseEvent('pointerdown', { bubbles: true })],
+    ['the wheel', () => new WheelEvent('wheel', { bubbles: true })],
+  ])('stops waiting once the reader uses the body with %s', (_, event) => {
+    const body = retryFrom([A]);
+    act(() => {
+      body.dispatchEvent(event());
+    });
+    render({ turns: [A, B] });
+    expect(active()).toBe(body);
+  });
+
+  it('takes no focus later under StrictMode after it moved focus to a control', () => {
+    const strict = (props: Partial<SessionTranscriptViewProps>) => {
+      renderRoot(mounted.root, <StrictMode>{view(props)}</StrictMode>);
+    };
+    strict({ turns: [A], hasMore: true });
+    buttonNamed(mounted.host, 'Load more').focus();
+    strict({ turns: [A], hasMore: true, state: 'error' });
+    const retry = buttonNamed(mounted.host, 'Retry');
+    expect(active()).toBe(retry);
+
+    strict({ turns: [A, B], hasMore: true, state: 'error' });
+    expect(active()).toBe(retry);
+    strict({ turns: [A, B], hasMore: true, state: 'ready' });
+    expect(active()).toBe(buttonNamed(mounted.host, 'Load more'));
+
+    (active() as HTMLElement).blur();
+    strict({ turns: [A, B, C], hasMore: true });
+    expect(active()).toBe(document.body);
+  });
+
+  it('takes no focus from elsewhere when a focused control goes away', () => {
+    const draw = (leaving: boolean) => {
+      renderRoot(
+        mounted.root,
+        <>
+          {leaving && <input autoFocus aria-label="elsewhere" />}
+          {view(leaving ? { turns: [A, B] } : { turns: [A], hasMore: true })}
+        </>,
+      );
+    };
+    draw(false);
+    buttonNamed(mounted.host, 'Load more').focus();
+    draw(true);
+    expect(active()).toBe(mounted.host.querySelector('input'));
   });
 
   it('announces how many turns were added', () => {

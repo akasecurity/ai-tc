@@ -1,24 +1,32 @@
 'use client';
 import type { TranscriptTurn } from '@akasecurity/schema';
 import { Button, type ButtonProps } from '@akasecurity/ui-kit';
-import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
+import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import { formatNumber } from '../../lib/numberFormat.ts';
 
 type Turns = readonly TranscriptTurn[];
 
-/** A button that sets `lost` when it leaves the page while it holds focus. */
+/** A button that sets `lostRef` when it leaves the page while it holds focus. */
 export function LeavingButton({
-  lost,
+  lostRef,
   ...props
-}: Omit<ButtonProps, 'ref'> & { lost: RefObject<boolean> }) {
+}: Omit<ButtonProps, 'ref'> & { lostRef: RefObject<boolean> }) {
   const ref = useRef<HTMLButtonElement>(null);
+  const setLost = useRef(false);
   useLayoutEffect(() => {
     const button = ref.current;
+    // Still mounted after its own cleanup: an effect replay, not a departure.
+    if (setLost.current) {
+      setLost.current = false;
+      lostRef.current = false;
+    }
     return () => {
-      if (button !== null && document.activeElement === button) lost.current = true;
+      if (button === null || document.activeElement !== button) return;
+      setLost.current = true;
+      lostRef.current = true;
     };
-  }, [lost]);
+  }, [lostRef]);
   return <Button ref={ref} variant="outline" size="sm" data-load-control="" {...props} />;
 }
 
@@ -30,15 +38,20 @@ function firstNewTurn(before: ReadonlyMap<string, number>, turns: Turns): string
 
 /**
  * When a focused load control leaves the page, moves focus to the first turn the
- * same update added, else to the control now shown, else to the scroll body. Focus
- * held by the scroll body moves on when a turn or a control arrives.
+ * same update added, else to the control now shown, else to the scroll body while
+ * the load runs. From the scroll body, focus moves on when a turn or a control
+ * arrives, until the load settles or `stopWaiting` is called.
  */
-export function useLoadFocus(turns: Turns): {
+export function useLoadFocus(
+  turns: Turns,
+  busy: boolean,
+): {
   bodyRef: RefObject<HTMLDivElement | null>;
-  lost: RefObject<boolean>;
+  lostRef: RefObject<boolean>;
+  stopWaiting: () => void;
 } {
   const bodyRef = useRef<HTMLDivElement>(null);
-  const lost = useRef(false);
+  const lostRef = useRef(false);
   const waiting = useRef(false);
   const before = useRef<ReadonlyMap<string, number>>(new Map());
 
@@ -48,8 +61,10 @@ export function useLoadFocus(turns: Turns): {
     before.current = new Map(turns.map((t) => [t.id, t.steps.length]));
     if (body === null) return;
     if (document.activeElement !== body) waiting.current = false;
-    if (!lost.current && !waiting.current) return;
-    lost.current = false;
+    const focus = document.activeElement;
+    const left = lostRef.current && (focus === null || focus === document.body);
+    lostRef.current = false;
+    if (!left && !waiting.current) return;
     const turn =
       newId === null
         ? undefined
@@ -57,11 +72,15 @@ export function useLoadFocus(turns: Turns): {
             (el) => el.getAttribute('data-turn-id') === newId,
           );
     const target = turn ?? body.querySelector<HTMLElement>('[data-load-control]');
-    waiting.current = target === null;
+    waiting.current = target === null && busy;
     (target ?? body).focus();
   });
 
-  return { bodyRef, lost };
+  const stopWaiting = useCallback(() => {
+    waiting.current = false;
+  }, []);
+
+  return { bodyRef, lostRef, stopWaiting };
 }
 
 /** Says politely how many turns were added to those already shown. */

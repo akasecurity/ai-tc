@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { TranscriptTurn } from '@akasecurity/schema';
-import { act, type ComponentProps } from 'react';
+import { act, type ComponentProps, StrictMode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -20,16 +20,25 @@ import {
 import { AT, buttonNamed, buttons, hasButton, step, turn } from './fixtures.ts';
 
 let mounted: MountedRoot;
-let scrolled: { id: string | null; options: unknown }[];
+let scrolled: { label: string | null; options: unknown }[];
+let tops: Map<string, number>;
 let reducedMotion: boolean;
 
 beforeEach(() => {
   mounted = mountRoot();
   scrolled = [];
   reducedMotion = false;
-  Element.prototype.scrollIntoView = function (this: Element, options) {
-    scrolled.push({ id: this.getAttribute('data-turn-id'), options });
+  tops = new Map();
+  Element.prototype.scrollTo = function (this: Element, options?: unknown) {
+    scrolled.push({ label: this.getAttribute('aria-label'), options });
   };
+  Element.prototype.scrollIntoView = () => {
+    throw new Error('scrolls ancestors');
+  };
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    const key = this.getAttribute('data-turn-id') ?? this.getAttribute('aria-label') ?? '';
+    return new DOMRect(0, tops.get(key) ?? 0, 0, 0);
+  });
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: query === '(prefers-reduced-motion: reduce)' && reducedMotion,
   }));
@@ -37,7 +46,9 @@ beforeEach(() => {
 
 afterEach(() => {
   unmountMountedRoot(mounted);
+  vi.restoreAllMocks();
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  Reflect.deleteProperty(Element.prototype, 'scrollTo');
   vi.unstubAllGlobals();
 });
 
@@ -91,6 +102,12 @@ function group(host: ParentNode): HTMLElement {
 
 const segments = (host: ParentNode) => buttons(group(host));
 
+function bodyOf(host: ParentNode): HTMLElement {
+  const el = host.querySelector<HTMLElement>('[role="region"]');
+  if (el === null) throw new Error('no scroll body');
+  return el;
+}
+
 function segment(host: ParentNode, index: number): HTMLButtonElement {
   const el = segments(host)[index];
   if (el === undefined) throw new Error(`no segment ${String(index)}`);
@@ -135,6 +152,12 @@ describe('a segment', () => {
     expect(html).toContain(`aria-label="Turn 1.235, ${eventTime(AT, 'de-DE')}, 5.678 findings"`);
   });
 
+  it('shows its time to the second on a 24-hour clock', () => {
+    const at = new Date(2026, 6, 5, 14, 5, 9).toISOString();
+    const host = renderStrip({ turns: [T('a', { startedAt: at, findingCount: 2 })] });
+    expect(accessibleName(segment(host, 0))).toBe('Turn 1, 14:05:09, 2 findings');
+  });
+
   it('leaves out a time it cannot read', () => {
     const host = renderStrip({ turns: [T('a', { startedAt: 'not a time' })] });
     expect(accessibleName(segment(host, 0))).toBe('Turn 1');
@@ -149,7 +172,7 @@ describe('a segment', () => {
     expect(segment(host, 0).className).toContain('border');
   });
 
-  it('is as wide as its turn has steps, and never under 10 px', () => {
+  it('is as wide as its turn has steps, and never under 24 px', () => {
     const host = renderStrip({
       turns: [
         T('a', { steps: steps(1) }),
@@ -161,7 +184,7 @@ describe('a segment', () => {
     });
     expect(segments(host).map((s) => s.style.flexGrow)).toEqual(['1', '40', '1', '1', '3']);
     for (const s of segments(host)) {
-      expect(s.style.minWidth).toBe('10px');
+      expect(s.style.minWidth).toBe('24px');
       expect(s.style.flexBasis).toMatch(/^0(px|%)?$/);
     }
   });
@@ -206,6 +229,7 @@ describe('the keyboard', () => {
     const host = renderStrip();
     act(() => {
       segment(host, 2).focus();
+      segment(host, 2).blur();
     });
     renderStrip({ turns: THREE.slice(0, 2) });
     expect(segments(host).map((s) => s.tabIndex)).toEqual([0, -1]);
@@ -213,6 +237,13 @@ describe('the keyboard', () => {
 
   it('moves through the strip by keyboard and focuses the chosen turn', () => {
     const host = renderView();
+    const body = bodyOf(host);
+    tops = new Map([
+      ['Session transcript', 100],
+      ['b "]', 640],
+    ]);
+    body.scrollTop = 50;
+    Object.defineProperty(body, 'clientTop', { value: 3 });
     segment(host, 0).focus();
     press('ArrowRight');
     expect(active()).toBe(segment(host, 1));
@@ -225,7 +256,9 @@ describe('the keyboard', () => {
     expect(active()?.getAttribute('data-turn-id')).toBe('b "]');
     expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
     focus.mockRestore();
-    expect(scrolled).toEqual([{ id: 'b "]', options: { block: 'start', behavior: 'smooth' } }]);
+    expect(scrolled).toEqual([
+      { label: 'Session transcript', options: { top: 587, behavior: 'smooth' } },
+    ]);
     expect(segment(host, 1).tabIndex).toBe(0);
   });
 
@@ -233,7 +266,9 @@ describe('the keyboard', () => {
     reducedMotion = true;
     const host = renderView();
     click(segment(host, 2));
-    expect(scrolled).toEqual([{ id: 'c', options: { block: 'start', behavior: 'instant' } }]);
+    expect(scrolled).toEqual([
+      { label: 'Session transcript', options: { top: 0, behavior: 'instant' } },
+    ]);
     expect(active()?.getAttribute('data-turn-id')).toBe('c');
   });
 
@@ -243,6 +278,99 @@ describe('the keyboard', () => {
       segment(host, 2).click();
     });
     expect(segments(host).map((s) => s.tabIndex)).toEqual([-1, -1, 0]);
+  });
+});
+
+describe('a focused segment that goes away', () => {
+  const FIVE = ['a', 'b', 'c', 'd', 'e'].map((id) => T(id));
+  const [a, b, c, d, e] = FIVE as [
+    TranscriptTurn,
+    TranscriptTurn,
+    TranscriptTurn,
+    TranscriptTurn,
+    TranscriptTurn,
+  ];
+  const focusThen = (index: number, turns: TranscriptTurn[]): HTMLElement => {
+    const host = renderView({ turns: FIVE });
+    act(() => {
+      segment(host, index).focus();
+    });
+    renderView({ turns });
+    return host;
+  };
+
+  it.each([
+    ['the one after it when both neighbours remain', 2, [a, b, d, e], 2],
+    ['the one before it when the rest are gone', 4, [a, b], 1],
+    ['the nearer one, before', 3, [a, c], 1],
+    ['one two places away', 4, [a, c], 1],
+    ['the nearer one, after', 1, [e, c], 1],
+  ])('hands focus to %s, and the tab stop follows', (_, from, turns, to) => {
+    const host = focusThen(from, turns);
+    expect(active()).toBe(segment(host, to));
+    expect(segments(host).map((s) => s.tabIndex)).toEqual(
+      turns.map((_turn, i) => (i === to ? 0 : -1)),
+    );
+  });
+
+  it.each([
+    ['no turn is left', []],
+    ['every turn is another', [T('x'), T('y')]],
+  ])('hands focus to the scroll body when %s', (_, turns) => {
+    const host = focusThen(1, turns);
+    expect(active()).toBe(bodyOf(host));
+  });
+
+  it('keeps focus on a segment that stays', () => {
+    const host = focusThen(1, [a, b, c]);
+    expect(active()).toBe(segment(host, 1));
+    act(() => {
+      segment(host, 1).blur();
+    });
+    renderView({ turns: [a] });
+    expect(active()).toBe(document.body);
+  });
+
+  it('takes no focus when the segment that goes away did not hold it', () => {
+    const host = renderView({ turns: FIVE });
+    bodyOf(host).focus();
+    renderView({ turns: [a] });
+    expect(active()).toBe(bodyOf(host));
+  });
+
+  it('takes no focus from elsewhere', () => {
+    const draw = (leaving: boolean, turns: TranscriptTurn[]) => {
+      renderRoot(
+        mounted.root,
+        <>
+          {leaving && <input autoFocus aria-label="elsewhere" />}
+          {strip({ turns })}
+        </>,
+      );
+    };
+    draw(false, FIVE);
+    segment(mounted.host, 2).focus();
+    draw(true, [a, b]);
+    expect(active()).toBe(mounted.host.querySelector('input'));
+
+    mounted.host.querySelector('input')?.blur();
+    draw(true, [a]);
+    expect(active()).toBe(document.body);
+  });
+
+  it('keeps its place under StrictMode', () => {
+    const draw = (turns: TranscriptTurn[]) => {
+      renderRoot(mounted.root, <StrictMode>{strip({ turns })}</StrictMode>);
+    };
+    draw(FIVE);
+    act(() => {
+      segment(mounted.host, 2).focus();
+    });
+    draw([a, b, d]);
+    expect(active()).toBe(segment(mounted.host, 2));
+    (active() as HTMLElement).blur();
+    draw([a, b]);
+    expect(active()).toBe(document.body);
   });
 });
 

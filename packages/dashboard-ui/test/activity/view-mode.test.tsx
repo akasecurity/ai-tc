@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useEffect } from 'react';
 import { hydrateRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,13 +19,17 @@ let mounted: MountedRoot;
 let store: Map<string, string>;
 let blocked: { read: boolean; write: boolean };
 let mode: typeof ViewModeModule;
+let reads: number;
+let chooseMode: (mode: ViewModeModule.ActivityViewMode) => void;
 
 beforeEach(async () => {
   mounted = mountRoot();
   store = new Map();
+  reads = 0;
   blocked = { read: false, write: false };
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => {
+      reads += 1;
       if (blocked.read) throw new Error('blocked');
       return store.get(key) ?? null;
     },
@@ -45,6 +49,9 @@ afterEach(() => {
 
 function Probe({ name }: { name: string }) {
   const [value, choose] = mode.useActivityViewMode();
+  useEffect(() => {
+    chooseMode = choose;
+  }, [choose]);
   return (
     <button
       type="button"
@@ -151,29 +158,52 @@ describe('useActivityViewMode', () => {
     expect(probe()?.textContent).toBe('transcript');
   });
 
-  it('stops listening when its view goes away', () => {
-    const remove = vi.spyOn(window, 'removeEventListener');
+  it('lets no later change reach a view that has gone away', () => {
     renderRoot(mounted.root, <Probe name="one" />);
+    const gone = chooseMode;
     renderRoot(mounted.root, <p />);
-    expect(remove.mock.calls.filter(([type]) => type === 'storage')).toHaveLength(1);
-    remove.mockRestore();
+    reads = 0;
+    elsewhere(KEY);
+    act(() => {
+      gone('audit');
+    });
+    expect(store.get(KEY)).toBe('audit');
+    expect(reads).toBe(0);
   });
 
-  it('renders the transcript on the server and hydrates to the stored choice', () => {
-    store.set(KEY, 'audit');
-    const html = renderToString(<Probe name="server" />);
-    expect(html).toContain('transcript');
+  it('opens on the transcript where there is no storage at all', () => {
+    vi.stubGlobal('localStorage', undefined);
+    renderRoot(mounted.root, <Probe name="one" />);
+    expect(probe()?.textContent).toBe('transcript');
+    choose();
+    expect(probe()?.textContent).toBe('raw');
+  });
 
+  it('renders the transcript on the server and hydrates two views to the stored choice', () => {
+    store.set(KEY, 'audit');
+    const two = (
+      <>
+        <Probe name="pane" />
+        <Probe name="inspector" />
+      </>
+    );
     const host = document.createElement('div');
-    host.innerHTML = html;
+    host.innerHTML = renderToString(two);
+    const shown = () => [...host.querySelectorAll('button')].map((b) => b.textContent);
+    expect(shown()).toEqual(['transcript', 'transcript']);
+
     document.body.append(host);
     const onRecoverableError = vi.fn();
     let root: Root | undefined;
     act(() => {
-      root = hydrateRoot(host, <Probe name="server" />, { onRecoverableError });
+      root = hydrateRoot(host, two, { onRecoverableError });
     });
     expect(onRecoverableError).not.toHaveBeenCalled();
-    expect(host.textContent).toBe('audit');
+    expect(shown()).toEqual(['audit', 'audit']);
+    act(() => {
+      host.querySelector('button')?.click();
+    });
+    expect(shown()).toEqual(['raw', 'raw']);
     if (root) unmountRoot(root);
     host.remove();
   });

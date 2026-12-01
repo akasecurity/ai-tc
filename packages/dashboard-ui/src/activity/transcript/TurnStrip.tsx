@@ -1,7 +1,7 @@
 'use client';
 import type { TranscriptTurn } from '@akasecurity/schema';
 import { cn } from '@akasecurity/ui-kit';
-import { type KeyboardEvent, type RefObject, useRef, useState } from 'react';
+import { type KeyboardEvent, type RefObject, useLayoutEffect, useRef, useState } from 'react';
 
 import { formatNumber } from '../../lib/numberFormat.ts';
 import { eventTime } from '../format.ts';
@@ -20,6 +20,8 @@ export interface TurnStripProps {
   busy?: boolean;
   /** Set when `Load more turns` leaves the page while it holds focus. */
   lostRef?: RefObject<boolean>;
+  /** The focused segment left the page and none that was beside it remains. */
+  onFocusLost?: () => void;
 }
 
 function turnLabel(turn: TranscriptTurn, index: number, locale: string): string {
@@ -53,6 +55,21 @@ function moveFocus(event: KeyboardEvent<HTMLElement>): void {
   segments[to]?.focus();
 }
 
+function nearestRemaining(
+  before: readonly string[],
+  lost: string,
+  segments: ReadonlyMap<string, HTMLButtonElement>,
+): HTMLButtonElement | undefined {
+  const at = before.indexOf(lost);
+  for (let away = 1; away < before.length; away += 1) {
+    for (const id of [before[at + away], before[at - away]]) {
+      const segment = id === undefined ? undefined : segments.get(id);
+      if (segment !== undefined) return segment;
+    }
+  }
+  return undefined;
+}
+
 /** One segment per loaded turn, as wide as the turn has steps. */
 export function TurnStrip({
   turns,
@@ -62,10 +79,27 @@ export function TurnStrip({
   locale,
   busy = false,
   lostRef,
+  onFocusLost,
 }: TurnStripProps) {
   const ownLostRef = useRef(false);
   const [held, setHeld] = useState<string | null>(null);
   const tabStop = turns.some((t) => t.id === held) ? held : turns[0]?.id;
+
+  const segments = useRef(new Map<string, HTMLButtonElement>());
+  const before = useRef<readonly string[]>([]);
+  // The turn whose segment was detached while it held focus.
+  const lostId = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const lost = lostId.current;
+    lostId.current = null;
+    const was = before.current;
+    before.current = turns.map((t) => t.id);
+    const focus = document.activeElement;
+    if (lost === null || (focus !== null && focus !== document.body)) return;
+    const next = nearestRemaining(was, lost, segments.current);
+    if (next === undefined) onFocusLost?.();
+    else next.focus();
+  }, [turns, onFocusLost]);
 
   if (turns.length === 0) return null;
   return (
@@ -81,6 +115,16 @@ export function TurnStrip({
           return (
             <button
               key={turn.id}
+              ref={(el) => {
+                if (el === null) return;
+                const drawn = segments.current;
+                drawn.set(turn.id, el);
+                if (lostId.current === turn.id) lostId.current = null;
+                return () => {
+                  drawn.delete(turn.id);
+                  if (document.activeElement === el) lostId.current = turn.id;
+                };
+              }}
               type="button"
               aria-label={label}
               title={label}
@@ -92,7 +136,7 @@ export function TurnStrip({
                 setHeld(turn.id);
                 onSelect(turn.id);
               }}
-              style={{ flexGrow: stepCount(turn), flexShrink: 0, flexBasis: 0, minWidth: 10 }}
+              style={{ flexGrow: stepCount(turn), flexShrink: 0, flexBasis: 0, minWidth: 24 }}
               className={cn(
                 'grid h-6 cursor-pointer place-items-center rounded-sm border p-0',
                 FOCUS,

@@ -4,6 +4,7 @@ import { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AuditTimelineView } from '../../src/activity/AuditTimelineView.tsx';
 import { SessionDetailView } from '../../src/activity/SessionDetailView.tsx';
 import { captureNote } from '../../src/activity/transcript/model.ts';
 import {
@@ -245,6 +246,36 @@ describe('SessionDetailView with a transcript', () => {
     expect(host.textContent).toContain('Audit log·1 events');
     expect(host.querySelector('pre')).toBeNull();
     expect(store.get(KEY)).toBe('raw');
+  });
+
+  it('opens its three lower regions as before when no transcript is given', () => {
+    const html = render({ session: recorded });
+    const from = html.indexOf('<div class="min-h-0 flex-1 overflow-y-auto');
+    const heading =
+      '<div class="min-h-0 flex-1 overflow-y-auto px-5 py-4.5">' +
+      '<div class="mb-4 flex items-center gap-2 text-label font-semibold uppercase tracking-wider text-text-3">' +
+      'Audit log<span class="text-text-3">·</span>' +
+      '<span class="font-mono text-label font-medium normal-case tracking-normal text-text-3">1 events</span></div>';
+    expect(html.slice(from, from + heading.length)).toBe(heading);
+    const timeline = renderToStaticMarkup(<AuditTimelineView events={EVENTS} locale="en-US" />);
+    const footer =
+      '</div><div class="flex shrink-0 items-center gap-2 border-t border-border px-5 py-2.5 text-xs text-text-3"><svg';
+    expect(html.slice(from + heading.length)).toContain('An audited prompt');
+    expect(html.slice(from + heading.length).startsWith(timeline + footer)).toBe(true);
+    expect(html.slice(0, from).endsWith('</div></div>')).toBe(true);
+  });
+
+  it('reads no stored view and listens for none when no transcript is given', () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const storageListeners = () => add.mock.calls.filter(([type]) => type === 'storage').length;
+    const getItem = vi.spyOn(localStorage, 'getItem');
+    renderRoot(mounted.root, view({ session: recorded }));
+    expect(getItem).not.toHaveBeenCalled();
+    expect(storageListeners()).toBe(0);
+    mount();
+    expect(getItem).toHaveBeenCalled();
+    expect(storageListeners()).toBeGreaterThan(0);
+    add.mockRestore();
   });
 
   it('opens on the transcript and remembers another choice', () => {

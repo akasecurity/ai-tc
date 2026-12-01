@@ -134,14 +134,20 @@ export function SessionTranscriptView({
   const offersMore = state !== 'error' && hasMore;
   const selectTurn = useCallback(
     (turnId: string) => {
-      const turn = bodyRef.current === null ? undefined : turnElement(bodyRef.current, turnId);
-      if (turn === undefined) return;
+      const body = bodyRef.current;
+      const turn = body === null ? undefined : turnElement(body, turnId);
+      if (body === null || turn === undefined) return;
+      const bodyTop = body.getBoundingClientRect().top + body.clientTop;
+      const top = body.scrollTop + turn.getBoundingClientRect().top - bodyTop;
       const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      turn.scrollIntoView({ block: 'start', behavior: still ? 'instant' : 'smooth' });
+      body.scrollTo({ top, behavior: still ? 'instant' : 'smooth' });
       turn.focus({ preventScroll: true });
     },
     [bodyRef],
   );
+  const focusBody = useCallback(() => {
+    bodyRef.current?.focus();
+  }, [bodyRef]);
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
@@ -154,6 +160,7 @@ export function SessionTranscriptView({
         locale={locale}
         busy={busy}
         lostRef={lostRef}
+        onFocusLost={focusBody}
       />
       <div
         ref={bodyRef}

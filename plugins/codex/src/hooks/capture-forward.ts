@@ -59,3 +59,20 @@ export async function denyIfSessionHeld(
   await emit(held);
   return true;
 }
+
+/** What a held session's prompt is refused with when the deployment gives no reason. */
+export const SESSION_PROMPT_HELD_REASON = 'Your organization has paused this session.';
+
+/**
+ * The UserPromptSubmit block for a prompt in a session the deployment holds, or
+ * null to let the prompt go on. Same check, and same faults read as not held,
+ * as `sessionHoldDenial`.
+ */
+export async function sessionHoldPromptBlock(
+  dataDir: string,
+  sessionId: string | undefined,
+): Promise<{ decision: 'block'; reason: string } | null> {
+  const hold = await checkSessionHold({ dataDir, sessionId });
+  if (!hold.held) return null;
+  return { decision: 'block', reason: `AKA: ${hold.reason ?? SESSION_PROMPT_HELD_REASON}` };
+}

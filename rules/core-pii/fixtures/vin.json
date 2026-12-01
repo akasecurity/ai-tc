@@ -31,7 +31,17 @@
   },
   {
     "label": "VIN after a dot",
-    "text": "serial.1HGCM82633A004352",
+    "text": "VIN serial.1HGCM82633A004352",
     "shouldMatch": true
+  },
+  {
+    "label": "VIN-shaped token without a vehicle label",
+    "text": "cache key 1HGCM82633A004352 restored",
+    "shouldMatch": false
+  },
+  {
+    "label": "VIN-shaped token in a build id",
+    "text": "build=1HGCM82633A004352",
+    "shouldMatch": false
   }
 ]

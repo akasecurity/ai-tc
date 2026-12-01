@@ -1,11 +1,5 @@
 import type { MatchResult, ShieldedSpan } from '@akasecurity/detections';
-import {
-  MAX_MATCHES_PER_RULE,
-  MAX_REGEX_INPUT_LENGTH,
-  redact,
-  scan,
-  shieldPointers,
-} from '@akasecurity/detections';
+import { MAX_MATCHES_PER_RULE, redact, scan, shieldPointers } from '@akasecurity/detections';
 import { bundledMaskingRules } from '@akasecurity/plugin-sdk';
 import type { DetectionCategory, Rule } from '@akasecurity/schema';
 
@@ -17,7 +11,7 @@ export const TRANSCRIPT_MASKED_CATEGORIES: readonly DetectionCategory[] = [
 ];
 
 const BLANKET = '[REDACTED]';
-const CHUNK_LENGTH = MAX_REGEX_INPUT_LENGTH - 20_000;
+const CHUNK_LENGTH = 40_000;
 const CHUNK_OVERLAP = 20_000;
 
 let maskingRules: Rule[] | undefined;
@@ -41,7 +35,7 @@ function isLowSurrogate(code: number): boolean {
 }
 
 function chunkRanges(length: number, text: string): [number, number][] {
-  if (length <= MAX_REGEX_INPUT_LENGTH) return [[0, length]];
+  if (length <= CHUNK_LENGTH) return [[0, length]];
   const ranges: [number, number][] = [];
   let start = 0;
   for (;;) {
@@ -55,19 +49,28 @@ function chunkRanges(length: number, text: string): [number, number][] {
   }
 }
 
+const HEX_DIGIT = /[0-9a-fA-F]/;
+
 function scanChunked(text: string, rules: Rule[]): MatchResult[] | null {
   const found: MatchResult[] = [];
-  for (const [start, end] of chunkRanges(text.length, text)) {
-    const matches = scan(start === 0 && end === text.length ? text : text.slice(start, end), rules);
+  const scanFrom = (from: number, to: number): boolean => {
+    const matches = scan(from === 0 && to === text.length ? text : text.slice(from, to), rules);
     const perRule = new Map<string, number>();
     for (const m of matches) {
       const count = (perRule.get(m.ruleId) ?? 0) + 1;
-      if (count >= MAX_MATCHES_PER_RULE) return null;
+      if (count >= MAX_MATCHES_PER_RULE) return false;
       perRule.set(m.ruleId, count);
     }
     for (const m of matches) {
-      found.push({ ...m, span: { start: m.span.start + start, end: m.span.end + start } });
+      found.push({ ...m, span: { start: m.span.start + from, end: m.span.end + from } });
     }
+    return true;
+  };
+  for (const [start, end] of chunkRanges(text.length, text)) {
+    if (!scanFrom(start, end)) return null;
+    // A hex run decodes in pairs from its first digit, so a chunk that opens
+    // inside one is read from both nibble alignments.
+    if (start > 0 && HEX_DIGIT.test(text.charAt(start)) && !scanFrom(start + 1, end)) return null;
   }
   return found;
 }

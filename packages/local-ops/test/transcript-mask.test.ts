@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import * as Detections from '@akasecurity/detections';
 import * as PluginSdk from '@akasecurity/plugin-sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,6 +23,17 @@ const EMAIL = ['jane.doe', AT, 'acme-corp.com'].join('');
 const CARD = ['4111', '1111', '1111', '1111'].join('');
 const MRN = ['MRN: ', 'A1B2C3', 'D4E5'].join('');
 const POINTER = `[[aka:secret:ABCDEFG.${'A'.repeat(26)}.${'B'.repeat(16)}]]`;
+
+function fixtureTexts(ruleId: string): string[] {
+  const dir = join(import.meta.dirname, '../../../rules', ruleId.split('/')[0] ?? '', 'fixtures');
+  const file = `${ruleId.split('/')[1] ?? ''}.json`;
+  if (!readdirSync(dir).includes(file)) return [];
+  const rows = JSON.parse(readFileSync(join(dir, file), 'utf8')) as {
+    text: string;
+    shouldMatch: boolean;
+  }[];
+  return rows.filter((r) => r.shouldMatch).map((r) => r.text);
+}
 
 function implementationOf<T>(impl: T | undefined): T {
   if (impl === undefined) throw new Error('no implementation');
@@ -357,5 +371,99 @@ describe('transcriptMask when no masking rule is loaded', () => {
     const { transcriptMask: fresh } = await import('../src/transcript-mask.ts');
     expect(fresh(`key ${SECRET}`)).toBe('[REDACTED]');
     vi.doUnmock('@akasecurity/plugin-sdk');
+  });
+});
+
+describe('transcriptMask against a rule that stops at its match ceiling', () => {
+  const NEAR_MISS = ['4111', '1111', '1111', '1112'].join('');
+  const DOB = '07/21/1962';
+  const dobRun = (n: number): string => Array.from({ length: n }, () => '03/14/1985').join(' ');
+  const cardRun = (n: number): string => Array.from({ length: n }, () => NEAR_MISS).join(' ');
+
+  it.each([
+    ['last', (noise: string, value: string) => `${noise} ${value}`],
+    ['first', (noise: string, value: string) => `${value} ${noise}`],
+    [
+      'in the middle',
+      (noise: string, value: string) => `${noise.slice(0, 80_000)} ${value} ${noise.slice(80_000)}`,
+    ],
+  ])('masks a valid card among 10,000 failing the checksum, %s', (_where, place) => {
+    const out = transcriptMask(place(cardRun(10_000), CARD));
+    expect(out).not.toContain(CARD);
+  });
+
+  it.each([
+    ['last', (noise: string, value: string) => `${noise} ${value}`],
+    ['first', (noise: string, value: string) => `${value} ${noise}`],
+    [
+      'in the middle',
+      (noise: string, value: string) => `${noise.slice(0, 55_000)} ${value} ${noise.slice(55_000)}`,
+    ],
+  ])('masks a labelled birth date among 10,000 ungated dates, %s', (_where, place) => {
+    const out = transcriptMask(place(dobRun(10_000), `date of birth ${DOB}`));
+    expect(out).not.toContain(DOB);
+  });
+
+  it('masks a value after 10,000 short keyword hits', () => {
+    const out = transcriptMask(`${'"full_name": "'.repeat(10_000)} ${CARD}`);
+    expect(out).not.toContain(CARD);
+  });
+
+  it('has no masking rule whose shortest known match is under 5 characters', () => {
+    const rules =
+      realBundled()?.filter((r) => TRANSCRIPT_MASKED_CATEGORIES.includes(r.category)) ?? [];
+    expect(rules.length).toBeGreaterThan(0);
+    const shortest: [string, number][] = [];
+    for (const rule of rules) {
+      const m = rule.matcher;
+      if (m.type === 'keyword') {
+        shortest.push([rule.id, Math.min(...m.keywords.map((k) => k.length))]);
+      } else {
+        const re = new RegExp(m.pattern, m.flags.includes('g') ? m.flags : `${m.flags}g`);
+        const samples = [...(rule.examples ?? []), ...fixtureTexts(rule.id)];
+        for (const sample of samples) {
+          for (const hit of sample.matchAll(re)) {
+            if (hit[0].length > 0) shortest.push([rule.id, hit[0].length]);
+          }
+        }
+      }
+    }
+    const tooShort = shortest.filter(([, n]) => n < 5);
+    expect(tooShort).toEqual([]);
+  });
+});
+
+describe('transcriptMask over a long hex run', () => {
+  const toHex = (value: string): string => Buffer.from(value).toString('hex');
+  const tokens = [
+    'aB3dE5gH7jK9',
+    'Zy9xW7vU5tS3',
+    'Qw2eR4tY6uI8',
+    'Mn1bV3cX5zL7',
+    'Pl0oK9iJ8uH7',
+  ].map((tail) => ['ghp', '_', tail, 'mN1pQ3sT5vW7yZ9bD1fH3jK5'].join(''));
+  const hexBody = (): { hex: string; needles: string[] } => {
+    const parts: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      parts.push(filler(5_000 + i * 1_001), ` key ${tokens[i] ?? SECRET} `);
+    }
+    parts.push(filler(70_847 - parts.join('').length));
+    const hex = toHex(parts.join(''));
+    return { hex, needles: tokens.map((t) => toHex(t.slice(4, 30))) };
+  };
+
+  it.each([100_000, 100_001])('masks tokens in a 141,694-digit run starting at %i', (start) => {
+    const { hex, needles } = hexBody();
+    expect(hex.length).toBe(141_694);
+    const out = transcriptMask(`${filler(start - 1)} ${hex}\n${filler(1_000)}`);
+    for (const needle of needles) expect(out.toLowerCase()).not.toContain(needle.toLowerCase());
+  });
+
+  it.each([0, 1, 2, 3, 4, 5, 6, 7])('masks tokens in wrapped hex at start offset +%i', (shift) => {
+    const { hex, needles } = hexBody();
+    const wrapped = hex.match(/.{1,60}/g)?.join('\n') ?? '';
+    const out = transcriptMask(`${filler(99_999 + shift)}\n${wrapped}\n${filler(1_000)}`);
+    const flat = out.replace(/\s/g, '').toLowerCase();
+    for (const needle of needles) expect(flat).not.toContain(needle.toLowerCase());
   });
 });

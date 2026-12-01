@@ -53,6 +53,7 @@ import { swapPastedCredentialsOnMachine } from '../credentials/pasted.ts';
 import { actionFromCapture, pointersByFinding, recordModFindings } from '../mod/findings-log.ts';
 import { consumeModHandoff } from '../mod/handoff.ts';
 import { resolveHookAccount, stampFor } from './account-stamp.ts';
+import { sessionHoldPromptBlock } from './capture-forward.ts';
 import { writeClipboard } from './clipboard.ts';
 import { HOOK_SCAN_DEADLINE_MS, largeInputBound } from './large-input.ts';
 import { handleProhibitedTurn } from './model-guard.ts';
@@ -91,6 +92,13 @@ async function main(): Promise<void> {
   // A symlinked store path redirects the corpus without failing anything;
   // say so once per session (stderr, so the stdout contract is untouched).
   warnIfStoreRedirected(config, sessionId);
+  // A session the deployment holds refuses every prompt, whatever it contains
+  // and whether or not the store opens.
+  const held = await sessionHoldPromptBlock(config.dataDir, sessionId);
+  if (held !== null) {
+    await emit(held);
+    return;
+  }
   const metadata = input ? baseMetadata(input) : undefined;
   // The scope key rides BESIDE the metadata, never inside it: EventMetadata is a
   // published wire shape, and the key is a local attribute only the local writer
@@ -158,7 +166,13 @@ async function main(): Promise<void> {
   try {
     const decided = await captureDeferredStamped(
       runtime,
-      { kind: 'prompt', sourceTool: SOURCE_TOOL.ClaudeCode, text: prompt, metadata },
+      {
+        kind: 'prompt',
+        sourceTool: SOURCE_TOOL.ClaudeCode,
+        text: prompt,
+        metadata,
+        repoKey: scopeKey,
+      },
       stampFor(gateway, account, scopeKey),
     );
     result = decided.result;
@@ -179,7 +193,13 @@ async function main(): Promise<void> {
       try {
         const swapped = await captureDeferredStamped(
           runtime,
-          { kind: 'prompt', sourceTool: SOURCE_TOOL.ClaudeCode, text: pasted.text, metadata },
+          {
+            kind: 'prompt',
+            sourceTool: SOURCE_TOOL.ClaudeCode,
+            text: pasted.text,
+            metadata,
+            repoKey: scopeKey,
+          },
           stampFor(gateway, account, scopeKey),
         );
         result = swapped.result;

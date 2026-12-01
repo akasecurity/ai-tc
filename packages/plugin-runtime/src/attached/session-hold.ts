@@ -47,7 +47,9 @@ export async function checkSessionHold(deps: SessionHoldDeps): Promise<SessionHo
     const fetchHold = deps.fetchHold ?? clientFetch(deps.dataDir, timeoutMs);
     if (fetchHold === undefined) return NOT_HELD;
     const answer = await withTimeout(fetchHold(sessionId), timeoutMs);
-    return answer.held ? answer : NOT_HELD;
+    if (!answer.held) return NOT_HELD;
+    // A blank reason counts as none, so the caller's generic one is shown.
+    return answer.reason?.trim() ? answer : { held: true };
   } catch {
     return NOT_HELD;
   }

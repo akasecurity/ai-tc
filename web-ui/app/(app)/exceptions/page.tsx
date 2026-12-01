@@ -10,7 +10,11 @@ import {
   readFingerprintKey,
 } from '@akasecurity/persistence';
 import type { FingerprintKeyState } from '@akasecurity/schema';
-import { toBlockedDetectionDescriptor, toExceptionDescriptor } from '@akasecurity/schema';
+import {
+  isKeywordRule,
+  toBlockedDetectionDescriptor,
+  toExceptionDescriptor,
+} from '@akasecurity/schema';
 
 import { db } from '../../lib/db';
 import { renderInstant } from '../../lib/rendered-at';
@@ -107,6 +111,18 @@ export default async function ExceptionsPage({
   // One instant for the whole route, so both child views measure against it.
   const renderedAt = renderInstant();
 
+  // Only feeds an explanatory note, so a ruleset that cannot be read leaves it out.
+  const keywordRuleIds = ((): string[] => {
+    try {
+      return db()
+        .installedPacks.installedRuleset()
+        .rules.filter(isKeywordRule)
+        .map((r) => r.id);
+    } catch {
+      return [];
+    }
+  })();
+
   return (
     <ExceptionsClient
       items={items}
@@ -118,6 +134,7 @@ export default async function ExceptionsPage({
       approvableBlocked={approvableBlocked}
       vaultFingerprints={vaultFingerprints}
       renderedAt={renderedAt}
+      keywordRuleIds={keywordRuleIds}
     />
   );
 }

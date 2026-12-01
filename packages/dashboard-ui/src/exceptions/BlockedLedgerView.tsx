@@ -1,6 +1,7 @@
 'use client';
 import type { BlockedDetectionDescriptor } from '@akasecurity/schema';
 import { Button, cn } from '@akasecurity/ui-kit';
+import { useEffect, useRef } from 'react';
 
 import { relativeTime } from '../lib/relativeTime.ts';
 import { BLOCKED_WINDOW_PHRASE, type BlockedWindow } from '../lib/timeRanges.ts';
@@ -95,6 +96,48 @@ export interface BlockedLedgerViewProps {
    * another when the browser hydrates it. See ../lib/relativeTime.ts.
    */
   renderedAt: number;
+  /**
+   * Turns on multi-select: a checkbox on every approvable row, a select-all
+   * box, and an "Approve selected" action. Omitted, the strip offers per-row
+   * Approve only. Unapprovable rows can never be selected.
+   */
+  selection?: BlockedLedgerSelection;
+}
+
+export interface BlockedLedgerSelection {
+  selected: ReadonlySet<string>;
+  onChange: (next: Set<string>) => void;
+  onApproveSelected: () => void;
+}
+
+function SelectAllBox({
+  checked,
+  indeterminate,
+  disabled,
+  onChange,
+}: {
+  checked: boolean;
+  indeterminate: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = indeterminate;
+  }, [indeterminate]);
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      aria-label="Select every approvable detection"
+      className="size-4 accent-primary"
+      checked={checked}
+      disabled={disabled}
+      onChange={(e) => {
+        onChange(e.target.checked);
+      }}
+    />
+  );
 }
 
 /**
@@ -118,7 +161,15 @@ export function BlockedLedgerView({
   onBlockedWindowChange,
   blockReason,
   renderedAt,
+  selection,
 }: BlockedLedgerViewProps) {
+  const reasons = new Map(items.map((b) => [b.reference, normalizedBlockReason(b, blockReason)]));
+  const approvable = items.filter((b) => reasons.get(b.reference) === null).map((b) => b.reference);
+  // Only rows still listed and still approvable count, so a selection never
+  // carries a row that has left the window or lost its key.
+  const selectedRefs = selection ? approvable.filter((r) => selection.selected.has(r)) : [];
+  const allSelected = approvable.length > 0 && selectedRefs.length === approvable.length;
+
   return (
     <div className="mb-3.5 overflow-hidden rounded-xl border border-sev-high-fill bg-sev-high-fill">
       <div className="flex items-center gap-2.5 px-3.5 py-3">
@@ -130,19 +181,46 @@ export function BlockedLedgerView({
           {items.length}
         </span>
         <span className="text-xs text-text-2">
-          Detections blocked in {BLOCKED_WINDOW_PHRASE[blockedWindow]} — approve one to grant an
-          exception
+          Detections blocked in {BLOCKED_WINDOW_PHRASE[blockedWindow]} —{' '}
+          {selection
+            ? 'approve one, or select several to approve together'
+            : 'approve one to grant an exception'}
         </span>
         <span className="ml-auto shrink-0">
           <BlockedWindowSelect value={blockedWindow} onChange={onBlockedWindowChange} />
         </span>
       </div>
+      {selection && items.length > 0 && (
+        <div className="flex items-center gap-3 px-6 pb-2">
+          <label className="flex items-center gap-2 text-xs text-text-2">
+            <SelectAllBox
+              checked={allSelected}
+              indeterminate={selectedRefs.length > 0 && !allSelected}
+              disabled={approvable.length === 0}
+              onChange={(checked) => {
+                selection.onChange(new Set(checked ? approvable : []));
+              }}
+            />
+            {selectedRefs.length > 0 ? `${String(selectedRefs.length)} selected` : 'Select all'}
+          </label>
+          <Button
+            className="ml-auto"
+            onClick={selection.onApproveSelected}
+            disabled={selectedRefs.length === 0}
+            variant="solid"
+            tone="primary"
+            size="sm"
+          >
+            Approve selected{selectedRefs.length > 0 ? ` (${String(selectedRefs.length)})` : ''}
+          </Button>
+        </div>
+      )}
       {items.length === 0 ? (
         <div className="px-3.5 pb-3.5 text-xs text-text-2">Nothing blocked in this window.</div>
       ) : (
         <div className="flex flex-col gap-1.5 px-3 pb-3">
           {items.map((b) => {
-            const blocked = normalizedBlockReason(b, blockReason);
+            const blocked = reasons.get(b.reference) ?? null;
             // Ties the visible reason to the Approve it explains. The disabled
             // button is out of the tab order, so this is what carries the
             // reason to a screen reader browsing the row; the visible line is
@@ -153,6 +231,22 @@ export function BlockedLedgerView({
                 key={b.reference}
                 className="flex items-center gap-3 rounded-lg border border-border bg-surface px-3 py-2.5"
               >
+                {selection && (
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${b.reference}`}
+                    aria-describedby={blocked === null ? undefined : reasonId}
+                    className="size-4 shrink-0 accent-primary"
+                    checked={blocked === null && selection.selected.has(b.reference)}
+                    disabled={blocked !== null}
+                    onChange={(e) => {
+                      const next = new Set(selectedRefs);
+                      if (e.target.checked) next.add(b.reference);
+                      else next.delete(b.reference);
+                      selection.onChange(next);
+                    }}
+                  />
+                )}
                 <span className="font-mono text-xs font-semibold text-text-3">{b.reference}</span>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">

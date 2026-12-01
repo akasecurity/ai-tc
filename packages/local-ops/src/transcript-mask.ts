@@ -1,4 +1,11 @@
-import { dropShieldedFindings, redact, scan, shieldPointers } from '@akasecurity/detections';
+import type { MatchResult, ShieldedSpan } from '@akasecurity/detections';
+import {
+  MAX_MATCHES_PER_RULE,
+  MAX_REGEX_INPUT_LENGTH,
+  redact,
+  scan,
+  shieldPointers,
+} from '@akasecurity/detections';
 import { bundledMaskingRules } from '@akasecurity/plugin-sdk';
 import type { DetectionCategory, Rule } from '@akasecurity/schema';
 
@@ -10,6 +17,8 @@ export const TRANSCRIPT_MASKED_CATEGORIES: readonly DetectionCategory[] = [
 ];
 
 const BLANKET = '[REDACTED]';
+const CHUNK_LENGTH = MAX_REGEX_INPUT_LENGTH - 20_000;
+const CHUNK_OVERLAP = 20_000;
 
 let maskingRules: Rule[] | undefined;
 
@@ -17,8 +26,79 @@ function rulesForMasking(): Rule[] | null {
   if (maskingRules !== undefined) return maskingRules;
   const bundled = bundledMaskingRules();
   if (bundled === null) return null;
-  maskingRules = bundled.filter((rule) => TRANSCRIPT_MASKED_CATEGORIES.includes(rule.category));
+  const filtered = bundled.filter((rule) => TRANSCRIPT_MASKED_CATEGORIES.includes(rule.category));
+  if (filtered.length === 0) return null;
+  maskingRules = filtered;
   return maskingRules;
+}
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+function chunkRanges(length: number, text: string): [number, number][] {
+  if (length <= MAX_REGEX_INPUT_LENGTH) return [[0, length]];
+  const ranges: [number, number][] = [];
+  let start = 0;
+  for (;;) {
+    let end = Math.min(start + CHUNK_LENGTH, length);
+    if (end < length && isHighSurrogate(text.charCodeAt(end - 1))) end -= 1;
+    ranges.push([start, end]);
+    if (end >= length) return ranges;
+    let next = end - CHUNK_OVERLAP;
+    if (isLowSurrogate(text.charCodeAt(next))) next -= 1;
+    start = next;
+  }
+}
+
+function scanChunked(text: string, rules: Rule[]): MatchResult[] | null {
+  const found: MatchResult[] = [];
+  for (const [start, end] of chunkRanges(text.length, text)) {
+    const matches = scan(start === 0 && end === text.length ? text : text.slice(start, end), rules);
+    const perRule = new Map<string, number>();
+    for (const m of matches) {
+      const count = (perRule.get(m.ruleId) ?? 0) + 1;
+      if (count >= MAX_MATCHES_PER_RULE) return null;
+      perRule.set(m.ruleId, count);
+    }
+    for (const m of matches) {
+      found.push({ ...m, span: { start: m.span.start + start, end: m.span.end + start } });
+    }
+  }
+  return found;
+}
+
+// A blank gap ends a value that runs into a pointer (a connection string's
+// password, a key line); filler of the same length keeps it one value.
+function fillSpans(text: string, spans: ShieldedSpan[]): string {
+  let out = '';
+  let at = 0;
+  for (const s of spans) {
+    out += text.slice(at, s.start) + 'x'.repeat(s.end - s.start);
+    at = s.end;
+  }
+  return out + text.slice(at);
+}
+
+function clipToUnshielded(findings: MatchResult[], shielded: ShieldedSpan[]): MatchResult[] {
+  if (shielded.length === 0) return findings;
+  const sorted = [...shielded].sort((a, b) => a.start - b.start);
+  const out: MatchResult[] = [];
+  for (const finding of findings) {
+    let from = finding.span.start;
+    const to = finding.span.end;
+    for (const s of sorted) {
+      if (s.end <= from || s.start >= to) continue;
+      if (s.start > from) out.push({ ...finding, span: { start: from, end: s.start } });
+      from = Math.max(from, s.end);
+    }
+    if (from < to) out.push({ ...finding, span: { start: from, end: to } });
+  }
+  return out;
 }
 
 /** Fail-secure: a scan that cannot run returns a blanket marker, never the text. */
@@ -28,8 +108,16 @@ export function transcriptMask(text: string): string {
     const rules = rulesForMasking();
     if (rules === null) return BLANKET;
     const shielded = shieldPointers(text);
-    const findings = dropShieldedFindings(scan(shielded.text, rules), shielded.spans).filter((f) =>
-      TRANSCRIPT_MASKED_CATEGORIES.includes(f.category),
+    const matches = scanChunked(shielded.text, rules);
+    if (matches === null) return BLANKET;
+    if (shielded.spans.length > 0) {
+      const joined = scanChunked(fillSpans(text, shielded.spans), rules);
+      if (joined === null) return BLANKET;
+      matches.push(...joined);
+    }
+    const findings = clipToUnshielded(
+      matches.filter((f) => TRANSCRIPT_MASKED_CATEGORIES.includes(f.category)),
+      shielded.spans,
     );
     return redact(text, findings);
   } catch {

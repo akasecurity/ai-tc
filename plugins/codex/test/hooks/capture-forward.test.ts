@@ -17,7 +17,9 @@ import { removeTree } from '../../../../test/helpers/remove-tree.ts';
 import {
   denyIfSessionHeld,
   SESSION_HELD_REASON,
+  SESSION_PROMPT_HELD_REASON,
   sessionHoldDenial,
+  sessionHoldPromptBlock,
   toolOutputForward,
 } from '../../src/hooks/capture-forward.ts';
 
@@ -115,5 +117,56 @@ describe('the session hold', () => {
     });
     expect(held).toBe(false);
     expect(emitted).toEqual([]);
+  });
+});
+
+describe('the session hold on a prompt', () => {
+  it('blocks the prompt with the deployment reason, or the generic one', async () => {
+    settings({ sessionHold: true });
+    attach({ status: 200, body: { held: true, reason: 'Paused for review.' } });
+    expect(await sessionHoldPromptBlock(dataDir, 's1')).toEqual({
+      decision: 'block',
+      reason: 'AKA: Paused for review.',
+    });
+    attach({ status: 200, body: { held: true } });
+    expect(await sessionHoldPromptBlock(dataDir, 's1')).toEqual({
+      decision: 'block',
+      reason: `AKA: ${SESSION_PROMPT_HELD_REASON}`,
+    });
+  });
+
+  it('blocks the prompt with the generic reason when the deployment reason is empty', async () => {
+    settings({ sessionHold: true });
+    attach({ status: 200, body: { held: true, reason: '' } });
+    expect(await sessionHoldPromptBlock(dataDir, 's1')).toEqual({
+      decision: 'block',
+      reason: `AKA: ${SESSION_PROMPT_HELD_REASON}`,
+    });
+    expect(
+      (await sessionHoldDenial(dataDir, 's1'))?.hookSpecificOutput.permissionDecisionReason,
+    ).toBe(`AKA: ${SESSION_HELD_REASON}`);
+  });
+
+  it('lets the prompt go on when the session is not held', async () => {
+    settings({ sessionHold: true });
+    attach({ status: 200, body: { held: false } });
+    expect(await sessionHoldPromptBlock(dataDir, 's1')).toBeNull();
+  });
+
+  it('lets the prompt go on when the deployment errors or does not answer in time', async () => {
+    settings({ sessionHold: true });
+    attach({ status: 500, body: {} });
+    expect(await sessionHoldPromptBlock(dataDir, 's1')).toBeNull();
+    server.reply(() => {
+      // Never answers.
+    });
+    expect(await sessionHoldPromptBlock(dataDir, 's1')).toBeNull();
+  });
+
+  it('asks nothing on a machine that is not attached', async () => {
+    settings({ sessionHold: true });
+    const before = server.received.length;
+    expect(await sessionHoldPromptBlock(dataDir, 's1')).toBeNull();
+    expect(server.received).toHaveLength(before);
   });
 });

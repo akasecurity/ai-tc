@@ -1,0 +1,103 @@
+import type { ActivitySessionSparkline, ActivitySessionSummary } from '@akasecurity/schema';
+import { ACTIVITY_SPARKLINE_BUCKETS } from '@akasecurity/schema';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const sessionActivity =
+  vi.fn<
+    (
+      ids: readonly string[],
+      options?: { withFindings?: readonly string[] },
+    ) => Promise<Record<string, ActivitySessionSparkline>>
+  >();
+
+function summary(id: string, findings: number): ActivitySessionSummary {
+  return {
+    id,
+    harness: 'claudecode',
+    title: id,
+    project: 'api',
+    repo: 'acme/api',
+    branches: ['main'],
+    startedAt: '2026-07-05T08:00:00.000Z',
+    endedAt: null,
+    status: 'active',
+    turns: 1,
+    findings,
+    shares: 0,
+  };
+}
+
+const fakeStore = {
+  activity: {
+    stats: () =>
+      Promise.resolve({
+        sessionsToday: 0,
+        liveNow: 0,
+        toolCallsToday: 0,
+        findingsToday: 0,
+        egressToday: 0,
+      }),
+    listSessions: () =>
+      Promise.resolve({
+        items: [summary('quiet', 0), summary('flagged', 2)],
+        nextCursor: null,
+        emptyCount: 0,
+      }),
+    tokenReports: () => Promise.resolve([]),
+    harnessFacets: () => Promise.resolve([]),
+    getSession: () => Promise.resolve(null),
+    tokenReportForSession: () => Promise.resolve(null),
+    sessionActivity,
+  },
+  findings: { sessionFindingsCount: () => Promise.resolve(0) },
+};
+
+vi.mock('../../app/lib/db.ts', () => ({ db: () => fakeStore }));
+
+const { default: ActivityPage } = await import('../../app/(app)/activity/page.tsx');
+
+/** Every value of the prop named `key` anywhere in the element tree. */
+function collectProp(node: unknown, key: string, into: unknown[] = []): unknown[] {
+  if (Array.isArray(node)) {
+    for (const child of node) collectProp(child, key, into);
+    return into;
+  }
+  if (node === null || typeof node !== 'object') return into;
+  const props: unknown = (node as { props?: unknown }).props;
+  if (props === null || typeof props !== 'object') return into;
+  const bag = props as Record<string, unknown>;
+  if (key in bag) into.push(bag[key]);
+  for (const value of Object.values(bag)) collectProp(value, key, into);
+  return into;
+}
+
+const render = () => ActivityPage({ searchParams: Promise.resolve({}) });
+
+const drawn: ActivitySessionSparkline = {
+  buckets: Array<number>(ACTIVITY_SPARKLINE_BUCKETS).fill(1),
+  findings: Array<boolean>(ACTIVITY_SPARKLINE_BUCKETS).fill(false),
+};
+
+describe('the activity page reads each listed session activity once', () => {
+  beforeEach(() => {
+    sessionActivity.mockReset();
+  });
+
+  it('asks for the listed sessions, looking for findings only where the row has them', async () => {
+    sessionActivity.mockResolvedValue({ quiet: drawn });
+    const tree = await render();
+    expect(sessionActivity).toHaveBeenCalledTimes(1);
+    expect(sessionActivity).toHaveBeenCalledWith(['quiet', 'flagged'], {
+      withFindings: ['flagged'],
+    });
+    expect(collectProp(tree, 'sessionActivity')).toEqual([{ quiet: drawn }]);
+  });
+
+  it('still renders the list when the read fails, without sparklines', async () => {
+    sessionActivity.mockRejectedValue(new Error('store busy'));
+    const tree = await render();
+    expect(collectProp(tree, 'sessionActivity')).toEqual([undefined]);
+    const sessions = collectProp(tree, 'sessions')[0] as ActivitySessionSummary[];
+    expect(sessions.map((s) => s.id)).toEqual(['quiet', 'flagged']);
+  });
+});

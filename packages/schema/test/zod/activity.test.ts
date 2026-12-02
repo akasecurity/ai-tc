@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  ACTIVITY_SPARKLINE_BUCKETS,
   ActivityLink,
   ActivityOverviewResponse,
   ActivitySession,
+  ActivitySessionSparkline,
   ActivitySessionSummary,
   AuditEvent,
   AuditEventKind,
@@ -542,6 +544,28 @@ describe('ActivityOverviewResponse', () => {
           egressToday: 5,
         },
       }).success,
+    ).toBe(false);
+  });
+});
+
+describe('ActivitySessionSparkline', () => {
+  const full = <T>(value: T): T[] => Array<T>(ACTIVITY_SPARKLINE_BUCKETS).fill(value);
+
+  it('is registered under its own id', () => {
+    expect(ActivitySessionSparkline.meta()?.id).toBe('ActivitySessionSparkline');
+  });
+
+  it('takes exactly the bucket count in both arrays', () => {
+    expect(
+      ActivitySessionSparkline.safeParse({ buckets: full(0), findings: full(false) }).success,
+    ).toBe(true);
+    expect(
+      ActivitySessionSparkline.safeParse({ buckets: [...full(0), 0], findings: full(false) })
+        .success,
+    ).toBe(false);
+    expect(
+      ActivitySessionSparkline.safeParse({ buckets: full(0), findings: full(false).slice(1) })
+        .success,
     ).toBe(false);
   });
 });

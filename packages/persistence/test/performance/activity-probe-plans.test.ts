@@ -229,7 +229,10 @@ describe('the activity page probes are served by their own indexes', () => {
     detailStatements = [...recorded];
     recorded.length = 0;
     return list.then(async ({ items }) => {
-      await activity.sessionActivity(items.map((item) => item.id));
+      // The corpus has no findings, so half the page stands in for the rows the
+      // list would show as flagged.
+      const ids = items.map((item) => item.id);
+      await activity.sessionActivity(ids, { withFindings: ids.filter((_, i) => i % 2 === 0) });
       sparklineStatements = [...recorded];
     });
   });

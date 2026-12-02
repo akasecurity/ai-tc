@@ -88,7 +88,17 @@ export default async function ActivityPage({
   // With no ?id, default to the first row so the pane isn't empty needlessly.
   const selectedId = requestedId || (list.items[0]?.id ?? '');
   const [sessionActivity, [detail, sessionTokenReport]] = await Promise.all([
-    activity.sessionActivity(list.items.map((session) => session.id)),
+    activity
+      .sessionActivity(
+        list.items.map((session) => session.id),
+        {
+          withFindings: list.items
+            .filter((session) => session.findings > 0)
+            .map((session) => session.id),
+        },
+      )
+      // The sparkline is decoration: a failed read draws the list without it.
+      .catch(() => undefined),
     selectedId
       ? Promise.all([activity.getSession(selectedId), activity.tokenReportForSession(selectedId)])
       : Promise.resolve([null, null] as const),

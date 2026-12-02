@@ -1,7 +1,12 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 
 import type { LlmCallAttributes, TokenRollup } from '@akasecurity/schema';
-import { buildTokenReports, defaultCostModel, HARNESS } from '@akasecurity/schema';
+import {
+  ACTIVITY_SPARKLINE_BUCKETS,
+  buildTokenReports,
+  defaultCostModel,
+  HARNESS,
+} from '@akasecurity/schema';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { LocalDatabase } from '../../src/database.ts';
@@ -1198,6 +1203,35 @@ describe('sessionActivity', () => {
     insertEvent({ id: 'A1', sessionId: 'A', type: 'prompt', startedAt: NOW });
     const result = await activity().sessionActivity(['A', 'missing', 'empty']);
     expect(Object.keys(result)).toEqual(['A']);
+  });
+
+  it('counts a repeated id once', async () => {
+    insertSession({ id: 'A', startedAt: NOW });
+    insertEvent({ id: 'A1', sessionId: 'A', type: 'prompt', startedAt: NOW });
+    insertEvent({ id: 'A2', sessionId: 'A', type: 'prompt', startedAt: NOW + MINUTE_MS });
+    const result = await activity().sessionActivity(['A', 'A', 'A']);
+    expect(result.A?.buckets.reduce((sum, n) => sum + n, 0)).toBe(2);
+    expect(result.A?.buckets).toHaveLength(ACTIVITY_SPARKLINE_BUCKETS);
+  });
+
+  it('looks for findings only in the sessions it is told have them', async () => {
+    insertSession({ id: 'A', startedAt: NOW });
+    insertSession({ id: 'B', startedAt: NOW });
+    insertEvent({ id: 'A1', sessionId: 'A', type: 'prompt', startedAt: NOW });
+    insertEvent({ id: 'B1', sessionId: 'B', type: 'prompt', startedAt: NOW });
+    insertFinding({ id: 'fa', auditEventId: 'A1' });
+    insertFinding({ id: 'fb', auditEventId: 'B1' });
+    const result = await activity().sessionActivity(['A', 'B'], { withFindings: ['B'] });
+    expect(result.A?.findings.some(Boolean)).toBe(false);
+    expect(result.A?.buckets[0]).toBe(1);
+    expect(result.B?.findings[0]).toBe(true);
+  });
+
+  it('looks for findings in every session when not told which have them', async () => {
+    insertSession({ id: 'A', startedAt: NOW });
+    insertEvent({ id: 'A1', sessionId: 'A', type: 'prompt', startedAt: NOW });
+    insertFinding({ id: 'fa', auditEventId: 'A1' });
+    expect((await activity().sessionActivity(['A'])).A?.findings[0]).toBe(true);
   });
 
   it('reads nothing for no ids', async () => {

@@ -50,7 +50,7 @@ export function ActivityClient({
 }: {
   sessions: ActivitySessionSummary[];
   /** Each listed session's activity, by session id; omitted draws no sparklines. */
-  sessionActivity?: Record<string, ActivitySessionSparkline>;
+  sessionActivity?: Record<string, ActivitySessionSparkline> | undefined;
   detail: ActivitySession | null;
   tokenReport: SessionTokenReport | null;
   /** The selected session's live-enforced unique-findings count + its

@@ -414,19 +414,19 @@ describe('query shapes', () => {
   it('bounds a page query', () => {
     const ok = (q: unknown): boolean => TranscriptPageQuery.safeParse(q).success;
     expect(ok({ sessionId: 'x' })).toBe(true);
-    expect(ok({ sessionId: 'x'.repeat(200), cursor: 'c'.repeat(2000) })).toBe(true);
+    expect(ok({ sessionId: 'x'.repeat(4096), cursor: 'c'.repeat(8192) })).toBe(true);
     expect(ok({ sessionId: '' })).toBe(false);
-    expect(ok({ sessionId: 'x'.repeat(201) })).toBe(false);
-    expect(ok({ sessionId: 'x', cursor: 'c'.repeat(2001) })).toBe(false);
+    expect(ok({ sessionId: 'x'.repeat(4097) })).toBe(false);
+    expect(ok({ sessionId: 'x', cursor: 'c'.repeat(8193) })).toBe(false);
   });
 
   it('bounds a text query', () => {
     const ok = (q: unknown): boolean => TranscriptTextQuery.safeParse(q).success;
-    expect(ok({ sessionId: 'x', eventId: 'e'.repeat(200) })).toBe(true);
+    expect(ok({ sessionId: 'x'.repeat(4096), eventId: 'e'.repeat(4096) })).toBe(true);
     expect(ok({ sessionId: 'x' })).toBe(false);
     expect(ok({ sessionId: 'x', eventId: '' })).toBe(false);
-    expect(ok({ sessionId: 'x', eventId: 'e'.repeat(201) })).toBe(false);
-    expect(ok({ sessionId: 'x'.repeat(201), eventId: 'e' })).toBe(false);
+    expect(ok({ sessionId: 'x', eventId: 'e'.repeat(4097) })).toBe(false);
+    expect(ok({ sessionId: 'x'.repeat(4097), eventId: 'e' })).toBe(false);
     expect(ok({ sessionId: '', eventId: 'e' })).toBe(false);
   });
 });

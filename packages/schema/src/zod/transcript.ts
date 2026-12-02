@@ -84,14 +84,21 @@ export const TranscriptPage = z.object({
 });
 export type TranscriptPage = z.infer<typeof TranscriptPage>;
 
+/** The longest session or event id a transcript query takes. */
+export const TRANSCRIPT_ID_MAX = 4096;
+
 export const TranscriptPageQuery = z.object({
-  sessionId: z.string().min(1).max(200),
-  cursor: z.string().max(2000).optional(),
+  sessionId: z.string().min(1).max(TRANSCRIPT_ID_MAX),
+  /** Holds a row id, so it is longer than any id. */
+  cursor: z
+    .string()
+    .max(2 * TRANSCRIPT_ID_MAX)
+    .optional(),
 });
 export type TranscriptPageQuery = z.infer<typeof TranscriptPageQuery>;
 
 export const TranscriptTextQuery = z.object({
-  sessionId: z.string().min(1).max(200),
-  eventId: z.string().min(1).max(200),
+  sessionId: z.string().min(1).max(TRANSCRIPT_ID_MAX),
+  eventId: z.string().min(1).max(TRANSCRIPT_ID_MAX),
 });
 export type TranscriptTextQuery = z.infer<typeof TranscriptTextQuery>;

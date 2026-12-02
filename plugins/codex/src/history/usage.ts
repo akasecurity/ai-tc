@@ -26,6 +26,7 @@ import {
   scanText,
   scopeKeyMemo,
   sessionRootScopeKey,
+  TARGET_SCAN_MAX_CHARS,
   toolCallScopeKey,
   truncateTarget,
   withBilling,
@@ -189,7 +190,11 @@ export async function reconcileSessionToolCalls(
     if (tc.target !== undefined) {
       // Mask the FULL raw target, THEN size-cap the masked value — see the
       // Claude Code reconciler's identical comment for why order matters.
-      const { masked, findings } = scanText(tc.target, undefined, { locate: true, features: {} });
+      const { masked, findings } = scanText(tc.target, undefined, {
+        locate: true,
+        features: {},
+        scanLimit: TARGET_SCAN_MAX_CHARS,
+      });
       if (masked !== '') attributes.target = truncateTarget(masked);
       inspections = findings.map((f) => ({
         ruleId: f.ruleId,

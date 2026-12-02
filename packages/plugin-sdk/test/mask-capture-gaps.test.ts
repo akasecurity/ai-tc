@@ -199,3 +199,40 @@ describe('scanText on a private key block', () => {
     expect(lines.filter((line) => masked.includes(line))).toEqual([]);
   });
 });
+
+describe('scanText reports only whole values', () => {
+  it.each([
+    ['a pointer user in a connection string', `postgres://${POINTER}:pw9x@db.internal:5432/app`],
+    [
+      'a pointer password in a connection string',
+      `postgres://admin:pw9x${POINTER}@db.internal:5432`,
+    ],
+    ['a quoted pointer', `"auth": "${POINTER}"`],
+    ['a pointer after a basic auth header', `Authorization: Basic ${POINTER}`],
+  ])('reports no piece of a match split by %s', (_label, text) => {
+    const { masked, findings } = scanText(text);
+    expect(masked).toContain(POINTER);
+    for (const f of findings) {
+      const hit = text.slice(f.span.start, f.span.end);
+      expect(hit).not.toMatch(
+        /^(postgres:\/\/|"auth": "|"|Authorization: Basic\s*|@db\.internal:5432)$/,
+      );
+    }
+  });
+});
+
+describe('scanText with a scan limit', () => {
+  it('masks and reports within the limit and returns only that prefix', () => {
+    const text = `key ${SECRET} ${filler(100_000)} ${SECRET_B}`;
+    const { masked, findings } = scanText(text, undefined, { scanLimit: 50_000 });
+    expect(masked).toHaveLength(50_000 - SECRET.length + '[REDACTED:SECRET]'.length);
+    expect(masked).not.toContain(SECRET.slice(4));
+    expect(findings.map((f) => f.ruleId)).toEqual(['secrets/github-pat']);
+  });
+
+  it('does not report a value cut by the limit', () => {
+    const text = `${filler(1_000)} ${SECRET}`;
+    const { findings } = scanText(text, undefined, { scanLimit: 1_010 });
+    expect(findings).toEqual([]);
+  });
+});

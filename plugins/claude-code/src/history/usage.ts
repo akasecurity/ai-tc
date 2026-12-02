@@ -36,6 +36,7 @@ import {
   scopeKeyMemo,
   sessionCommitEvents,
   sessionRootScopeKey,
+  TARGET_SCAN_MAX_CHARS,
   toolCallScopeKey,
   truncateTarget,
   withBilling,
@@ -327,6 +328,7 @@ export async function reconcileSessionToolCalls(
       const { masked, findings } = scanText(tc.target, ruleVersions, {
         locate: true,
         features: {},
+        scanLimit: TARGET_SCAN_MAX_CHARS,
       });
       if (masked !== '') attributes.target = truncateTarget(masked);
       // actionTaken = 'log': these are observed post-hoc from the transcript, not

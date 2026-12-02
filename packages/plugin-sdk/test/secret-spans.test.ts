@@ -244,3 +244,17 @@ describe('secret spans for forwarding, beside a pointer and past the engine wind
     }
   });
 });
+
+describe('secret spans for a match a pointer splits', () => {
+  const pointer = `[[aka:secret:ABCDEFG.${'A'.repeat(26)}.${'B'.repeat(16)}]]`;
+
+  it.each([
+    `postgres://${pointer}:pw9x@db.internal:5432/app`,
+    `"auth": "${pointer}"`,
+    `Authorization: Basic ${pointer}`,
+  ])('masks the pieces of %j without naming a value', (text) => {
+    const spans = findSecretSpans(text);
+    expect(spans.length).toBeGreaterThan(0);
+    for (const s of spans) expect(s.value).toBeUndefined();
+  });
+});

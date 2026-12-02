@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 
 import type { Rule } from '@akasecurity/schema';
+import { Rule as RuleSchema } from '@akasecurity/schema';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as Engine from '../src/engine.ts';
@@ -11,6 +12,7 @@ import {
   MASKING_CHUNK_LENGTH,
   scanForMasking,
 } from '../src/mask-scan.ts';
+import { KeywordMatcher } from '../src/matchers/keyword.ts';
 import { MAX_MATCHES_PER_RULE } from '../src/matchers/limits.ts';
 import type { MatchResult } from '../src/types.ts';
 import { discoverBundledRuleFiles, fixturePath, loadRule } from './helpers/rules.ts';
@@ -99,38 +101,81 @@ describe('scanForMasking', () => {
     for (const f of result?.findings ?? []) expect(f.rawMatch).not.toContain('aka:');
   });
 
-  it('returns null when a rule reaches its ceiling in a short chunk', () => {
-    vi.mocked(Engine.scan).mockImplementation(saturated);
+  const ruleOf = (category: Rule['category']): Rule => {
+    const rule = RULES.find((r) => r.category === category);
+    if (rule === undefined) throw new Error(`no ${category} rule`);
+    return rule;
+  };
+  const saturating =
+    (category: Rule['category'], when: (text: string) => boolean = () => true) =>
+    (text: string, _rules?: Rule[], context?: Engine.ScanContext): MatchResult[] => {
+      if (when(text)) context?.onMatchCeiling?.(ruleOf(category));
+      return [];
+    };
+
+  it('returns null when a checked rule stops at its ceiling in a short chunk', () => {
+    vi.mocked(Engine.scan).mockImplementation(saturating('secret'));
     expect(scanForMasking(`a ${SECRET}`, RULES)).toBeNull();
   });
 
+  it('returns null when look-alikes that fail a validator stop a matcher', () => {
+    const rule = RuleSchema.parse({
+      specVersion: 1,
+      id: 'test/luhn-digits',
+      name: 'digits',
+      category: 'financial',
+      severity: 'high',
+      matcher: { type: 'regex', pattern: '[0-9]{4}', flags: 'g' },
+      postValidators: ['luhn'],
+    });
+    expect(Engine.scan('1'.repeat(40_000), [rule])).toEqual([]);
+    expect(scanForMasking('1'.repeat(40_000), [rule])).toBeNull();
+  });
+
+  it('does not return null for many findings when no matcher stopped', () => {
+    vi.mocked(Engine.scan).mockImplementation(saturated);
+    expect(scanForMasking(`a ${SECRET}`, RULES)).not.toBeNull();
+  });
+
   it('does not return null when a rule of another category saturates', () => {
-    vi.mocked(Engine.scan).mockImplementation(() =>
-      saturated().map((m) => ({ ...m, category: 'code_context' as const })),
-    );
+    vi.mocked(Engine.scan).mockImplementation(saturating('code_context'));
     expect(scanForMasking('localhost', RULES)).not.toBeNull();
   });
 
   it('does not return null for a rule only the large pass saturates', () => {
-    vi.mocked(Engine.scan).mockImplementation((text) => (text.length > 100_000 ? saturated() : []));
+    vi.mocked(Engine.scan).mockImplementation(saturating('secret', (t) => t.length > 100_000));
     expect(scanForMasking(filler(150_000), RULES)).not.toBeNull();
-  });
-
-  it('scans every large window even after one saturates a rule', () => {
-    let large = 0;
-    vi.mocked(Engine.scan).mockImplementation((text) => {
-      if (text.length <= 100_000) return [];
-      large += 1;
-      return large === 1 ? saturated() : [];
-    });
-    scanForMasking(filler(450_000), RULES);
-    expect(large).toBe(3);
   });
 
   it('reports one finding for a value that several chunks see', () => {
     const text = `${filler(30_000)} ${SECRET} ${filler(300_000)}`;
     const result = scanForMasking(text, RULES);
     expect(result?.findings.filter((f) => f.ruleId === 'secrets/github-pat')).toHaveLength(1);
+  });
+
+  const keyBody = (lines: number): string[] =>
+    Array.from(
+      { length: lines },
+      (_, i) => `${String(i).padStart(6, '0')}${'Qk9Lm2Np4R'.repeat(5)}`,
+    );
+  const PEM_BEGIN = ['-'.repeat(5), 'BEGIN RSA PRIVATE ', 'KEY', '-'.repeat(5)].join('');
+
+  it('masks and reports a key that crosses the overlap between two large windows', () => {
+    const body = keyBody(700);
+    const block = [PEM_BEGIN, ...body].join('\n');
+    const text = `${filler(150_000)}\n${block}\n\n${filler(300_000 - 150_001 - block.length)}`;
+    const result = scanForMasking(text, RULES);
+    const out = redact(text, result?.redactions ?? []);
+    expect(body.filter((line) => out.includes(line))).toEqual([]);
+    const reported = result?.findings.filter((f) => f.ruleId === 'secrets-infra/ssh-private-key');
+    expect(reported?.map((f) => f.span)).toEqual([{ start: 150_001, end: 150_001 + block.length }]);
+  });
+
+  it('returns null for a match longer than the regex input limit', () => {
+    const block = [PEM_BEGIN, ...keyBody(3_700)].join('\n');
+    const text = `${filler(50_000)}\n${block}\n\n${filler(100_000)}`;
+    expect(block.length).toBeGreaterThan(200_000);
+    expect(scanForMasking(text, RULES)).toBeNull();
   });
 
   it('does not report a match cut short at a chunk start', () => {
@@ -163,8 +208,15 @@ describe('the bundled rules against the short-chunk match ceiling', () => {
       if (!CEILING_CHECKED_CATEGORIES.includes(rule.category)) continue;
       const m = rule.matcher;
       if (m.type === 'keyword') {
-        const shortest = Math.min(...m.keywords.map((k) => k.length));
-        if (shortest <= limit) tooShort.push(`${rule.id}: ${String(shortest)}`);
+        // Densest keyword text: every keyword back to back, and the shortest
+        // alone, repeated through a chunk; keywords share one ceiling.
+        const shortest = m.keywords.reduce((a, b) => (b.length < a.length ? b : a));
+        for (const unit of [m.keywords.join(''), m.keywords.join(' '), shortest]) {
+          const chunk = unit.repeat(Math.ceil(MASKING_CHUNK_LENGTH / unit.length));
+          const hits = new KeywordMatcher().match(chunk.slice(0, MASKING_CHUNK_LENGTH), rule);
+          if (hits.length >= MAX_MATCHES_PER_RULE)
+            tooShort.push(`${rule.id}: ${JSON.stringify(unit.slice(0, 40))}`);
+        }
         continue;
       }
       const re = new RegExp(m.pattern, m.flags.includes('g') ? m.flags : `${m.flags}g`);

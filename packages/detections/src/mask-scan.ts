@@ -3,9 +3,9 @@
 import type { DetectionCategory, Rule } from '@akasecurity/schema';
 
 import { scan } from './engine.ts';
-import { MAX_MATCHES_PER_RULE, MAX_REGEX_INPUT_LENGTH } from './matchers/limits.ts';
+import { MAX_REGEX_INPUT_LENGTH } from './matchers/limits.ts';
 import type { ShieldedSpan } from './pointer-shield.ts';
-import { shieldPointers } from './pointer-shield.ts';
+import { dropShieldedFindings, shieldPointers } from './pointer-shield.ts';
 import type { MatchResult } from './types.ts';
 
 /** Length of a chunk in the small pass, and the size up to which a text is scanned once. */
@@ -22,40 +22,29 @@ export const CEILING_CHECKED_CATEGORIES: readonly DetectionCategory[] = [
 ];
 
 export interface MaskingScan {
-  /** Every span to redact, pointer spans excluded. May overlap. */
+  /**
+   * Every span to redact, pointer spans excluded. May overlap. Includes the
+   * pieces of a match that a pointer split and matches cut short at a chunk
+   * edge, which are masked but are not findings.
+   */
   redactions: MatchResult[];
   /**
-   * The findings to report: deduplicated, and without a match cut short at an
-   * edge between two chunks. Each lies inside some span of `redactions`.
+   * The findings to report: whole matches that touch no pointer and were not
+   * cut short at a chunk edge, deduplicated. Each lies inside some span of
+   * `redactions`.
    */
   findings: MatchResult[];
   /** The text with each pointer replaced by same-length blank filler. */
   shieldedText: string;
 }
 
-interface Pass {
-  chunk: number;
-  whole: number;
-  ceilingFails: boolean;
-}
-
-// The small pass keeps every chunk short enough that no rule can reach its
-// match ceiling; the large pass finds matches longer than the overlap.
-const SMALL_PASS: Pass = {
-  chunk: MASKING_CHUNK_LENGTH,
-  whole: MASKING_CHUNK_LENGTH,
-  ceilingFails: true,
-};
-const LARGE_PASS: Pass = {
-  chunk: MAX_REGEX_INPUT_LENGTH - MASKING_CHUNK_OVERLAP,
-  whole: MAX_REGEX_INPUT_LENGTH,
-  ceilingFails: false,
-};
-
 interface Hit {
   match: MatchResult;
   atEdge: boolean;
 }
+
+/** Thrown inside a scan to stop it when matches may have been lost. */
+class CoverageLost extends Error {}
 
 function isHighSurrogate(code: number): boolean {
   return code >= 0xd800 && code <= 0xdbff;
@@ -65,13 +54,13 @@ function isLowSurrogate(code: number): boolean {
   return code >= 0xdc00 && code <= 0xdfff;
 }
 
-function chunkRanges(text: string, pass: Pass): [number, number][] {
+function chunkRanges(text: string, chunk: number, whole: number): [number, number][] {
   const length = text.length;
-  if (length <= pass.whole) return [[0, length]];
+  if (length <= whole) return [[0, length]];
   const ranges: [number, number][] = [];
   let start = 0;
   for (;;) {
-    let end = Math.min(start + pass.chunk, length);
+    let end = Math.min(start + chunk, length);
     if (end < length && isHighSurrogate(text.charCodeAt(end - 1))) end -= 1;
     ranges.push([start, end]);
     if (end >= length) return ranges;
@@ -81,37 +70,88 @@ function chunkRanges(text: string, pass: Pass): [number, number][] {
   }
 }
 
-// Returns false when a rule reached its match ceiling in a pass where that
-// means matches may have been lost.
-function scanPass(text: string, rules: Rule[], pass: Pass, out: Hit[]): boolean {
-  const scanRange = (from: number, to: number): boolean => {
-    const matches = scan(from === 0 && to === text.length ? text : text.slice(from, to), rules);
-    if (pass.ceilingFails) {
-      const perRule = new Map<string, number>();
-      for (const m of matches) {
-        if (!CEILING_CHECKED_CATEGORIES.includes(m.category)) continue;
-        const count = (perRule.get(m.ruleId) ?? 0) + 1;
-        if (count >= MAX_MATCHES_PER_RULE) return false;
-        perRule.set(m.ruleId, count);
-      }
-    }
-    for (const m of matches) {
-      const start = m.span.start + from;
-      const end = m.span.end + from;
-      out.push({
-        match: { ...m, span: { start, end } },
-        atEdge: (from > 0 && start <= from) || (to < text.length && end >= to),
-      });
-    }
-    return true;
-  };
-  return chunkRanges(text, pass).every(([start, end]) => scanRange(start, end));
+function windowEnd(text: string, start: number): number {
+  let end = Math.min(start + MAX_REGEX_INPUT_LENGTH, text.length);
+  if (end < text.length && isHighSurrogate(text.charCodeAt(end - 1))) end -= 1;
+  return end;
 }
 
-function scanChunked(text: string, rules: Rule[], out: Hit[]): boolean {
-  if (!scanPass(text, rules, SMALL_PASS, out)) return false;
-  if (text.length > MASKING_CHUNK_LENGTH) scanPass(text, rules, LARGE_PASS, out);
-  return true;
+// Scans text[from, to) and returns its hits in `text` coordinates. With
+// `checkCeiling`, throws CoverageLost when a checked rule's matcher stopped at
+// its ceiling.
+function scanRange(
+  text: string,
+  from: number,
+  to: number,
+  rules: Rule[],
+  checkCeiling: boolean,
+): Hit[] {
+  const onMatchCeiling = checkCeiling
+    ? (rule: Rule): void => {
+        if (CEILING_CHECKED_CATEGORIES.includes(rule.category)) throw new CoverageLost();
+      }
+    : undefined;
+  const input = from === 0 && to === text.length ? text : text.slice(from, to);
+  return scan(input, rules, { onMatchCeiling }).map((m) => {
+    const start = m.span.start + from;
+    const end = m.span.end + from;
+    return {
+      match: { ...m, span: { start, end } },
+      atEdge: (from > 0 && start <= from) || (to < text.length && end >= to),
+    };
+  });
+}
+
+// The small pass keeps every chunk short enough that no checked rule can
+// reach its match ceiling, and fails when one does.
+function smallPass(text: string, rules: Rule[], out: Hit[]): void {
+  for (const [start, end] of chunkRanges(text, MASKING_CHUNK_LENGTH, MASKING_CHUNK_LENGTH)) {
+    out.push(...scanRange(text, start, end, rules, true));
+  }
+}
+
+// A match that ends this close to its window's end may have been cut short
+// there, even when its last repetition stopped a little before the end.
+const EDGE_SLACK = MASKING_CHUNK_OVERLAP / 2;
+
+// The large pass finds matches longer than the overlap. A match that starts
+// before the next window and may have been cut at this window's end is scanned
+// again in a window that starts where it starts; one that may still be cut
+// there is about as long as the regex input limit, and the scan fails.
+function largePass(text: string, rules: Rule[], out: Hit[]): void {
+  const restarts = new Map<number, Set<string>>();
+  for (const [start, end] of chunkRanges(
+    text,
+    MAX_REGEX_INPUT_LENGTH - MASKING_CHUNK_OVERLAP,
+    MAX_REGEX_INPUT_LENGTH,
+  )) {
+    for (const hit of scanRange(text, start, end, rules, false)) {
+      out.push(hit);
+      const { span, ruleId } = hit.match;
+      const cut = end < text.length && span.end > end - EDGE_SLACK;
+      if (cut && span.start > start && span.start < end - MASKING_CHUNK_OVERLAP) {
+        const ids = restarts.get(span.start) ?? new Set<string>();
+        ids.add(ruleId);
+        restarts.set(span.start, ids);
+      }
+    }
+  }
+  for (const [start, ids] of restarts) {
+    const end = windowEnd(text, start);
+    for (const hit of scanRange(text, start, end, rules, false)) {
+      const { span, ruleId } = hit.match;
+      const restarted = span.start === start && ids.has(ruleId);
+      if (restarted && end < text.length && span.end > end - EDGE_SLACK) {
+        throw new CoverageLost();
+      }
+      out.push(restarted ? { match: hit.match, atEdge: false } : hit);
+    }
+  }
+}
+
+function scanChunked(text: string, rules: Rule[], out: Hit[]): void {
+  smallPass(text, rules, out);
+  if (text.length > MASKING_CHUNK_LENGTH) largePass(text, rules, out);
 }
 
 function fillSpans(text: string, spans: ShieldedSpan[]): string {
@@ -124,10 +164,23 @@ function fillSpans(text: string, spans: ShieldedSpan[]): string {
   return out + text.slice(at);
 }
 
+// Index of the first span in `sorted` whose end is past `at`.
+function firstEndingAfter(sorted: ShieldedSpan[], at: number): number {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((sorted[mid]?.end ?? 0) <= at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 /**
- * Cuts each finding to its parts outside the shielded spans. A finding wholly
- * inside one is dropped; a piece other than the whole finding takes its text
- * as `rawMatch`.
+ * Cuts each finding to its parts outside the shielded spans, which must not
+ * overlap. A finding wholly inside one is dropped; a piece other than the
+ * whole finding takes its text as `rawMatch`, and a finding that touches no
+ * span is returned as it is.
  */
 export function clipShieldedFindings<T extends MatchResult>(
   findings: T[],
@@ -137,23 +190,24 @@ export function clipShieldedFindings<T extends MatchResult>(
   if (spans.length === 0) return findings;
   const sorted = [...spans].sort((a, b) => a.start - b.start);
   const out: T[] = [];
+  const piece = (finding: T, start: number, end: number): T => ({
+    ...finding,
+    span: { start, end },
+    rawMatch: text.slice(start, end),
+  });
   for (const finding of findings) {
     const { start, end } = finding.span;
-    const pieces: [number, number][] = [];
     let from = start;
-    for (const s of sorted) {
-      if (s.end <= from || s.start >= end) continue;
-      if (s.start > from) pieces.push([from, s.start]);
+    let touched = false;
+    for (let i = firstEndingAfter(sorted, start); i < sorted.length; i++) {
+      const s = sorted[i];
+      if (s === undefined || s.start >= end) break;
+      touched = true;
+      if (s.start > from) out.push(piece(finding, from, s.start));
       from = Math.max(from, s.end);
     }
-    if (from < end) pieces.push([from, end]);
-    for (const [a, b] of pieces) {
-      out.push(
-        a === start && b === end
-          ? finding
-          : { ...finding, span: { start: a, end: b }, rawMatch: text.slice(a, b) },
-      );
-    }
+    if (!touched) out.push(finding);
+    else if (from < end) out.push(piece(finding, from, end));
   }
   return out;
 }
@@ -181,32 +235,37 @@ function dedupe(findings: MatchResult[]): MatchResult[] {
  * that length and again in overlapping windows of up to the regex input limit,
  * so no part of it falls outside a rule's input window or past its match
  * ceiling. Vault pointers are blanked for one scan and replaced by filler of
- * the same length for a second, and every finding is clipped to the text
- * outside them.
+ * the same length for a second, and every span is clipped to the text outside
+ * them.
  *
- * Returns null when a rule in {@link CEILING_CHECKED_CATEGORIES} reaches its
- * match ceiling inside one short chunk,
- * which means matches may be missing; the caller must then mask the whole
- * text. Throws when the engine throws.
+ * Returns null when a rule in {@link CEILING_CHECKED_CATEGORIES} stops at its
+ * match ceiling inside one short chunk, or a match is about as long as the
+ * regex input limit, which means matches may be missing; the caller must then mask
+ * the whole text. Throws when the engine throws.
  */
 export function scanForMasking(text: string, rules: Rule[]): MaskingScan | null {
   const shielded = shieldPointers(text);
   const hits: Hit[] = [];
-  if (!scanChunked(shielded.text, rules, hits)) return null;
-  if (shielded.spans.length > 0) {
-    if (!scanChunked(fillSpans(text, shielded.spans), rules, hits)) return null;
+  try {
+    scanChunked(shielded.text, rules, hits);
+    if (shielded.spans.length > 0) scanChunked(fillSpans(text, shielded.spans), rules, hits);
+  } catch (error) {
+    if (error instanceof CoverageLost) return null;
+    throw error;
   }
   const redactions = clipShieldedFindings(
     hits.map((h) => h.match),
     shielded.spans,
     text,
   );
-  const reportable = clipShieldedFindings(
+  const whole = dropShieldedFindings(
     hits.filter((h) => !h.atEdge).map((h) => h.match),
     shielded.spans,
-    text,
   );
   const scannedOnce = text.length <= MASKING_CHUNK_LENGTH && shielded.spans.length === 0;
-  const findings = scannedOnce ? reportable : dedupe(reportable);
-  return { redactions, findings, shieldedText: shielded.text };
+  return {
+    redactions,
+    findings: scannedOnce ? whole : dedupe(whole),
+    shieldedText: shielded.text,
+  };
 }

@@ -61,5 +61,49 @@
     "label": "signature block with a body",
     "text": "-----BEGIN PGP SIGNATURE-----\n\nwAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4AAAAAAAAAAA4AAAAAAAAAAAAA4AAAAA4A\ndAAA4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4AAAAAAAAAAAA\n-----END PGP SIGNATURE-----",
     "shouldMatch": false
+  },
+  {
+    "label": "armor header with a Windows path",
+    "text": "-----BEGIN PGP PRIVATE KEY BLOCK-----\nComment: C:\\keys\\me.asc\n\n0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4AAAAAAAAAAAAAAAA\nhAAAAAAAAAAAAAAAAAAAAAAAAAAAA4gAAAAAAAAAA4A4AAAAAAAAAAAAAAAAAAAA\n-----END PGP PRIVATE KEY BLOCK-----\nkeep this line",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 0,
+        "end": 228
+      }
+    ]
+  },
+  {
+    "label": "armor header longer than 200 characters",
+    "text": "-----BEGIN PGP PRIVATE KEY BLOCK-----\nComment: work laptop key work laptop key work laptop key work laptop key work laptop key work laptop key work laptop key work laptop key work laptop key work laptop key work laptop key work laptop key work laptop key work laptop key work laptop key work laptop key \n\n2AAAAAAA4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA5A\njAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4AAAAAAAAAAAAAAAA\n-----END PGP PRIVATE KEY BLOCK-----\nkeep this line",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 0,
+        "end": 470
+      }
+    ]
+  },
+  {
+    "label": "armor header with a name outside the common five",
+    "text": "-----BEGIN PGP PRIVATE KEY BLOCK-----\nHide: true\n\n4A4AAAAAAAAAAAAAAAAAAAAAAA4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nlAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n-----END PGP PRIVATE KEY BLOCK-----\nkeep this line",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 0,
+        "end": 215
+      }
+    ]
+  },
+  {
+    "label": "escaped quotes in an armor header inside a JSON string",
+    "text": "{\"key\": \"-----BEGIN PGP PRIVATE KEY BLOCK-----\\nComment: \\\"work key\\\"\\n\\n6AAA4AAAAAAAAAAA4AAAAAAAAAAAAAAAAAAAAAAA4AAAA4AAAAAAAAAAAAAAAAAA\\nnAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\\n-----END PGP PRIVATE KEY BLOCK-----\"}",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 9,
+        "end": 240
+      }
+    ]
   }
 ]

@@ -11,15 +11,44 @@ export interface StepBodyPart {
   foldLabel: string | null;
 }
 
+/** What a call did, in the one word a terminal agent heads it with. */
+export type StepVerb = 'Explored' | 'Ran' | 'Edited';
+
 export interface StepView {
   shape: StepShape;
   label: string;
+  verb: StepVerb | null;
   /** Short values drawn beside the label. */
   details: string[];
   body: StepBodyPart[];
 }
 
 const CONTEXT_LABEL = 'Context added by the tool';
+
+const EXPLORING_TOOLS = new Set([
+  'read',
+  'read_file',
+  'view',
+  'grep',
+  'glob',
+  'ls',
+  'list_dir',
+  'list_files',
+  'search',
+  'search_files',
+  'find',
+]);
+
+/** Whether a tool, by its name, reads or searches files rather than changing anything. */
+export function explores(tool: string): boolean {
+  return EXPLORING_TOOLS.has(tool.toLowerCase());
+}
+
+function verbOf(step: TranscriptStep): StepVerb | null {
+  if (step.kind === 'edit') return 'Edited';
+  if (step.kind !== 'tool') return null;
+  return step.tool !== null && explores(step.tool) ? 'Explored' : 'Ran';
+}
 const INLINE_MAX = 500;
 
 /** Whether a part has anything to draw: text, or a stated reason for its absence. */
@@ -104,5 +133,5 @@ export function viewOf(step: TranscriptStep): StepView {
     });
   });
   if (step.filePath !== null) addDetail(step.filePath);
-  return { shape, label, details, body };
+  return { shape, label, verb: verbOf(step), details, body };
 }

@@ -1,5 +1,5 @@
 'use client';
-import type { TranscriptAbsence, TranscriptPart } from '@akasecurity/schema';
+import type { TranscriptAbsence, TranscriptPart, TranscriptStep } from '@akasecurity/schema';
 import {
   Button,
   cn,
@@ -60,7 +60,10 @@ export function foldText(text: string): string {
 
 const DIFF_SIGN: Record<DiffLine['kind'], string> = { add: '+', del: '-', context: '', meta: '' };
 
-const DIFF_CLASS: Record<DiffLine['kind'], string> = {
+/** Class names of each kind of diff line. */
+export type DiffClasses = Record<DiffLine['kind'], string>;
+
+const DIFF_CLASS: DiffClasses = {
   add: 'bg-ok-fill text-text',
   del: 'bg-sev-critical-fill text-text',
   context: '',
@@ -68,7 +71,15 @@ const DIFF_CLASS: Record<DiffLine['kind'], string> = {
 };
 
 // Draws the first `length` characters of a patch, reading each line in the whole patch.
-function DiffText({ text, length }: { text: string; length: number }) {
+function DiffText({
+  text,
+  length,
+  classes,
+}: {
+  text: string;
+  length: number;
+  classes: DiffClasses;
+}) {
   const lines = useMemo(() => diffLines(text), [text]);
   const rows: ReactNode[] = [];
   let used = 0;
@@ -76,7 +87,7 @@ function DiffText({ text, length }: { text: string; length: number }) {
     if (used >= length) break;
     const whole = `${DIFF_SIGN[line.kind]}${line.text}`;
     rows.push(
-      <span key={index} data-diff={line.kind} className={cn('block', DIFF_CLASS[line.kind])}>
+      <span key={index} data-diff={line.kind} className={cn('block', classes[line.kind])}>
         {`${whole.slice(0, length - used)}\n`}
       </span>,
     );
@@ -96,11 +107,13 @@ export function PartText({
   locale,
   onReadWhole,
   className,
+  diffClass = DIFF_CLASS,
 }: {
   part: TranscriptPart;
   locale: string;
   onReadWhole: ReadWhole;
   className?: string | undefined;
+  diffClass?: DiffClasses | undefined;
 }) {
   const [expanded, setExpanded] = useState(false);
   if (!drawsPart(part)) return null;
@@ -113,7 +126,11 @@ export function PartText({
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
       <pre className={cn('w-full min-w-0 whitespace-pre-wrap wrap-anywhere', className)}>
-        {part.format === 'patch' ? <DiffText text={text} length={visible.length} /> : visible}
+        {part.format === 'patch' ? (
+          <DiffText text={text} length={visible.length} classes={diffClass} />
+        ) : (
+          visible
+        )}
       </pre>
       {folds && (
         <button
@@ -187,6 +204,9 @@ export function StepBody({
   textClass,
   headingClass,
   foldClass,
+  outputClass = textClass,
+  diffClass,
+  outputMark,
 }: {
   body: readonly StepBodyPart[];
   locale: string;
@@ -194,13 +214,24 @@ export function StepBody({
   textClass: string;
   headingClass: string;
   foldClass: string;
+  outputClass?: string | undefined;
+  diffClass?: DiffClasses | undefined;
+  /** A glyph drawn beside each output part, hidden from assistive technology. */
+  outputMark?: { glyph: string; className: string } | undefined;
 }) {
   if (body.length === 0) return null;
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       {body.map(({ key, part, heading, foldLabel }) => {
+        const isOutput = part.role === 'output';
         const text = (
-          <PartText part={part} locale={locale} onReadWhole={onReadWhole} className={textClass} />
+          <PartText
+            part={part}
+            locale={locale}
+            onReadWhole={onReadWhole}
+            className={isOutput ? outputClass : textClass}
+            diffClass={diffClass}
+          />
         );
         if (foldLabel !== null) {
           return (
@@ -209,15 +240,37 @@ export function StepBody({
             </Fold>
           );
         }
-        return (
-          <div key={key} className="min-w-0">
+        const content = (
+          <>
             {heading !== null && <p className={headingClass}>{heading}</p>}
             {text}
+          </>
+        );
+        if (isOutput && outputMark !== undefined) {
+          return (
+            <div key={key} className="grid min-w-0 grid-cols-[2ch_minmax(0,1fr)] gap-x-1">
+              <span aria-hidden className={outputMark.className}>
+                {outputMark.glyph}
+              </span>
+              <div className="min-w-0">{content}</div>
+            </div>
+          );
+        }
+        return (
+          <div key={key} className="min-w-0">
+            {content}
           </div>
         );
       })}
     </div>
   );
+}
+
+/** A call's status in words, for assistive technology only. */
+export function StatusWords({ status }: { status: TranscriptStep['status'] }) {
+  if (status === 'ok') return <span className="sr-only">Succeeded: </span>;
+  if (status === 'error') return <span className="sr-only">Failed: </span>;
+  return null;
 }
 
 export function StepTime({

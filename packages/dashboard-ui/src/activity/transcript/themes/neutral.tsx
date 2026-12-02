@@ -3,7 +3,7 @@ import type { TranscriptStep } from '@akasecurity/schema';
 import { cn } from '@akasecurity/ui-kit';
 
 import { CheckIcon, XIcon } from '../../../shared/icons.tsx';
-import { Fold, StepBody, StepTime } from '../parts.tsx';
+import { Fold, StatusWords, StepBody, StepTime } from '../parts.tsx';
 import { type StepView, viewOf } from '../step-view.ts';
 import type { StepProps, TranscriptTheme } from './types.ts';
 
@@ -20,13 +20,13 @@ function StatusMark({ status }: { status: TranscriptStep['status'] }) {
       {status === 'ok' && (
         <>
           <CheckIcon aria-hidden focusable={false} className="size-3.5 text-ok-ink" />
-          <span className="sr-only">Succeeded: </span>
+          <StatusWords status={status} />
         </>
       )}
       {status === 'error' && (
         <>
           <XIcon aria-hidden focusable={false} className="size-3.5 text-sev-critical-ink" />
-          <span className="sr-only">Failed: </span>
+          <StatusWords status={status} />
         </>
       )}
       {status === 'unknown' && (
@@ -164,5 +164,6 @@ export const NEUTRAL: TranscriptTheme = {
   shell:
     'bg-surface px-5 py-4.5 font-ui text-ui text-text max-sm:px-3 [&>*]:mx-auto [&>*]:w-full [&>*]:max-w-3xl',
   turn: 'flex flex-col gap-3 pb-7',
+  run: 'text-xs text-text-2',
   Step,
 };

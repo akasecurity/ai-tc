@@ -233,13 +233,14 @@ class TranscriptReader {
   }
 
   // Reads from the start of the second-to-last held page until every step those
-  // pages held has been read again, and merges what it read into what is held by
-  // step id. A failure on the way leaves it as it was.
+  // pages held has been read again, or one page past them, and merges what it
+  // read into what is held by step id. A failure on the way leaves it as it was.
   private async reread(): Promise<void> {
     const { pages } = this.held;
     if (this.held.cursor === undefined || pages.length === 0) return;
     const from = Math.max(0, pages.length - REREAD_PAGES);
     const tail = new Set(pages.slice(from).flatMap((page) => page.rows));
+    const most = pages.length - from + 1;
     let cursor = pages[from]?.cursor;
     let read: TranscriptTurn[] = [];
     const reread: ReadPage[] = [];
@@ -249,7 +250,7 @@ class TranscriptReader {
       reread.push({ cursor, rows: rowsOf(page.turns) });
       read = appendTurns(read, page.turns);
       cursor = page.nextCursor ?? undefined;
-    } while (cursor !== undefined && !covers(read, tail));
+    } while (cursor !== undefined && reread.length < most && !covers(read, tail));
     // At the end, Retry is withdrawn.
     const atEnd: Partial<Held> = cursor === undefined ? { state: 'ready' } : {};
     const kept = keepUnchanged(appendTurns(this.held.turns, read), this.held.turns);

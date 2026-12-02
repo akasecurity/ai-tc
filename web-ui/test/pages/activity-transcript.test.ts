@@ -980,6 +980,31 @@ describe('a session that grows', () => {
       expect(turnIds()).toEqual(['t1', 't2', 't3', 't3b', 't4', 't5']);
     });
 
+    it('reads at most one page past those held when a held row never comes back', async () => {
+      // 5 of a longer session are held. Page 4 holds a result read before its
+      // call; the call is then recorded on page 3, which the re-read does not
+      // reach, so the result row is on no page the re-read reads. Its stale
+      // step stays until a reload.
+      await loaded(
+        page(['t1'], 'c1'),
+        page(['t2'], 'c2'),
+        page(['t3'], 'c3'),
+        { turns: [turn('t4', { steps: [step('result', { kind: 'tool' })] })], nextCursor: 'c4' },
+        page(['t5'], 'c5'),
+      );
+      show(session('a', 2));
+      expect(queries()[5]).toEqual({ sessionId: 'a', cursor: 'c3' });
+      await call(5).answer(page(['t4'], 'c4'));
+      await call(6).answer(page(['t5'], 'c5'));
+      await call(7).answer(page(['t6'], 'c6'));
+      expect(calls).toHaveLength(8);
+      expect(turnIds()).toEqual(['t1', 't2', 't3', 't4', 't5', 't6']);
+      expect(stepIds()).toContain('result');
+      expect(controls('Load more')).toHaveLength(1);
+      press(controls('Load more')[0]);
+      expect(queries()[8]).toEqual({ sessionId: 'a', cursor: 'c6' });
+    });
+
     it('pairs a late result for a step in the last two pages in place', async () => {
       const callStep = (text: string) =>
         step('call', {

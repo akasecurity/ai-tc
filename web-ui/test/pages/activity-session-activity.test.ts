@@ -3,12 +3,7 @@ import { ACTIVITY_SPARKLINE_BUCKETS } from '@akasecurity/schema';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const sessionActivity =
-  vi.fn<
-    (
-      ids: readonly string[],
-      options?: { withFindings?: readonly string[] },
-    ) => Promise<Record<string, ActivitySessionSparkline>>
-  >();
+  vi.fn<(ids: readonly string[]) => Promise<Record<string, ActivitySessionSparkline>>>();
 
 function summary(id: string, findings: number): ActivitySessionSummary {
   return {
@@ -75,7 +70,6 @@ const render = () => ActivityPage({ searchParams: Promise.resolve({}) });
 
 const drawn: ActivitySessionSparkline = {
   buckets: Array<number>(ACTIVITY_SPARKLINE_BUCKETS).fill(1),
-  findings: Array<boolean>(ACTIVITY_SPARKLINE_BUCKETS).fill(false),
 };
 
 describe('the activity page reads each listed session activity once', () => {
@@ -83,13 +77,11 @@ describe('the activity page reads each listed session activity once', () => {
     sessionActivity.mockReset();
   });
 
-  it('asks for the listed sessions, looking for findings only where the row has them', async () => {
+  it('asks for the listed sessions in one read', async () => {
     sessionActivity.mockResolvedValue({ quiet: drawn });
     const tree = await render();
     expect(sessionActivity).toHaveBeenCalledTimes(1);
-    expect(sessionActivity).toHaveBeenCalledWith(['quiet', 'flagged'], {
-      withFindings: ['flagged'],
-    });
+    expect(sessionActivity.mock.calls).toEqual([[['quiet', 'flagged']]]);
     expect(collectProp(tree, 'sessionActivity')).toEqual([{ quiet: drawn }]);
   });
 

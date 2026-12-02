@@ -43,10 +43,7 @@ function Sparkline({ activity }: { activity: ActivitySessionSparkline }) {
         <span
           key={i}
           data-slot="session-sparkline-bar"
-          className={cn(
-            'flex-1 rounded-[1px]',
-            activity.findings[i] ? 'bg-sev-critical' : 'bg-text-3',
-          )}
+          className="flex-1 rounded-[1px] bg-text-3"
           style={{ height: peak > 0 ? `${String(Math.round((count / peak) * 100))}%` : '0%' }}
         />
       ))}

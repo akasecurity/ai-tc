@@ -89,14 +89,7 @@ export default async function ActivityPage({
   const selectedId = requestedId || (list.items[0]?.id ?? '');
   const [sessionActivity, [detail, sessionTokenReport]] = await Promise.all([
     activity
-      .sessionActivity(
-        list.items.map((session) => session.id),
-        {
-          withFindings: list.items
-            .filter((session) => session.findings > 0)
-            .map((session) => session.id),
-        },
-      )
+      .sessionActivity(list.items.map((session) => session.id))
       // The sparkline is decoration: a failed read draws the list without it.
       .catch(() => undefined),
     selectedId

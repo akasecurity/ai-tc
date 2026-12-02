@@ -355,13 +355,8 @@ export interface ActivityReadPort {
   // The harnesses that actually have sessions (optionally within `fromMs`), so
   // the filter only offers present harnesses rather than the whole enum.
   harnessFacets(fromMs?: number): Promise<Harness[]>;
-  // At most 100 ids. A session with no events, or an unknown id, is absent.
-  // `withFindings` names the sessions whose spans are checked for findings;
-  // omitted, every session is.
-  sessionActivity(
-    sessionIds: readonly string[],
-    options?: { withFindings?: readonly string[] },
-  ): Promise<Record<string, ActivitySessionSparkline>>;
+  // At most 100 distinct ids. A session with no events, or an unknown id, is absent.
+  sessionActivity(sessionIds: readonly string[]): Promise<Record<string, ActivitySessionSparkline>>;
 }
 
 /** Returns a stored text with the values that must not be shown masked. */

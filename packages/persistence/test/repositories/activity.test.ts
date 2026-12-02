@@ -1138,8 +1138,7 @@ describe('sessionActivity', () => {
     }
     const result = await activity().sessionActivity(['A']);
     const a = result.A;
-    expect(a?.buckets).toHaveLength(24);
-    expect(a?.findings).toHaveLength(24);
+    expect(a?.buckets).toHaveLength(ACTIVITY_SPARKLINE_BUCKETS);
     expect(a?.buckets.reduce((sum, n) => sum + n, 0)).toBe(48);
     expect(a?.buckets[0]).toBeGreaterThan(0);
     expect(a?.buckets[23]).toBeGreaterThan(0);
@@ -1156,22 +1155,12 @@ describe('sessionActivity', () => {
     expect(buckets?.[23]).toBe(1);
   });
 
-  it('marks the buckets holding an event with a finding', async () => {
-    insertSession({ id: 'A', startedAt: NOW });
-    insertEvent({ id: 'A1', sessionId: 'A', type: 'prompt', startedAt: NOW });
-    insertEvent({ id: 'A2', sessionId: 'A', type: 'tool_call', startedAt: NOW + 12 * MINUTE_MS });
-    insertEvent({ id: 'A3', sessionId: 'A', type: 'response', startedAt: NOW + 24 * MINUTE_MS });
-    insertFinding({ id: 'f1', auditEventId: 'A2' });
-    insertFinding({ id: 'f2', auditEventId: 'A2' });
-    const findings = (await activity().sessionActivity(['A'])).A?.findings;
-    expect(findings?.flatMap((hit, i) => (hit ? [i] : []))).toEqual([12]);
-  });
-
   it('puts a one-event session in the first bucket', async () => {
     insertSession({ id: 'A', startedAt: NOW });
     insertEvent({ id: 'A1', sessionId: 'A', type: 'prompt', startedAt: NOW });
-    const buckets = (await activity().sessionActivity(['A'])).A?.buckets;
-    expect(buckets).toEqual([1, ...Array<number>(23).fill(0)]);
+    expect((await activity().sessionActivity(['A'])).A).toEqual({
+      buckets: [1, ...Array<number>(ACTIVITY_SPARKLINE_BUCKETS - 1).fill(0)],
+    });
   });
 
   it('puts a zero-length session in the first bucket', async () => {
@@ -1189,12 +1178,9 @@ describe('sessionActivity', () => {
     insertEvent({ id: 'A1', sessionId: 'A', type: 'prompt', startedAt: NOW });
     insertEvent({ id: 'B1', sessionId: 'B', type: 'prompt', startedAt: NOW });
     insertEvent({ id: 'B2', sessionId: 'B', type: 'prompt', startedAt: NOW + MINUTE_MS });
-    insertFinding({ id: 'f1', auditEventId: 'B2' });
     const result = await activity().sessionActivity(['A', 'B']);
     expect(result.A?.buckets.reduce((sum, n) => sum + n, 0)).toBe(1);
-    expect(result.A?.findings.some(Boolean)).toBe(false);
     expect(result.B?.buckets.reduce((sum, n) => sum + n, 0)).toBe(2);
-    expect(result.B?.findings[23]).toBe(true);
   });
 
   it('leaves out an unknown id and a session with no events', async () => {
@@ -1214,24 +1200,16 @@ describe('sessionActivity', () => {
     expect(result.A?.buckets).toHaveLength(ACTIVITY_SPARKLINE_BUCKETS);
   });
 
-  it('looks for findings only in the sessions it is told have them', async () => {
-    insertSession({ id: 'A', startedAt: NOW });
-    insertSession({ id: 'B', startedAt: NOW });
-    insertEvent({ id: 'A1', sessionId: 'A', type: 'prompt', startedAt: NOW });
-    insertEvent({ id: 'B1', sessionId: 'B', type: 'prompt', startedAt: NOW });
-    insertFinding({ id: 'fa', auditEventId: 'A1' });
-    insertFinding({ id: 'fb', auditEventId: 'B1' });
-    const result = await activity().sessionActivity(['A', 'B'], { withFindings: ['B'] });
-    expect(result.A?.findings.some(Boolean)).toBe(false);
-    expect(result.A?.buckets[0]).toBe(1);
-    expect(result.B?.findings[0]).toBe(true);
+  it('binds each repeated id once', async () => {
+    const recorded: RecordedQuery[] = [];
+    const repo = new SqliteActivityRepository(recordingConnection(raw, recorded), () => NOW);
+    await repo.sessionActivity(['A', 'B', 'A']);
+    expect(recorded[0]?.args).toEqual([JSON.stringify(['A', 'B'])]);
   });
 
-  it('looks for findings in every session when not told which have them', async () => {
-    insertSession({ id: 'A', startedAt: NOW });
-    insertEvent({ id: 'A1', sessionId: 'A', type: 'prompt', startedAt: NOW });
-    insertFinding({ id: 'fa', auditEventId: 'A1' });
-    expect((await activity().sessionActivity(['A'])).A?.findings[0]).toBe(true);
+  it('takes 100 ids once repeats are counted once', async () => {
+    const ids = Array.from({ length: 100 }, (_, i) => `s${String(i)}`);
+    await expect(activity().sessionActivity([...ids, 's0'])).resolves.toEqual({});
   });
 
   it('reads nothing for no ids', async () => {

@@ -170,17 +170,18 @@ const DETAIL_PROBES: readonly Probe[] = [
 
 const SPARKLINE_PROBES: readonly Probe[] = [
   {
-    // The span is two covering seeks per session, the events one seek per
-    // session, and a finding one covering seek per event.
+    // The span is two covering seeks per session and the events one covering
+    // seek per session, all on idx_audit_session.
     name: 'sessionActivity',
-    statement: (sql) => sql.includes('json_each') && sql.includes('inspection_findings'),
+    statement: (sql) => sql.includes('json_each') && sql.includes('AS bucket'),
     mustUse: [
       /SEARCH audit_events USING COVERING INDEX idx_audit_session \(root_session_id=\?\)/,
-      /SEARCH e USING INDEX idx_audit_session \(root_session_id=\?\)/,
-      /SEARCH f USING COVERING INDEX idx_inspection_findings_event \(audit_event_id=\?\)/,
+      /SEARCH e USING COVERING INDEX idx_audit_session \(root_session_id=\?\)/,
     ],
     mustNotUse: [
-      /SCAN (e|f|audit_events|inspection_findings)\b/,
+      /USING INDEX idx_audit_session \(/,
+      /inspection_findings/,
+      /SCAN (e|audit_events)\b/,
       /^SEARCH \w+$/m,
       /AUTOMATIC/,
       /idx_audit_(type_t|events_sync)/,
@@ -229,10 +230,7 @@ describe('the activity page probes are served by their own indexes', () => {
     detailStatements = [...recorded];
     recorded.length = 0;
     return list.then(async ({ items }) => {
-      // The corpus has no findings, so half the page stands in for the rows the
-      // list would show as flagged.
-      const ids = items.map((item) => item.id);
-      await activity.sessionActivity(ids, { withFindings: ids.filter((_, i) => i % 2 === 0) });
+      await activity.sessionActivity(items.map((item) => item.id));
       sparklineStatements = [...recorded];
     });
   });

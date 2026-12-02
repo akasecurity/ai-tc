@@ -555,17 +555,12 @@ describe('ActivitySessionSparkline', () => {
     expect(ActivitySessionSparkline.meta()?.id).toBe('ActivitySessionSparkline');
   });
 
-  it('takes exactly the bucket count in both arrays', () => {
-    expect(
-      ActivitySessionSparkline.safeParse({ buckets: full(0), findings: full(false) }).success,
-    ).toBe(true);
-    expect(
-      ActivitySessionSparkline.safeParse({ buckets: [...full(0), 0], findings: full(false) })
-        .success,
-    ).toBe(false);
-    expect(
-      ActivitySessionSparkline.safeParse({ buckets: full(0), findings: full(false).slice(1) })
-        .success,
-    ).toBe(false);
+  it('takes exactly the bucket count', () => {
+    expect(ActivitySessionSparkline.safeParse({ buckets: full(0) }).success).toBe(true);
+    expect(ActivitySessionSparkline.safeParse({ buckets: [...full(0), 0] }).success).toBe(false);
+  });
+
+  it('holds counts only', () => {
+    expect(Object.keys(ActivitySessionSparkline.shape)).toEqual(['buckets']);
   });
 });

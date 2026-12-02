@@ -999,56 +999,46 @@ export class SqliteActivityRepository implements ActivityReadPort {
   }
 
   /**
-   * Each session's events counted into `ACTIVITY_SPARKLINE_BUCKETS` equal spans between
-   * its first and last event, flagging the spans that hold an event with a
-   * finding. One statement for the whole page: the span is two covering seeks
-   * per session on idx_audit_session, the events one seek per session on the
-   * same index, and a finding one covering seek per event of a session named in
-   * `withFindings` (every session when it is omitted).
+   * Each session's events counted into `ACTIVITY_SPARKLINE_BUCKETS` equal spans
+   * between its first and last event. One statement for the whole page, all
+   * covering seeks on idx_audit_session: two per session for the span, one per
+   * session for the events.
    */
   sessionActivity(
     sessionIds: readonly string[],
-    options: { withFindings?: readonly string[] } = {},
   ): Promise<Record<string, ActivitySessionSparkline>> {
-    if (sessionIds.length > SPARKLINE_MAX_SESSIONS) {
+    const ids = [...new Set(sessionIds)];
+    if (ids.length > SPARKLINE_MAX_SESSIONS) {
       return Promise.reject(
         new RangeError(`sessionActivity takes at most ${String(SPARKLINE_MAX_SESSIONS)} ids`),
       );
     }
     const result: Record<string, ActivitySessionSparkline> = {};
-    if (sessionIds.length === 0) return Promise.resolve(result);
-    const withFindings =
-      options.withFindings === undefined ? null : JSON.stringify(options.withFindings);
-    const rows = allRows<{ id: string; bucket: number; n: number; flagged: number }>(
+    if (ids.length === 0) return Promise.resolve(result);
+    const rows = allRows<{ id: string; bucket: number; n: number }>(
       this.db.prepare(
         `WITH span AS MATERIALIZED (
-           SELECT ids.sid AS id,
-                  (SELECT min(started_at) FROM audit_events WHERE root_session_id = ids.sid) AS lo,
-                  (SELECT max(started_at) FROM audit_events WHERE root_session_id = ids.sid) AS hi,
-                  ? IS NULL OR ids.sid IN (SELECT value FROM json_each(?)) AS checked
-           FROM (SELECT DISTINCT value AS sid FROM json_each(?)) AS ids)
+           SELECT ids.value AS id,
+                  (SELECT min(started_at) FROM audit_events WHERE root_session_id = ids.value) AS lo,
+                  (SELECT max(started_at) FROM audit_events WHERE root_session_id = ids.value) AS hi
+           FROM json_each(?) AS ids)
          SELECT span.id AS id,
                 CASE WHEN span.hi = span.lo THEN 0
                      ELSE min(${String(ACTIVITY_SPARKLINE_BUCKETS - 1)},
                               ((e.started_at - span.lo) * ${String(ACTIVITY_SPARKLINE_BUCKETS)}) / (span.hi - span.lo))
                 END AS bucket,
-                count(*) AS n,
-                max(CASE WHEN span.checked
-                         THEN EXISTS (SELECT 1 FROM inspection_findings f WHERE f.audit_event_id = e.id)
-                         ELSE 0 END) AS flagged
+                count(*) AS n
          FROM span
          JOIN audit_events e INDEXED BY idx_audit_session ON e.root_session_id = span.id
          GROUP BY span.id, bucket`,
       ),
-      [withFindings, withFindings, JSON.stringify(sessionIds)],
+      [JSON.stringify(ids)],
     );
     for (const row of rows) {
       const entry = (result[row.id] ??= {
         buckets: Array<number>(ACTIVITY_SPARKLINE_BUCKETS).fill(0),
-        findings: Array<boolean>(ACTIVITY_SPARKLINE_BUCKETS).fill(false),
       });
       entry.buckets[row.bucket] = row.n;
-      entry.findings[row.bucket] = row.flagged === 1;
     }
     return Promise.resolve(result);
   }

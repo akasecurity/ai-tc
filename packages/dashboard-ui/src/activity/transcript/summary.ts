@@ -5,49 +5,49 @@ import { byStrength } from './model.ts';
 export interface SessionSummary {
   /** One entry per finding on each step, strongest action first. */
   findings: { finding: TranscriptFinding; stepId: string }[];
-  /** The steps an exception applied to, in order. */
-  exceptions: string[];
+  /** The steps an exception applied to, in order, with their turn's number from 1. */
+  exceptions: { stepId: string; turn: number }[];
   /** Each edited file once, with the first step that edited it. */
   files: { path: string; stepId: string }[];
+  /** Each commit by its recorded text, or `Commit` where none was recorded. */
   commits: { text: string; stepId: string }[];
   /** Calls per tool, most first, then in the order first seen. */
   tools: { tool: string; count: number }[];
 }
 
-function* stepsIn(turns: readonly TranscriptTurn[]): Generator<TranscriptStep> {
-  for (const turn of turns) {
-    if (turn.opener !== null) yield turn.opener;
-    yield* turn.steps;
+function* stepsIn(turns: readonly TranscriptTurn[]): Generator<[TranscriptStep, number]> {
+  for (const [index, turn] of turns.entries()) {
+    if (turn.opener !== null) yield [turn.opener, index + 1];
+    for (const step of turn.steps) yield [step, index + 1];
   }
 }
 
 function commitText(step: TranscriptStep): string {
-  return step.parts
-    .map((part) => part.text?.trim() ?? '')
-    .filter((text) => text !== '')
-    .join(' · ');
+  return (
+    step.parts
+      .map((part) => part.text?.trim() ?? '')
+      .filter((text) => text !== '')
+      .join(' · ') || 'Commit'
+  );
 }
 
 /** What the given turns hold: findings, exceptions, edited files, commits and calls. */
 export function summarise(turns: readonly TranscriptTurn[]): SessionSummary {
   const findings: SessionSummary['findings'] = [];
-  const exceptions: string[] = [];
+  const exceptions: SessionSummary['exceptions'] = [];
   const files: SessionSummary['files'] = [];
   const commits: SessionSummary['commits'] = [];
   const counts = new Map<string, number>();
   const seenFiles = new Set<string>();
 
-  for (const step of stepsIn(turns)) {
+  for (const [step, turn] of stepsIn(turns)) {
     for (const finding of step.findings) findings.push({ finding, stepId: step.id });
-    if (step.exceptionApplied) exceptions.push(step.id);
+    if (step.exceptionApplied) exceptions.push({ stepId: step.id, turn });
     if (step.kind === 'edit' && step.filePath !== null && !seenFiles.has(step.filePath)) {
       seenFiles.add(step.filePath);
       files.push({ path: step.filePath, stepId: step.id });
     }
-    if (step.kind === 'commit') {
-      const text = commitText(step);
-      if (text !== '') commits.push({ text, stepId: step.id });
-    }
+    if (step.kind === 'commit') commits.push({ text: commitText(step), stepId: step.id });
     const { tool } = step;
     if ((step.kind === 'tool' || step.kind === 'edit') && tool !== null) {
       counts.set(tool, (counts.get(tool) ?? 0) + 1);

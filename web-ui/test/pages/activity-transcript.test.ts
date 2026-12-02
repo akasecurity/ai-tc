@@ -724,7 +724,7 @@ describe('the session summary', () => {
   const disclosure = (within: ParentNode) =>
     [...within.querySelectorAll('button')].filter((b) => b.textContent === 'Session summary');
 
-  it('sits beside the transcript in the inspector only, and folds below that width in both', async () => {
+  it('sits beside the transcript in the inspector only, and folds in the docked pane at every width', async () => {
     show(session('a'), true);
     await call(0).answer(page(['t1']));
     const sheet = document.querySelector('[data-slot="sheet-content"]');
@@ -733,6 +733,10 @@ describe('the session summary', () => {
     expect(column(sheet)?.className).toContain('min-[1180px]:flex');
     expect(disclosure(container)).toHaveLength(1);
     expect(disclosure(sheet)).toHaveLength(1);
+    const hiddenWide = (button: HTMLElement | undefined) =>
+      button?.parentElement?.className.includes('min-[1180px]:hidden');
+    expect(hiddenWide(disclosure(container)[0])).toBe(false);
+    expect(hiddenWide(disclosure(sheet)[0])).toBe(true);
   });
 
   it('stacks the session list above the pane below 820 px', () => {

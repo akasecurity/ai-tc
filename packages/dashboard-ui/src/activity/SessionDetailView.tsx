@@ -490,7 +490,8 @@ export function SessionDetailView({
    * switch between the transcript, the audit log and the raw events. */
   transcript?: SessionTranscript;
   /** Shows the transcript's session summary as a column beside it from 1180 px
-   * wide. Otherwise the summary is a disclosure below 1180 px and absent above. */
+   * wide, and as a closed disclosure below that. Otherwise the summary is a
+   * closed disclosure at every width. */
   summaryBeside?: boolean;
   /**
    * The instant this render is measured against, in epoch milliseconds. The host

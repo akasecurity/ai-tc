@@ -1,7 +1,7 @@
 'use client';
 import type { TranscriptTurn } from '@akasecurity/schema';
 import { Button, cn } from '@akasecurity/ui-kit';
-import { type ReactNode, useMemo } from 'react';
+import { memo, type ReactNode, useId, useMemo } from 'react';
 
 import { formatNumber } from '../../lib/numberFormat.ts';
 import { ArrowUpRightIcon, ShieldCheckIcon } from '../../shared/icons.tsx';
@@ -32,9 +32,12 @@ function Section({
   partial: boolean;
   children: ReactNode;
 }) {
+  const headingId = useId();
   return (
-    <section aria-label={title} className="flex min-w-0 flex-col gap-2">
-      <h3 className={HEADING}>{title}</h3>
+    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-2">
+      <h3 id={headingId} className={HEADING}>
+        {title}
+      </h3>
       {partial && <p className="text-xs text-text-3">{PARTIAL}</p>}
       {children}
     </section>
@@ -66,7 +69,7 @@ function StepButton({
 }
 
 /** What the loaded turns of a session hold: AKA's findings and the work done. */
-export function SessionSidePanel({
+export const SessionSidePanel = memo(function SessionSidePanel({
   turns,
   hasMore,
   onSelectStep,
@@ -112,11 +115,11 @@ export function SessionSidePanel({
                 </li>
               );
             })}
-            {exceptions.map((stepId) => (
+            {exceptions.map(({ stepId, turn }) => (
               <li key={`exception ${stepId}`} className="flex items-center gap-1.5">
                 <ShieldCheckIcon aria-hidden focusable={false} className="size-3 shrink-0" />
                 <StepButton stepId={stepId} onSelectStep={onSelectStep}>
-                  An exception applied
+                  {`An exception applied, turn ${formatNumber(turn, locale)}`}
                 </StepButton>
               </li>
             ))}
@@ -172,4 +175,4 @@ export function SessionSidePanel({
       </Section>
     </div>
   );
-}
+});

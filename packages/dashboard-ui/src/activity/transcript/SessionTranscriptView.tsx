@@ -1,7 +1,7 @@
 'use client';
 import type { Harness, TranscriptStep, TranscriptTurn } from '@akasecurity/schema';
 import { cn, Skeleton } from '@akasecurity/ui-kit';
-import { memo, type ReactNode, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { formatNumber } from '../../lib/numberFormat.ts';
 import { ChevronRightIcon } from '../../shared/icons.tsx';
@@ -18,7 +18,7 @@ import {
   type WholeTextAnswer,
   WholeTextDialog,
 } from './parts.tsx';
-import { SessionSidePanel } from './SessionSidePanel.tsx';
+import { SessionSidePanel, type SessionSidePanelProps } from './SessionSidePanel.tsx';
 import { themeFor } from './themes/index.ts';
 import type { TranscriptTheme } from './themes/types.ts';
 import { TurnStrip } from './TurnStrip.tsx';
@@ -38,8 +38,9 @@ export interface SessionTranscriptViewProps {
   readWhole: (eventId: string) => Promise<WholeTextAnswer | null>;
   linkHref?: BuildActivityLinkHref;
   /**
-   * Draws a session summary: `collapsed` as a closed disclosure below 1180 px
-   * wide, `beside` that and a column beside the transcript from 1180 px.
+   * Draws a session summary. `collapsed` is a closed disclosure at every width;
+   * `beside` is that disclosure below 1180 px wide and a column beside the
+   * transcript from 1180 px.
    */
   summary?: 'collapsed' | 'beside' | undefined;
 }
@@ -141,27 +142,33 @@ export function SessionTranscriptView({
   const { bodyRef, lostRef, stopWaiting } = useLoadFocus(turns, busy);
   const offersMore = state !== 'error' && hasMore;
   const reveal = useCallback(
-    (find: (body: HTMLElement) => HTMLElement | undefined) => {
+    (find: (body: HTMLElement) => HTMLElement | undefined, inPage: boolean) => {
       const body = bodyRef.current;
       const target = body === null ? undefined : find(body);
       if (body === null || target === undefined) return;
       const bodyTop = body.getBoundingClientRect().top + body.clientTop;
       const top = body.scrollTop + target.getBoundingClientRect().top - bodyTop;
       const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      body.scrollTo({ top, behavior: still ? 'instant' : 'smooth' });
+      const behavior = still ? 'instant' : 'smooth';
+      if (inPage && !still)
+        afterScroll(body, () => {
+          target.scrollIntoView({ block: 'nearest', behavior });
+        });
+      body.scrollTo({ top, behavior });
       target.focus({ preventScroll: true });
+      if (inPage && still) target.scrollIntoView({ block: 'nearest', behavior });
     },
     [bodyRef],
   );
   const selectTurn = useCallback(
     (turnId: string) => {
-      reveal((body) => turnElement(body, turnId));
+      reveal((body) => turnElement(body, turnId), false);
     },
     [reveal],
   );
   const selectStep = useCallback(
     (stepId: string) => {
-      reveal((body) => stepElement(body, stepId));
+      reveal((body) => stepElement(body, stepId), true);
     },
     [reveal],
   );
@@ -169,21 +176,18 @@ export function SessionTranscriptView({
     bodyRef.current?.focus();
   }, [bodyRef]);
 
-  const panel =
-    summary === undefined ? null : (
-      <SessionSidePanel
-        turns={turns}
-        hasMore={hasMore}
-        onSelectStep={selectStep}
-        locale={locale}
-        linkHref={linkHref}
-      />
-    );
+  const panelProps = { turns, hasMore, locale, linkHref };
 
   return (
     <div className="flex h-full min-h-0 min-w-0">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {panel !== null && <SummaryDisclosure>{panel}</SummaryDisclosure>}
+        {summary !== undefined && (
+          <SummaryDisclosure
+            {...panelProps}
+            onSelectStep={selectStep}
+            className={summary === 'beside' ? 'min-[1180px]:hidden' : undefined}
+          />
+        )}
         <TurnsAdded turns={turns} locale={locale} />
         <TurnStrip
           turns={turns}
@@ -266,7 +270,7 @@ export function SessionTranscriptView({
           aria-label="Session summary"
           className="hidden w-70 shrink-0 flex-col overflow-y-auto border-l border-border px-4 py-4 min-[1180px]:flex"
         >
-          {panel}
+          <SessionSidePanel {...panelProps} onSelectStep={selectStep} />
         </aside>
       )}
       <WholeTextDialog whole={whole} />
@@ -280,14 +284,47 @@ function stepElement(body: ParentNode, id: string): HTMLElement | undefined {
   );
 }
 
-/** The session summary behind a closed disclosure, below 1180 px wide. */
-function SummaryDisclosure({ children }: { children: ReactNode }) {
+const SCROLL_WAIT_MS = 1000;
+
+/** Runs `then` once when `scroller` next stops scrolling, or after a second at most. */
+function afterScroll(scroller: HTMLElement, then: () => void): void {
+  let done = false;
+  const run = (): void => {
+    if (done) return;
+    done = true;
+    scroller.removeEventListener('scrollend', run);
+    window.clearTimeout(timer);
+    then();
+  };
+  const timer = window.setTimeout(run, SCROLL_WAIT_MS);
+  scroller.addEventListener('scrollend', run, { once: true });
+}
+
+/** The session summary behind a closed disclosure. A selection closes it. */
+function SummaryDisclosure({
+  className,
+  onSelectStep,
+  ...panelProps
+}: SessionSidePanelProps & { className?: string | undefined }) {
   const [open, setOpen] = useState(false);
+  const regionId = useId();
+  const pending = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const stepId = pending.current;
+    if (open || stepId === null) return;
+    pending.current = null;
+    onSelectStep(stepId);
+  }, [open, onSelectStep]);
+  const selectAndClose = useCallback((stepId: string) => {
+    pending.current = stepId;
+    setOpen(false);
+  }, []);
   return (
-    <div className="shrink-0 border-b border-border px-5 py-2 min-[1180px]:hidden">
+    <div className={cn('shrink-0 border-b border-border px-5 py-2', className)}>
       <button
         type="button"
         aria-expanded={open}
+        aria-controls={regionId}
         className={cn(
           'inline-flex cursor-pointer items-center gap-1 rounded-sm text-xs font-semibold text-text-2 hover:underline',
           FOCUS,
@@ -303,7 +340,9 @@ function SummaryDisclosure({ children }: { children: ReactNode }) {
         />
         Session summary
       </button>
-      {open && <div className="mt-2 max-h-80 overflow-y-auto pb-2">{children}</div>}
+      <div id={regionId} hidden={!open} className="mt-2 max-h-80 overflow-y-auto pb-2">
+        {open && <SessionSidePanel {...panelProps} onSelectStep={selectAndClose} />}
+      </div>
     </div>
   );
 }

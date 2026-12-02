@@ -54,6 +54,7 @@ const TURNS: TranscriptTurn[] = [
         kind: 'commit',
         parts: [part({ text: 'abc1234' }), part({ text: null, absence: 'not_recorded' })],
       }),
+      step({ id: 'c2', kind: 'commit', parts: [part({ text: '  ' })], exceptionApplied: true }),
       step({ id: 'b3', tool: 'Bash' }),
       step({
         id: 'b4',
@@ -93,10 +94,6 @@ describe('summarise', () => {
     expect(findings.map((f) => f.finding.findingId)).toEqual(['one', 'two', 'three']);
   });
 
-  it('lists the steps an exception applied to', () => {
-    expect(summarise(TURNS).exceptions).toEqual(['x1']);
-  });
-
   it('lists each edited file once, in the order first seen, with its first step', () => {
     expect(summarise(TURNS).files).toEqual([
       { path: 'src/a.ts', stepId: 'e1' },
@@ -105,7 +102,17 @@ describe('summarise', () => {
   });
 
   it('lists commits by their recorded text', () => {
-    expect(summarise(TURNS).commits).toEqual([{ text: 'abc1234', stepId: 'c1' }]);
+    expect(summarise(TURNS).commits).toEqual([
+      { text: 'abc1234', stepId: 'c1' },
+      { text: 'Commit', stepId: 'c2' },
+    ]);
+  });
+
+  it('places each exception in its turn', () => {
+    expect(summarise(TURNS).exceptions).toEqual([
+      { stepId: 'x1', turn: 1 },
+      { stepId: 'c2', turn: 2 },
+    ]);
   });
 
   it('counts calls by tool, most first', () => {
@@ -159,9 +166,11 @@ function renderPanel(props: Partial<Parameters<typeof SessionSidePanel>[0]> = {}
 }
 
 const section = (host: ParentNode, name: string): HTMLElement => {
-  const found = [...host.querySelectorAll<HTMLElement>('section')].find(
-    (s) => accessibleName(s) === name,
-  );
+  const found = [...host.querySelectorAll<HTMLElement>('section')].find((s) => {
+    const id = s.getAttribute('aria-labelledby');
+    const label = id === null ? null : document.getElementById(id);
+    return label !== null && s.contains(label) && accessibleName(label) === name;
+  });
   if (found === undefined) throw new Error(`no section ${name}`);
   return found;
 };
@@ -176,7 +185,8 @@ describe('SessionSidePanel', () => {
       expect.stringMatching(/^Masked\s*Email address\s*· medium/),
       expect.stringMatching(/^Masked\s*Email address\s*· medium/),
       expect.stringMatching(/^Logged\s*Hostname\s*· low/),
-      expect.stringContaining('An exception applied'),
+      'An exception applied, turn 1',
+      'An exception applied, turn 2',
     ]);
   });
 
@@ -196,11 +206,12 @@ describe('SessionSidePanel', () => {
     const host = renderPanel({ onSelectStep });
     act(() => {
       buttonNamed(host, 'Card number').click();
-      buttonNamed(host, 'An exception applied').click();
+      buttonNamed(host, 'An exception applied, turn 2').click();
       buttonNamed(host, 'src/a.ts').click();
       buttonNamed(host, 'abc1234').click();
+      buttonNamed(host, 'Commit').click();
     });
-    expect(onSelectStep.mock.calls).toEqual([['b4'], ['x1'], ['e1'], ['c1']]);
+    expect(onSelectStep.mock.calls).toEqual([['b4'], ['c2'], ['e1'], ['c1'], ['c2']]);
   });
 
   it('counts what the loaded turns hold, in the locale', () => {
@@ -238,13 +249,22 @@ describe('SessionSidePanel', () => {
   });
 });
 
+const NOTHING = () => undefined;
+const READ_NOTHING = () => Promise.resolve(null);
+
 describe('the summary beside a transcript', () => {
   let scrolled: { label: string | null; options: unknown }[];
+  let reducedMotion: boolean;
 
   beforeEach(() => {
     scrolled = [];
+    reducedMotion = false;
     Element.prototype.scrollTo = function (this: Element, options?: unknown) {
       scrolled.push({ label: this.getAttribute('aria-label'), options });
+      this.dispatchEvent(new Event('scrollend'));
+    };
+    Element.prototype.scrollIntoView = function (this: Element, options?: unknown) {
+      scrolled.push({ label: `step ${String(this.getAttribute('data-step-id'))}`, options });
     };
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: Element,
@@ -252,7 +272,13 @@ describe('the summary beside a transcript', () => {
       const top = this.getAttribute('data-step-id') === 'b4' ? 700 : 100;
       return new DOMRect(0, top, 0, 0);
     });
-    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)' && reducedMotion,
+    }));
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   });
 
   function transcript(props: Partial<SessionTranscriptViewProps> = {}): HTMLElement {
@@ -265,9 +291,9 @@ describe('the summary beside a transcript', () => {
         state="ready"
         loadingMore={false}
         locale="en-US"
-        onLoadMore={() => undefined}
-        onRetry={() => undefined}
-        readWhole={() => Promise.resolve(null)}
+        onLoadMore={NOTHING}
+        onRetry={NOTHING}
+        readWhole={READ_NOTHING}
         {...props}
       />,
     );
@@ -293,6 +319,67 @@ describe('the summary beside a transcript', () => {
     expect(hasButton(host, 'Card number')).toBe(true);
   });
 
+  it('points the disclosure at what it opens', () => {
+    const host = transcript({ summary: 'collapsed' });
+    const id = disclosure(host).getAttribute('aria-controls');
+    expect(id).toBeTruthy();
+    const region = document.getElementById(id ?? '');
+    expect(region?.hidden).toBe(true);
+    act(() => {
+      disclosure(host).click();
+    });
+    expect(region?.hidden).toBe(false);
+    expect(region?.contains(buttonNamed(host, 'Card number'))).toBe(true);
+  });
+
+  it('shows the disclosure at every width when there is no column', () => {
+    const host = transcript({ summary: 'collapsed' });
+    expect(disclosure(host).parentElement?.className).not.toContain('min-[1180px]:hidden');
+  });
+
+  it('closes the disclosure on a selection and brings the step into view in the page', () => {
+    const host = transcript({ summary: 'collapsed' });
+    act(() => {
+      disclosure(host).click();
+    });
+    act(() => {
+      buttonNamed(host, 'Card number').click();
+    });
+    expect(disclosure(host).getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement?.getAttribute('data-step-id')).toBe('b4');
+    expect(scrolled).toEqual([
+      { label: 'Session transcript', options: { top: 600, behavior: 'smooth' } },
+      { label: 'step b4', options: { block: 'nearest', behavior: 'smooth' } },
+    ]);
+  });
+
+  it('brings a step into view without motion under reduced motion', () => {
+    reducedMotion = true;
+    const host = transcript({ summary: 'beside' });
+    act(() => {
+      buttonNamed(host.querySelector('aside') ?? host, 'Card number').click();
+    });
+    expect(scrolled.map((s) => s.options)).toEqual([
+      { top: 600, behavior: 'instant' },
+      { block: 'nearest', behavior: 'instant' },
+    ]);
+  });
+
+  it('draws its rows again only when what they show changes', () => {
+    const linkHref = vi.fn(() => '/f');
+    transcript({ linkHref });
+    const fromSteps = linkHref.mock.calls.length;
+    transcript({ linkHref, loadingMore: true });
+    expect(linkHref.mock.calls.length).toBe(fromSteps);
+    const host = transcript({ summary: 'beside', linkHref });
+    const calls = linkHref.mock.calls.length;
+    expect(calls).toBeGreaterThan(fromSteps);
+    transcript({ summary: 'beside', linkHref, loadingMore: true });
+    transcript({ summary: 'beside', linkHref, loadingMore: false, state: 'loading' });
+    expect(linkHref.mock.calls.length).toBe(calls);
+    expect(host.querySelector('aside')).not.toBeNull();
+  });
+
   it('draws a column only when the summary goes beside the transcript', () => {
     const column = (host: ParentNode) => host.querySelector('aside[aria-label="Session summary"]');
     expect(column(transcript({ summary: 'collapsed' }))).toBeNull();
@@ -314,6 +401,7 @@ describe('the summary beside a transcript', () => {
     expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
     expect(scrolled).toEqual([
       { label: 'Session transcript', options: { top: 600, behavior: 'smooth' } },
+      { label: 'step b4', options: { block: 'nearest', behavior: 'smooth' } },
     ]);
   });
 });

@@ -2,6 +2,7 @@ import * as z from 'zod';
 
 import { ActionTaken, DetectionCategory } from './finding.ts';
 import { SourceTool } from './harness-map.ts';
+import { POLICY_SCRIPT_LIMITS, PolicyScriptDecision } from './policy-script-decision.ts';
 
 // 'tool_use' is the enforcement record for a tool call whose arguments were
 // scanned before it ran (a Bash command, a WebFetch url, an MCP payload) —
@@ -204,6 +205,12 @@ export const EventMetadata = z
     // a forwarded capture from a repository the organization's capture settings name; the
     // locally stored copy never carries it.
     reviewValues: z.array(ReviewValue).max(REVIEW_VALUES_MAX).optional(),
+    // What each policy script did for a finding in this capture, including a script that gave no
+    // answer. Absent when no script ran.
+    policyScripts: z
+      .array(PolicyScriptDecision)
+      .max(POLICY_SCRIPT_LIMITS.decisionsPerCapture)
+      .optional(),
   })
   .meta({ id: 'EventMetadata' });
 export type EventMetadata = z.infer<typeof EventMetadata>;

@@ -3519,6 +3519,17 @@ describe('getPolicyBundle merges the tenant bundle raise-only', () => {
     expect((await none.gateway.getPolicyBundle()).modelPolicy).toBeUndefined();
   });
 
+  const scriptEntry = (name: string): NonNullable<PolicyBundle['scripts']>[number] => ({
+    id: `${name}-script`,
+    version: 1,
+    sourceHash: 'a'.repeat(64),
+    attachments: [{ target: { category: 'pii' }, fallback: 'warn', mayLower: false }],
+    mode: 'shadow',
+    source: 'function run() { return { action: "warn" }; }',
+    keyId: `${name}-key`,
+    signature: 'c2ln',
+  });
+
   it('takes every PolicyBundle field from the side it belongs to, checked by value', async () => {
     // Each field holds a different value on each side, so a field the merge drops, or takes from
     // the wrong side, reads as the wrong value. A new field fails to compile here until it is
@@ -3529,6 +3540,8 @@ describe('getPolicyBundle merges the tenant bundle raise-only', () => {
       modelPolicy: 'cache',
       redactFallback: 'cache',
       capture: 'cache',
+      scripts: 'cache',
+      revokedKeyIds: 'cache',
       policies: 'both',
       rules: 'both',
       customKeywords: 'both',
@@ -3556,6 +3569,8 @@ describe('getPolicyBundle merges the tenant bundle raise-only', () => {
       modelPolicy: { mode: 'allowlist', approved: [`${name}-approved`] },
       redactFallback: name === 'local' ? 'warn' : 'block',
       capture: { reviewValueRepos: [`${name}.example/o/r`] },
+      scripts: [scriptEntry(name)],
+      revokedKeyIds: [`${name}-revoked`],
     });
     const localBundle = side('local');
     const cached = side('remote');

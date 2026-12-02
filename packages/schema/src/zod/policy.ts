@@ -9,6 +9,9 @@ import {
   ActionTaken as ActionTakenSchema,
   DetectionCategory as DetectionCategorySchema,
 } from './finding.ts';
+import { PolicyScriptAttachment, PolicyScriptEntry } from './policy-script.ts';
+import { POLICY_SCRIPT_LIMITS } from './policy-script-decision.ts';
+import { PolicyTarget } from './policy-target.ts';
 import { Rule } from './rule.ts';
 
 export const PolicyScope = z.enum(['global', 'repo', 'user']).meta({ id: 'PolicyScope' });
@@ -28,10 +31,7 @@ export type PolicyScope = z.infer<typeof PolicyScope>;
 // but only via rule ids — a pack is never named directly. Cardinality note: a
 // category maps to MANY packs (secret → secrets + secrets-infra) and custom/config
 // map to zero, so a single `{ category }` policy can never stand in for a pack.
-export const PolicyTarget = z
-  .union([z.object({ ruleId: z.string() }), z.object({ category: DetectionCategorySchema })])
-  .meta({ id: 'PolicyTarget' });
-export type PolicyTarget = z.infer<typeof PolicyTarget>;
+export { PolicyTarget };
 
 // Which built-in policy ARCHETYPE catalog entry a row is — the axis
 // PolicyListItem and PolicyDetail below are keyed on, and the one the
@@ -236,6 +236,13 @@ export const PolicyBundle = z
     // Optional so an older backend, and an older on-disk cache, still parses; absent sends what
     // the machine sent before the field existed.
     capture: CaptureSettings.optional(),
+    // Signed scripts that may decide a finding's action in place of the fixed policy they are
+    // attached to. Optional so an older producer, and a reader that predates the field, still
+    // parse; the fixed policies above are always present and are what applies when a script
+    // cannot decide.
+    scripts: z.array(PolicyScriptEntry).max(POLICY_SCRIPT_LIMITS.scripts).optional(),
+    // Key ids whose signatures a host must refuse, including on an entry it has cached.
+    revokedKeyIds: z.array(z.string().min(1).max(128)).max(100).optional(),
     customKeywords: z.array(z.string()),
     fetchedAt: z.iso.datetime(),
   })
@@ -307,6 +314,8 @@ export const POLICY_BUNDLE_SHAPE_ID: string = [
   ),
   ...Object.keys(ModelPolicy.shape).map((key) => `modelPolicy.${key}`),
   ...Object.keys(CaptureSettings.shape).map((key) => `capture.${key}`),
+  ...Object.keys(PolicyScriptEntry.shape).map((key) => `scripts.${key}`),
+  ...Object.keys(PolicyScriptAttachment.shape).map((key) => `scripts.attachments.${key}`),
 ]
   .sort()
   .join(',');

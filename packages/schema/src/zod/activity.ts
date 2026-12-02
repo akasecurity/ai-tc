@@ -119,6 +119,16 @@ export const ActivitySessionSummary = z
   .meta({ id: 'ActivitySessionSummary' });
 export type ActivitySessionSummary = z.infer<typeof ActivitySessionSummary>;
 
+/**
+ * A session's events counted into 24 equal spans of time between its first and
+ * last event, and whether any event in each span has a finding.
+ */
+export const ActivitySessionSparkline = z.object({
+  buckets: z.array(z.number().int().nonnegative()).length(24),
+  findings: z.array(z.boolean()).length(24),
+});
+export type ActivitySessionSparkline = z.infer<typeof ActivitySessionSparkline>;
+
 // ─── Shape: ActivitySession ────────────────────────────────────────────────────
 
 /**

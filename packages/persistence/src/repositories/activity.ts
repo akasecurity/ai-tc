@@ -2,6 +2,7 @@ import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 
 import type {
   ActivitySession,
+  ActivitySessionSparkline,
   ActivitySessionSummary,
   AuditEvent,
   AuditEventKind,
@@ -491,6 +492,9 @@ function usageLeaves(rows: readonly LlmUsageRow[]): LlmCallLeaf[] {
 // `toHarness`/`toSummary`) rather than being hidden — so dashboards render
 // identically for bare session rows too, not just for fully-attributed seed data.
 const SESSION_ROOT = `event_type = 'session'`;
+
+const SPARKLINE_BUCKETS = 24;
+const SPARKLINE_MAX_SESSIONS = 100;
 
 // A session root "has activity" when any child event is more than bookkeeping —
 // hooks and config scans are recorded for every launch (including background
@@ -992,6 +996,54 @@ export class SqliteActivityRepository implements ActivityReadPort {
     const seen = new Set<HarnessType>();
     for (const row of rows) seen.add(toHarness(row.harness));
     return Promise.resolve([...seen]);
+  }
+
+  /**
+   * Each session's events counted into `SPARKLINE_BUCKETS` equal spans between
+   * its first and last event, flagging the spans that hold an event with a
+   * finding. One statement for the whole page: the span is two covering seeks
+   * per session on idx_audit_session, the events one seek per session on the
+   * same index, and a finding one covering seek per event.
+   */
+  sessionActivity(
+    sessionIds: readonly string[],
+  ): Promise<Record<string, ActivitySessionSparkline>> {
+    if (sessionIds.length > SPARKLINE_MAX_SESSIONS) {
+      return Promise.reject(
+        new RangeError(`sessionActivity takes at most ${String(SPARKLINE_MAX_SESSIONS)} ids`),
+      );
+    }
+    const result: Record<string, ActivitySessionSparkline> = {};
+    if (sessionIds.length === 0) return Promise.resolve(result);
+    const rows = allRows<{ id: string; bucket: number; n: number; flagged: number }>(
+      this.db.prepare(
+        `WITH span AS MATERIALIZED (
+           SELECT ids.value AS id,
+                  (SELECT min(started_at) FROM audit_events WHERE root_session_id = ids.value) AS lo,
+                  (SELECT max(started_at) FROM audit_events WHERE root_session_id = ids.value) AS hi
+           FROM json_each(?) AS ids)
+         SELECT span.id AS id,
+                CASE WHEN span.hi = span.lo THEN 0
+                     ELSE min(${String(SPARKLINE_BUCKETS - 1)},
+                              ((e.started_at - span.lo) * ${String(SPARKLINE_BUCKETS)}) / (span.hi - span.lo))
+                END AS bucket,
+                count(*) AS n,
+                max(EXISTS (SELECT 1 FROM inspection_findings f WHERE f.audit_event_id = e.id)) AS flagged
+         FROM span
+         JOIN audit_events e INDEXED BY idx_audit_session ON e.root_session_id = span.id
+         GROUP BY span.id, bucket`,
+      ),
+      [JSON.stringify(sessionIds)],
+    );
+    for (const row of rows) {
+      const entry = (result[row.id] ??= {
+        buckets: Array<number>(SPARKLINE_BUCKETS).fill(0),
+        findings: Array<boolean>(SPARKLINE_BUCKETS).fill(false),
+      });
+      entry.buckets[row.bucket] = row.n;
+      entry.findings[row.bucket] = row.flagged === 1;
+    }
+    return Promise.resolve(result);
   }
 
   /**

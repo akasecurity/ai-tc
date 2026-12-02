@@ -168,6 +168,26 @@ const DETAIL_PROBES: readonly Probe[] = [
   },
 ];
 
+const SPARKLINE_PROBES: readonly Probe[] = [
+  {
+    // The span is two covering seeks per session, the events one seek per
+    // session, and a finding one covering seek per event.
+    name: 'sessionActivity',
+    statement: (sql) => sql.includes('json_each') && sql.includes('inspection_findings'),
+    mustUse: [
+      /SEARCH audit_events USING COVERING INDEX idx_audit_session \(root_session_id=\?\)/,
+      /SEARCH e USING INDEX idx_audit_session \(root_session_id=\?\)/,
+      /SEARCH f USING COVERING INDEX idx_inspection_findings_event \(audit_event_id=\?\)/,
+    ],
+    mustNotUse: [
+      /SCAN (e|f|audit_events|inspection_findings)\b/,
+      /^SEARCH \w+$/m,
+      /AUTOMATIC/,
+      /idx_audit_(type_t|events_sync)/,
+    ],
+  },
+];
+
 function planOf(db: DatabaseSync, q: RecordedQuery): string {
   return (
     db.prepare(`EXPLAIN QUERY PLAN ${q.sql}`).all(...(q.args as SQLInputValue[])) as {
@@ -184,6 +204,7 @@ describe('the activity page probes are served by their own indexes', () => {
   let statsStatements: RecordedQuery[];
   let listStatements: RecordedQuery[];
   let detailStatements: RecordedQuery[];
+  let sparklineStatements: RecordedQuery[];
 
   beforeAll(() => {
     store = createTempStore('aka-activity-probe-plans-', { migrated: true });
@@ -197,7 +218,7 @@ describe('the activity page probes are served by their own indexes', () => {
     void activity.stats('UTC');
     statsStatements = [...recorded];
     recorded.length = 0;
-    void activity.listSessions({
+    const list = activity.listSessions({
       from: new Date(corpus.endsAt - 7 * DAY_MS).toISOString(),
       excludeEmpty: true,
       limit: 100,
@@ -206,6 +227,11 @@ describe('the activity page probes are served by their own indexes', () => {
     recorded.length = 0;
     void activity.getSession(corpus.largestSessionId);
     detailStatements = [...recorded];
+    recorded.length = 0;
+    return list.then(async ({ items }) => {
+      await activity.sessionActivity(items.map((item) => item.id));
+      sparklineStatements = [...recorded];
+    });
   });
 
   afterAll(() => {
@@ -216,7 +242,12 @@ describe('the activity page probes are served by their own indexes', () => {
     ['stats', STATS_PROBES, () => statsStatements],
     ['listSessions', LIST_PROBES, () => listStatements],
     ['getSession', DETAIL_PROBES, () => detailStatements],
+    ['sessionActivity', SPARKLINE_PROBES, () => sparklineStatements],
   ];
+
+  it('sessionActivity reads a page of sessions in one statement', () => {
+    expect(sparklineStatements).toHaveLength(1);
+  });
 
   for (const [read, probes, statements] of cases) {
     for (const probe of probes) {

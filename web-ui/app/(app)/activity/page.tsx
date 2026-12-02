@@ -87,12 +87,12 @@ export default async function ActivityPage({
   // detail pane's empty state rather than silently swapping in another session.
   // With no ?id, default to the first row so the pane isn't empty needlessly.
   const selectedId = requestedId || (list.items[0]?.id ?? '');
-  const [detail, sessionTokenReport] = selectedId
-    ? await Promise.all([
-        activity.getSession(selectedId),
-        activity.tokenReportForSession(selectedId),
-      ])
-    : [null, null];
+  const [sessionActivity, [detail, sessionTokenReport]] = await Promise.all([
+    activity.sessionActivity(list.items.map((session) => session.id)),
+    selectedId
+      ? Promise.all([activity.getSession(selectedId), activity.tokenReportForSession(selectedId)])
+      : Promise.resolve([null, null] as const),
+  ]);
 
   // The session → findings drilldown. Two numbers coexist: `detail.findings`
   // tallies transcript firings (every re-detection counts), while /findings
@@ -161,6 +161,7 @@ export default async function ActivityPage({
 
       <ActivityClient
         sessions={list.items}
+        sessionActivity={sessionActivity}
         detail={detail}
         tokenReport={sessionTokenReport}
         liveFindings={liveFindings}

@@ -120,3 +120,37 @@ describe('SessionListView caps its search box at the limit the host passes', () 
     expect(render()).not.toMatch(/maxlength/i);
   });
 });
+
+describe('SessionListView draws each session activity it is handed', () => {
+  const buckets = [3, ...Array<number>(22).fill(0), 6];
+  const findings = [false, ...Array<boolean>(22).fill(false), true];
+  const sparkline = (html: string): string =>
+    /<span[^>]*data-slot="session-sparkline"[^>]*>.*?<\/span><\/span>/.exec(html)?.[0] ?? '';
+
+  it('draws 24 hidden bars, flagging the spans with a finding', () => {
+    const drawn = sparkline(render({ activity: { 'sess-1': { buckets, findings } } }));
+    expect(drawn).toMatch(/^<span[^>]*aria-hidden="true"/);
+    expect(drawn.match(/data-slot="session-sparkline-bar"/g)).toHaveLength(24);
+    expect(drawn.match(/bg-sev-critical/g)).toHaveLength(1);
+    expect(drawn).toContain('height:100%');
+    expect(drawn).toContain('height:50%');
+  });
+
+  it('adds no text to the row', () => {
+    const drawn = sparkline(render({ activity: { 'sess-1': { buckets, findings } } }));
+    expect(drawn).not.toBe('');
+    expect(drawn.replace(/<[^>]*>/g, '')).toBe('');
+  });
+
+  it('colours the bars with theme tokens only', () => {
+    const drawn = sparkline(render({ activity: { 'sess-1': { buckets, findings } } }));
+    expect(drawn).toContain('bg-text-3');
+    expect(drawn).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|hsl\(/i);
+  });
+
+  it('renders the list as before when the host passes no activity', () => {
+    const html = render();
+    expect(html).not.toContain('session-sparkline');
+    expect(render({ activity: {} })).toBe(html);
+  });
+});

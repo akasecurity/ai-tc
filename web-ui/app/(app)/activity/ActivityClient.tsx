@@ -9,6 +9,7 @@ import {
 } from '@akasecurity/dashboard-ui';
 import type {
   ActivitySession,
+  ActivitySessionSparkline,
   ActivitySessionSummary,
   Harness,
   SessionTokenReport,
@@ -31,6 +32,7 @@ import { useTranscript } from './useTranscript';
  */
 export function ActivityClient({
   sessions,
+  sessionActivity,
   detail,
   tokenReport,
   liveFindings,
@@ -47,6 +49,8 @@ export function ActivityClient({
   locale,
 }: {
   sessions: ActivitySessionSummary[];
+  /** Each listed session's activity, by session id; omitted draws no sparklines. */
+  sessionActivity?: Record<string, ActivitySessionSparkline>;
   detail: ActivitySession | null;
   tokenReport: SessionTokenReport | null;
   /** The selected session's live-enforced unique-findings count + its
@@ -206,6 +210,7 @@ export function ActivityClient({
           renderedAt={renderClock}
           locale={locale}
           sessions={sessions}
+          {...(sessionActivity ? { activity: sessionActivity } : {})}
           selectedId={selectedId}
           onSelect={(id) => {
             push({ q: query, harness, range, id, showEmpty });

@@ -910,6 +910,27 @@ describe('the session summary', () => {
     expect(hiddenWide(disclosure(sheet)[0])).toBe(true);
   });
 
+  it('draws no summary and reads nothing while the audit log is shown, then reads once for the transcript', async () => {
+    show(session('a'));
+    await call(0).answer(page(['t1']));
+    const segment = (label: string) =>
+      [...container.querySelectorAll<HTMLElement>('[aria-label="Session view"] button')].find(
+        (el) => el.textContent === label,
+      );
+    press(segment('Audit log'));
+    show(session('a', 2), true);
+    show(session('a', 3), true);
+    const sheet = document.querySelector('[data-slot="sheet-content"]');
+    if (sheet === null) throw new Error('no inspector');
+    expect(column(sheet)).toBeNull();
+    expect(disclosure(document.body)).toHaveLength(0);
+    expect(calls).toHaveLength(1);
+    press(segment('Transcript'));
+    expect(calls).toHaveLength(2);
+    await call(1).answer(page(['t1', 't2']));
+    expect(column(sheet)).not.toBeNull();
+  });
+
   it('stacks the session list above the pane below 820 px', () => {
     show(session('a'));
     const frame = container.querySelector('[aria-busy]');

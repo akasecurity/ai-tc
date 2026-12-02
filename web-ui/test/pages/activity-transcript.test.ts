@@ -855,12 +855,57 @@ describe('a session that grows', () => {
       expect(calls).toHaveLength(7);
     });
 
-    it('re-reads at once when the event count changes inside the window', async () => {
+    it('reads once for a render that changes the count outside the window', async () => {
+      await threePages();
+      rerender(2);
+      expect(calls).toHaveLength(4);
+      await rereadThree(3);
+      wait(60_000);
+      expect(calls).toHaveLength(6);
+    });
+
+    it('re-reads at once when the count changes inside the window, and starts the window there', async () => {
       await threePages();
       rerender();
       await rereadThree(3);
+      wait(5000);
       rerender(2);
       expect(calls).toHaveLength(7);
+      await rereadThree(6);
+      wait(10_000);
+      expect(calls).toHaveLength(9);
+      rerender(2);
+      wait(4999);
+      expect(calls).toHaveLength(9);
+      wait(1);
+      expect(calls).toHaveLength(10);
+    });
+
+    it('drops a render waiting for the window once the count changes', async () => {
+      await threePages();
+      rerender();
+      await rereadThree(3);
+      wait(2000);
+      rerender();
+      wait(3000);
+      rerender(2);
+      expect(calls).toHaveLength(7);
+      await rereadThree(6);
+      wait(60_000);
+      expect(calls).toHaveLength(9);
+    });
+
+    it('reads once when an active session finishes with no new events', async () => {
+      await threePages();
+      const finished = (): ActivitySession => ({ ...session('a'), status: 'completed' });
+      renderedAt += 1;
+      show(finished(), false, renderedAt);
+      expect(calls).toHaveLength(4);
+      await rereadThree(3);
+      renderedAt += 1;
+      show(finished(), false, renderedAt);
+      wait(60_000);
+      expect(calls).toHaveLength(6);
     });
 
     it('asks for nothing after the session is left with a re-read pending', async () => {

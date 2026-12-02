@@ -61,11 +61,9 @@ class TranscriptReader {
   private running = false;
   private wantsPage = false;
   private wantsReread = false;
-  private eventsSeen = false;
   private opened = false;
   private showing = false;
   private missedReread = false;
-  private rendersSeen = false;
   private renderMissed = false;
   private liveTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -115,32 +113,29 @@ class TranscriptReader {
     void this.run();
   };
 
-  /** Reads the session again on every call after the first, once it is open and shown. */
-  readonly sawEvents = (): void => {
-    const first = !this.eventsSeen;
-    this.eventsSeen = true;
-    if (!first) this.askReread();
+  /** The session changed: re-read now, as the window's re-read. */
+  readonly sawChange = (): void => {
+    this.renderMissed = false;
+    this.rereadInWindow();
   };
 
   /**
-   * As `sawEvents`, for a page render that may have changed nothing: at most one
-   * re-read per window, and a render inside the window runs one when it ends.
+   * A page render that may have changed nothing: at most one re-read per window,
+   * and a render inside the window runs one when it ends.
    */
   readonly sawRender = (): void => {
-    const first = !this.rendersSeen;
-    this.rendersSeen = true;
-    if (first) return;
-    if (this.liveTimer === undefined) this.liveReread();
+    if (this.liveTimer === undefined) this.rereadInWindow();
     else this.renderMissed = true;
   };
 
-  private liveReread(): void {
+  private rereadInWindow(): void {
+    clearTimeout(this.liveTimer);
     this.askReread();
     this.liveTimer = setTimeout(() => {
       this.liveTimer = undefined;
       if (!this.renderMissed) return;
       this.renderMissed = false;
-      this.liveReread();
+      this.rereadInWindow();
     }, LIVE_REREAD_MS);
   }
 
@@ -247,7 +242,7 @@ export function useTranscript(
 ): SessionTranscript | undefined {
   const sessionId = session?.id ?? null;
   const eventCount = session?.events.length ?? 0;
-  const liveRender = session?.status === 'active' ? renderedAt : null;
+  const active = session?.status === 'active';
   const [shown, setShown] = useState<{ sessionId: string; held: Held } | null>(null);
   const [viewers, setViewers] = useState<{ sessionId: string; count: number } | null>(null);
   const readerRef = useRef<TranscriptReader | null>(null);
@@ -286,15 +281,22 @@ export function useTranscript(
     };
   }, [sessionId]);
 
-  // Runs again whenever the server sends this session with another event count.
+  // Compares each server render of the session with the one before it. One render
+  // asks for one re-read at most, however many of these it changed.
+  const lastRender = useRef<{
+    sessionId: string;
+    eventCount: number;
+    renderedAt: number;
+    active: boolean;
+  } | null>(null);
   useEffect(() => {
-    readerRef.current?.sawEvents();
-  }, [sessionId, eventCount]);
-
-  // And on every new server render while the session is active.
-  useEffect(() => {
-    if (liveRender !== null) readerRef.current?.sawRender();
-  }, [sessionId, liveRender]);
+    const before = lastRender.current;
+    lastRender.current = sessionId === null ? null : { sessionId, eventCount, renderedAt, active };
+    const reader = readerRef.current;
+    if (reader === null || before?.sessionId !== sessionId) return;
+    if (before.eventCount !== eventCount || (before.active && !active)) reader.sawChange();
+    else if (active && before.renderedAt !== renderedAt) reader.sawRender();
+  }, [sessionId, eventCount, renderedAt, active]);
 
   const onLoadMore = useCallback(() => {
     readerRef.current?.loadMore();

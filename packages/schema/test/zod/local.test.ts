@@ -309,6 +309,7 @@ describe('row mappers (tenant-free local store)', () => {
       reviewValues: [{ ruleId: 'core-pii/email', value: 'dev@acme.example' }],
       // Wire-only: a forwarded capture's script decisions are never stored as attributes.
       policyScripts: [],
+      policyScriptsDropped: 6,
     };
     const event: IngestEvent = {
       id: EVENT,

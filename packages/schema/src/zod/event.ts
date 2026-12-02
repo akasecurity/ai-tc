@@ -211,6 +211,9 @@ export const EventMetadata = z
       .array(PolicyScriptDecision)
       .max(POLICY_SCRIPT_LIMITS.decisionsPerCapture)
       .optional(),
+    // How many policy script records this capture would have carried beyond that limit. Absent when
+    // the list is whole.
+    policyScriptsDropped: z.number().int().positive().optional(),
   })
   .meta({ id: 'EventMetadata' });
 export type EventMetadata = z.infer<typeof EventMetadata>;

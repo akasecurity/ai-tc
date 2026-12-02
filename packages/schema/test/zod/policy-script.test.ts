@@ -211,4 +211,14 @@ describe('PolicyScriptDecision', () => {
     const older = EventMetadata.omit({ policyScripts: true });
     expect(older.parse(metadata)).toEqual({ toolName: 'Bash' });
   });
+
+  it('carries how many records a capture left out, as a whole number above zero', () => {
+    const parsed = EventMetadata.parse({ policyScripts: [decided], policyScriptsDropped: 6 });
+    expect(parsed.policyScriptsDropped).toBe(6);
+    for (const bad of [0, -1, 1.5, '6']) {
+      expect(EventMetadata.safeParse({ policyScriptsDropped: bad }).success, String(bad)).toBe(
+        false,
+      );
+    }
+  });
 });

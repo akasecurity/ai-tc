@@ -2,6 +2,7 @@ import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 
 import type {
   ActivitySession,
+  ActivitySessionSparkline,
   ActivitySessionSummary,
   AuditEvent,
   AuditEventKind,
@@ -16,6 +17,8 @@ import type {
   TokenRollup,
 } from '@akasecurity/schema';
 import {
+  ACTIVITY_SPARKLINE_BUCKETS,
+  ACTIVITY_SPARKLINE_MAX_SESSIONS,
   ActivityLink,
   buildTokenReports,
   defaultCostModel,
@@ -992,6 +995,53 @@ export class SqliteActivityRepository implements ActivityReadPort {
     const seen = new Set<HarnessType>();
     for (const row of rows) seen.add(toHarness(row.harness));
     return Promise.resolve([...seen]);
+  }
+
+  /**
+   * Each session's events counted into `ACTIVITY_SPARKLINE_BUCKETS` equal spans
+   * between its first and last event. One statement for the whole page, all
+   * covering seeks on idx_audit_session: two per session for the span, one per
+   * session for the events.
+   */
+  sessionActivity(
+    sessionIds: readonly string[],
+  ): Promise<Record<string, ActivitySessionSparkline>> {
+    const ids = [...new Set(sessionIds)];
+    if (ids.length > ACTIVITY_SPARKLINE_MAX_SESSIONS) {
+      return Promise.reject(
+        new RangeError(
+          `sessionActivity takes at most ${String(ACTIVITY_SPARKLINE_MAX_SESSIONS)} ids`,
+        ),
+      );
+    }
+    const result: Record<string, ActivitySessionSparkline> = {};
+    if (ids.length === 0) return Promise.resolve(result);
+    const rows = allRows<{ id: string; bucket: number; n: number }>(
+      this.db.prepare(
+        `WITH span AS MATERIALIZED (
+           SELECT ids.value AS id,
+                  (SELECT min(started_at) FROM audit_events WHERE root_session_id = ids.value) AS lo,
+                  (SELECT max(started_at) FROM audit_events WHERE root_session_id = ids.value) AS hi
+           FROM json_each(?) AS ids)
+         SELECT span.id AS id,
+                CASE WHEN span.hi = span.lo THEN 0
+                     ELSE min(${String(ACTIVITY_SPARKLINE_BUCKETS - 1)},
+                              ((e.started_at - span.lo) * ${String(ACTIVITY_SPARKLINE_BUCKETS)}) / (span.hi - span.lo))
+                END AS bucket,
+                count(*) AS n
+         FROM span
+         JOIN audit_events e INDEXED BY idx_audit_session ON e.root_session_id = span.id
+         GROUP BY span.id, bucket`,
+      ),
+      [JSON.stringify(ids)],
+    );
+    for (const row of rows) {
+      const entry = (result[row.id] ??= {
+        buckets: Array<number>(ACTIVITY_SPARKLINE_BUCKETS).fill(0),
+      });
+      entry.buckets[row.bucket] = row.n;
+    }
+    return Promise.resolve(result);
   }
 
   /**

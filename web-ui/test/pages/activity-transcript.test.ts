@@ -888,3 +888,53 @@ describe('a session that grows', () => {
     expect(controls('Retry')).toHaveLength(0);
   });
 });
+
+describe('the session summary', () => {
+  const column = (within: ParentNode) =>
+    within.querySelector('aside[aria-label="Session summary"]');
+  const disclosure = (within: ParentNode) =>
+    [...within.querySelectorAll('button')].filter((b) => b.textContent === 'Session summary');
+
+  it('sits beside the transcript in the inspector only, and folds in the docked pane at every width', async () => {
+    show(session('a'), true);
+    await call(0).answer(page(['t1']));
+    const sheet = document.querySelector('[data-slot="sheet-content"]');
+    if (sheet === null) throw new Error('no inspector');
+    expect(column(container)).toBeNull();
+    expect(column(sheet)?.className).toContain('min-[1180px]:flex');
+    expect(disclosure(container)).toHaveLength(1);
+    expect(disclosure(sheet)).toHaveLength(1);
+    const hiddenWide = (button: HTMLElement | undefined) =>
+      button?.parentElement?.className.includes('min-[1180px]:hidden');
+    expect(hiddenWide(disclosure(container)[0])).toBe(false);
+    expect(hiddenWide(disclosure(sheet)[0])).toBe(true);
+  });
+
+  it('draws no summary and reads nothing while the audit log is shown, then reads once for the transcript', async () => {
+    show(session('a'));
+    await call(0).answer(page(['t1']));
+    const segment = (label: string) =>
+      [...container.querySelectorAll<HTMLElement>('[aria-label="Session view"] button')].find(
+        (el) => el.textContent === label,
+      );
+    press(segment('Audit log'));
+    show(session('a', 2), true);
+    show(session('a', 3), true);
+    const sheet = document.querySelector('[data-slot="sheet-content"]');
+    if (sheet === null) throw new Error('no inspector');
+    expect(column(sheet)).toBeNull();
+    expect(disclosure(document.body)).toHaveLength(0);
+    expect(calls).toHaveLength(1);
+    press(segment('Transcript'));
+    expect(calls).toHaveLength(2);
+    await call(1).answer(page(['t1', 't2']));
+    expect(column(sheet)).not.toBeNull();
+  });
+
+  it('stacks the session list above the pane below 820 px', () => {
+    show(session('a'));
+    const frame = container.querySelector('[aria-busy]');
+    expect(frame?.className).toMatch(/(^|\s)flex-col(\s|$)/);
+    expect(frame?.className).toContain('min-[820px]:flex-row');
+  });
+});

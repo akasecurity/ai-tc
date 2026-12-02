@@ -9,6 +9,7 @@ import {
 } from '@akasecurity/dashboard-ui';
 import type {
   ActivitySession,
+  ActivitySessionSparkline,
   ActivitySessionSummary,
   Harness,
   SessionTokenReport,
@@ -31,6 +32,7 @@ import { useTranscript } from './useTranscript';
  */
 export function ActivityClient({
   sessions,
+  sessionActivity,
   detail,
   tokenReport,
   liveFindings,
@@ -47,6 +49,8 @@ export function ActivityClient({
   locale,
 }: {
   sessions: ActivitySessionSummary[];
+  /** Each listed session's activity, by session id; omitted draws no sparklines. */
+  sessionActivity?: Record<string, ActivitySessionSparkline> | undefined;
   detail: ActivitySession | null;
   tokenReport: SessionTokenReport | null;
   /** The selected session's live-enforced unique-findings count + its
@@ -197,15 +201,16 @@ export function ActivityClient({
     <div
       aria-busy={isPending}
       className={cn(
-        'flex min-h-0 flex-1 gap-4 transition-shadow duration-150',
+        'flex flex-none flex-col gap-4 transition-shadow duration-150 min-[820px]:min-h-0 min-[820px]:flex-1 min-[820px]:flex-row',
         isPending && 'rounded-lg ring-2 ring-primary/70 ring-inset',
       )}
     >
-      <Card className="flex w-85 shrink-0 flex-col overflow-hidden shadow-sm">
+      <Card className="flex h-96 w-full shrink-0 flex-col overflow-hidden shadow-sm min-[820px]:h-auto min-[820px]:w-85">
         <SessionListView
           renderedAt={renderClock}
           locale={locale}
           sessions={sessions}
+          {...(sessionActivity ? { activity: sessionActivity } : {})}
           selectedId={selectedId}
           onSelect={(id) => {
             push({ q: query, harness, range, id, showEmpty });
@@ -227,7 +232,7 @@ export function ActivityClient({
           }}
         />
       </Card>
-      <Card className="flex min-w-0 flex-1 flex-col overflow-hidden shadow-sm">
+      <Card className="flex h-[48rem] max-h-[calc(100dvh-2rem)] min-w-0 flex-col overflow-hidden shadow-sm min-[820px]:h-auto min-[820px]:max-h-none min-[820px]:flex-1">
         <SessionDetailView
           {...detailProps}
           onExpand={() => {
@@ -261,7 +266,7 @@ export function ActivityClient({
           <SheetTitle className="sr-only">
             {detail ? `Session ${detail.title}` : 'Session'}
           </SheetTitle>
-          <SessionDetailView {...detailProps} overlayClose />
+          <SessionDetailView {...detailProps} overlayClose summaryBeside />
         </SheetContent>
       </Sheet>
     </div>

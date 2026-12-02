@@ -7,7 +7,7 @@ import {
   type SummaryStatItem,
   SummaryStripView,
 } from '@akasecurity/dashboard-ui';
-import { aggregateTokenUsage } from '@akasecurity/schema';
+import { ACTIVITY_SPARKLINE_MAX_SESSIONS, aggregateTokenUsage } from '@akasecurity/schema';
 
 import {
   BoltIcon,
@@ -87,12 +87,17 @@ export default async function ActivityPage({
   // detail pane's empty state rather than silently swapping in another session.
   // With no ?id, default to the first row so the pane isn't empty needlessly.
   const selectedId = requestedId || (list.items[0]?.id ?? '');
-  const [detail, sessionTokenReport] = selectedId
-    ? await Promise.all([
-        activity.getSession(selectedId),
-        activity.tokenReportForSession(selectedId),
-      ])
-    : [null, null];
+  const [sessionActivity, [detail, sessionTokenReport]] = await Promise.all([
+    activity
+      .sessionActivity(
+        list.items.slice(0, ACTIVITY_SPARKLINE_MAX_SESSIONS).map((session) => session.id),
+      )
+      // The sparkline is decoration: a failed read draws the list without it.
+      .catch(() => undefined),
+    selectedId
+      ? Promise.all([activity.getSession(selectedId), activity.tokenReportForSession(selectedId)])
+      : Promise.resolve([null, null] as const),
+  ]);
 
   // The session → findings drilldown. Two numbers coexist: `detail.findings`
   // tallies transcript firings (every re-detection counts), while /findings
@@ -137,7 +142,7 @@ export default async function ActivityPage({
     },
   ];
   return (
-    <div className="flex h-full min-h-0 flex-col p-6">
+    <div className="flex min-h-full flex-col p-6 min-[820px]:h-full min-[820px]:min-h-0">
       {/* Token usage sits in the filter bar beside the range picker rather than
           in a card of its own: it is a per-range summary like the range itself,
           and the vertical band it used to occupy is the session list's. */}
@@ -161,6 +166,7 @@ export default async function ActivityPage({
 
       <ActivityClient
         sessions={list.items}
+        sessionActivity={sessionActivity}
         detail={detail}
         tokenReport={sessionTokenReport}
         liveFindings={liveFindings}

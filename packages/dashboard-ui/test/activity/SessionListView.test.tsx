@@ -120,3 +120,48 @@ describe('SessionListView caps its search box at the limit the host passes', () 
     expect(render()).not.toMatch(/maxlength/i);
   });
 });
+
+describe('SessionListView draws each session activity it is handed', () => {
+  const buckets = [3, ...Array<number>(22).fill(0), 6];
+  const sparkline = (html: string): string =>
+    /<span[^>]*data-slot="session-sparkline"[^>]*>.*?<\/span><\/span>/.exec(html)?.[0] ?? '';
+
+  it('draws 24 hidden bars scaled to the busiest span', () => {
+    const drawn = sparkline(render({ activity: { 'sess-1': { buckets } } }));
+    expect(drawn).toMatch(/^<span[^>]*aria-hidden="true"/);
+    expect(drawn.match(/data-slot="session-sparkline-bar"/g)).toHaveLength(24);
+    expect(drawn).toContain('height:100%');
+    expect(drawn).toContain('height:50%');
+  });
+
+  it('keeps a span with any activity at least 8% tall and an idle span flat', () => {
+    const quiet = [1000, 1, 0, ...Array<number>(21).fill(0)];
+    const drawn = sparkline(render({ activity: { 'sess-1': { buckets: quiet } } }));
+    const heights = [...drawn.matchAll(/height:([0-9.]+)%/g)].map((m) => Number(m[1]));
+    expect(heights.slice(0, 3)).toEqual([100, 8, 0]);
+  });
+
+  it('draws counts only', () => {
+    const drawn = sparkline(render({ activity: { 'sess-1': { buckets } } }));
+    expect(drawn).not.toBe('');
+    expect(drawn).not.toContain('sev-');
+  });
+
+  it('adds no text to the row', () => {
+    const drawn = sparkline(render({ activity: { 'sess-1': { buckets } } }));
+    expect(drawn).not.toBe('');
+    expect(drawn.replace(/<[^>]*>/g, '')).toBe('');
+  });
+
+  it('colours the bars with theme tokens only', () => {
+    const drawn = sparkline(render({ activity: { 'sess-1': { buckets } } }));
+    expect(drawn).toContain('bg-text-3');
+    expect(drawn).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|hsl\(/i);
+  });
+
+  it('renders the list as before when the host passes no activity', () => {
+    const html = render();
+    expect(html).not.toContain('session-sparkline');
+    expect(render({ activity: {} })).toBe(html);
+  });
+});

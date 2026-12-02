@@ -387,6 +387,27 @@ describe('SessionDetailView with a transcript', () => {
     expect(region(host)?.querySelector('a')?.getAttribute('href')).toBe('/findings/1');
   });
 
+  it('summarises the session in the transcript view only', () => {
+    const summaryShown = (host: ParentNode) => hasButton(host, 'Session summary');
+    const host = mount();
+    expect(summaryShown(host)).toBe(true);
+    pick('Audit log');
+    expect(summaryShown(host)).toBe(false);
+    pick('Raw');
+    expect(summaryShown(host)).toBe(false);
+    pick('Transcript');
+    expect(summaryShown(host)).toBe(true);
+  });
+
+  it('puts the summary beside the transcript only when asked', () => {
+    const column = (host: ParentNode) => host.querySelector('aside[aria-label="Session summary"]');
+    expect(column(mount())).toBeNull();
+    const host = mount({ summaryBeside: true });
+    expect(column(host)).not.toBeNull();
+    pick('Audit log');
+    expect(column(host)).toBeNull();
+  });
+
   it('starts another session’s transcript at its top', () => {
     const host = mount();
     const before = region(host);

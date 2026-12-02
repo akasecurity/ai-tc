@@ -91,16 +91,23 @@ class TranscriptReader {
   private async run(): Promise<void> {
     if (this.running) return;
     this.running = true;
-    while (!this.closed && (this.wantsPage || this.wantsReread)) {
-      if (this.wantsPage) {
-        this.wantsPage = false;
-        await this.readPage();
-      } else {
-        this.wantsReread = false;
-        await this.reread();
+    try {
+      while (!this.closed && (this.wantsPage || this.wantsReread)) {
+        if (this.wantsPage) {
+          this.wantsPage = false;
+          await this.readPage();
+        } else {
+          this.wantsReread = false;
+          await this.reread();
+        }
       }
+    } catch {
+      this.wantsPage = false;
+      this.wantsReread = false;
+      if (!this.closed) this.update({ state: 'error', loadingMore: false });
+    } finally {
+      this.running = false;
     }
-    this.running = false;
   }
 
   // Null is a failed read, or one whose answer is wanted no more.

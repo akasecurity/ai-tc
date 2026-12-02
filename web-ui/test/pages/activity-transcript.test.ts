@@ -488,6 +488,23 @@ describe('loading more', () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
+  it('offers Retry after a page answer that throws and recovers', async () => {
+    show(session('a'));
+    const broken = {
+      nextCursor: null,
+      get turns(): TranscriptTurn[] {
+        throw new Error('unreadable');
+      },
+    };
+    await call(0).answer(broken);
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    press(controls('Retry')[0]);
+    expect(queries()).toEqual([{ sessionId: 'a' }, { sessionId: 'a' }]);
+    await call(1).answer(page(['t1']));
+    expect(turnIds()).toEqual(['t1']);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it('reads a page once when Retry is pressed twice', async () => {
     show(session('a'));
     await call(0).answer(null);

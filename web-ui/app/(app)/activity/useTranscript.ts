@@ -1,0 +1,214 @@
+'use client';
+
+import { appendTurns, type SessionDetailView } from '@akasecurity/dashboard-ui';
+import type {
+  ActivitySession,
+  TranscriptPage,
+  TranscriptStep,
+  TranscriptTurn,
+} from '@akasecurity/schema';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { loadTranscriptPage, loadTranscriptText } from './actions';
+
+type SessionTranscript = NonNullable<Parameters<typeof SessionDetailView>[0]['transcript']>;
+
+interface Held extends Pick<SessionTranscript, 'turns' | 'state' | 'loadingMore'> {
+  /** Where the next page starts. Null is the end; undefined, no page read yet. */
+  cursor: string | null | undefined;
+}
+
+const UNREAD: Held = { turns: [], state: 'loading', loadingMore: false, cursor: undefined };
+
+const stepsOf = (turns: readonly TranscriptTurn[]): TranscriptStep[] =>
+  turns.flatMap((turn) => (turn.opener === null ? turn.steps : [turn.opener, ...turn.steps]));
+
+// A step's id is that of one of its rows, and another of them when its call is
+// recorded after its result.
+function covers(turns: readonly TranscriptTurn[], held: readonly TranscriptTurn[]): boolean {
+  const rows = new Set(stepsOf(turns).flatMap((step) => step.sourceEventIds));
+  return stepsOf(held).every((step) => rows.has(step.id));
+}
+
+/**
+ * Reads one session's transcript, one request at a time. A request asked for
+ * while another is in flight runs after it, so no answer is applied to turns it
+ * was not asked about.
+ */
+class TranscriptReader {
+  private held = UNREAD;
+  private closed = false;
+  private running = false;
+  private wantsPage = false;
+  private wantsReread = false;
+  private eventsSeen = false;
+
+  constructor(
+    private readonly sessionId: string,
+    private readonly show: (held: Held) => void,
+  ) {}
+
+  readonly open = (): void => {
+    this.wantsPage = true;
+    void this.run();
+  };
+
+  readonly close = (): void => {
+    this.closed = true;
+  };
+
+  readonly loadMore = (): void => {
+    const { state, loadingMore, cursor } = this.held;
+    if (state !== 'ready' || loadingMore || typeof cursor !== 'string') return;
+    this.update({ loadingMore: true });
+    this.wantsPage = true;
+    void this.run();
+  };
+
+  readonly retry = (): void => {
+    if (this.held.state !== 'error') return;
+    this.update(
+      this.held.cursor === undefined ? { state: 'loading' } : { state: 'ready', loadingMore: true },
+    );
+    this.wantsPage = true;
+    void this.run();
+  };
+
+  /** Reads the session again on every call after the first. */
+  readonly sawEvents = (): void => {
+    const opened = !this.eventsSeen;
+    this.eventsSeen = true;
+    if (opened) return;
+    this.wantsReread = true;
+    void this.run();
+  };
+
+  private update(next: Partial<Held>): void {
+    this.held = { ...this.held, ...next };
+    this.show(this.held);
+  }
+
+  private async run(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    while (!this.closed && (this.wantsPage || this.wantsReread)) {
+      if (this.wantsPage) {
+        this.wantsPage = false;
+        await this.readPage();
+      } else {
+        this.wantsReread = false;
+        await this.reread();
+      }
+    }
+    this.running = false;
+  }
+
+  // Null is a failed read, or one whose answer is wanted no more.
+  private async request(cursor: string | undefined): Promise<TranscriptPage | null> {
+    const { sessionId } = this;
+    try {
+      const page = await loadTranscriptPage(
+        cursor === undefined ? { sessionId } : { sessionId, cursor },
+      );
+      return this.closed ? null : page;
+    } catch {
+      return null;
+    }
+  }
+
+  private async readPage(): Promise<void> {
+    const { cursor } = this.held;
+    // A re-read reached the end after this page was asked for.
+    if (cursor === null) {
+      this.update({ loadingMore: false });
+      return;
+    }
+    const page = await this.request(cursor);
+    if (this.closed) return;
+    if (page === null) {
+      this.update({ state: 'error', loadingMore: false });
+      return;
+    }
+    this.update({
+      turns: appendTurns(this.held.turns, page.turns),
+      cursor: page.nextCursor,
+      state: 'ready',
+      loadingMore: false,
+    });
+  }
+
+  // Reads from the first page until every held step has been read again, then
+  // replaces what is held. A failure on the way leaves it as it was.
+  private async reread(): Promise<void> {
+    if (this.held.cursor === undefined) return;
+    let turns: TranscriptTurn[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await this.request(cursor);
+      if (page === null) return;
+      turns = appendTurns(turns, page.turns);
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor !== undefined && !covers(turns, this.held.turns));
+    // At the end there is no page left for Retry to read.
+    const atEnd: Partial<Held> = cursor === undefined ? { state: 'ready' } : {};
+    this.update({ turns, cursor: cursor ?? null, ...atEnd });
+  }
+}
+
+/** The selected session's transcript, read in the browser. */
+export function useTranscript(session: ActivitySession | null): SessionTranscript | undefined {
+  const sessionId = session?.id ?? null;
+  const eventCount = session?.events.length ?? 0;
+  const [shown, setShown] = useState<{ sessionId: string; held: Held } | null>(null);
+  const readerRef = useRef<TranscriptReader | null>(null);
+
+  useEffect(() => {
+    if (sessionId === null) return;
+    const reader = new TranscriptReader(sessionId, (held) => {
+      setShown({ sessionId, held });
+    });
+    readerRef.current = reader;
+    reader.open();
+    return () => {
+      reader.close();
+      readerRef.current = null;
+      setShown(null);
+    };
+  }, [sessionId]);
+
+  // Runs again whenever the server sends this session with another event count.
+  useEffect(() => {
+    readerRef.current?.sawEvents();
+  }, [sessionId, eventCount]);
+
+  const onLoadMore = useCallback(() => {
+    readerRef.current?.loadMore();
+  }, []);
+  const onRetry = useCallback(() => {
+    readerRef.current?.retry();
+  }, []);
+  const readWhole = useCallback<SessionTranscript['readWhole']>(
+    async (eventId) => {
+      if (sessionId === null) return null;
+      try {
+        return await loadTranscriptText({ sessionId, eventId });
+      } catch {
+        return null;
+      }
+    },
+    [sessionId],
+  );
+
+  if (sessionId === null) return undefined;
+  const { turns, state, loadingMore, cursor } =
+    shown?.sessionId === sessionId ? shown.held : UNREAD;
+  return {
+    turns,
+    state,
+    loadingMore,
+    hasMore: typeof cursor === 'string',
+    onLoadMore,
+    onRetry,
+    readWhole,
+  };
+}

@@ -1,0 +1,702 @@
+// @vitest-environment jsdom
+import type { ActivitySession, TranscriptPage, TranscriptTurn } from '@akasecurity/schema';
+import { act, createElement, StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/activity',
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+}));
+
+interface PageQuery {
+  sessionId: string;
+  cursor?: string;
+}
+
+interface Answer {
+  text: string | null;
+  absence: null;
+}
+
+const loadTranscriptPage = vi.fn<(q: PageQuery) => Promise<TranscriptPage | null>>();
+const loadTranscriptText = vi.fn<(q: unknown) => Promise<Answer | null>>();
+vi.mock('../../app/(app)/activity/actions', () => ({
+  loadTranscriptPage: (q: PageQuery) => loadTranscriptPage(q),
+  loadTranscriptText: (q: unknown) => loadTranscriptText(q),
+}));
+
+const { ActivityClient } = await import('../../app/(app)/activity/ActivityClient.tsx');
+const { useTranscript } = await import('../../app/(app)/activity/useTranscript.ts');
+const { NavigationTransitionProvider } =
+  await import('../../app/components/NavigationTransition.tsx');
+
+const AT = '2026-01-01T00:00:00.000Z';
+
+type Step = TranscriptTurn['steps'][number];
+
+function step(id: string, over: Partial<Step> = {}): Step {
+  return {
+    id,
+    occurredAt: AT,
+    kind: 'user',
+    tool: null,
+    status: 'unknown',
+    filePath: null,
+    parts: [
+      {
+        eventId: id,
+        role: 'input',
+        text: `said-${id}.`,
+        absence: null,
+        truncatedFrom: null,
+        label: null,
+        format: 'text',
+      },
+    ],
+    findings: [],
+    exceptionApplied: false,
+    sourceEventIds: [id],
+    ...over,
+  };
+}
+
+function turn(id: string, over: Partial<TranscriptTurn> = {}): TranscriptTurn {
+  return {
+    id,
+    startedAt: AT,
+    endedAt: AT,
+    opener: step(id),
+    steps: [],
+    findingCount: 0,
+    continued: false,
+    ...over,
+  };
+}
+
+const page = (ids: string[], nextCursor: string | null = null): TranscriptPage => ({
+  turns: ids.map((id) => turn(id)),
+  nextCursor,
+});
+
+function session(id: string, eventCount = 1): ActivitySession {
+  return {
+    id,
+    harness: 'claudecode',
+    title: `Session ${id}`,
+    project: 'api',
+    repo: 'acme/api',
+    branches: ['main'],
+    startedAt: AT,
+    endedAt: null,
+    status: 'active',
+    turns: 1,
+    findings: 0,
+    shares: 0,
+    host: 'local',
+    cwd: '/work/api',
+    models: [],
+    version: '1',
+    tokens: {
+      sessionId: id,
+      model: 'm',
+      provider: 'anthropic',
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheCreation: 0,
+      cacheRead: 0,
+      totalTokens: 0,
+      estimatedCostUsd: null,
+      channel: 'unknown',
+      costBasis: null,
+    },
+    tools: {},
+    files: [],
+    commits: 0,
+    events: Array.from({ length: eventCount }, (_, i) => ({
+      id: `${id}-event-${String(i)}`,
+      occurredAt: AT,
+      kind: 'tool' as const,
+      title: `Audited ${String(i)}`,
+      detail: '',
+      tool: 'Bash',
+      severity: null,
+      link: null,
+      targetId: null,
+      internal: false,
+      flagged: false,
+      bodyExpired: false,
+    })),
+  };
+}
+
+function route(detail: ActivitySession | null, expanded = false) {
+  return createElement(
+    NavigationTransitionProvider,
+    null,
+    createElement(ActivityClient, {
+      sessions: [],
+      detail,
+      tokenReport: null,
+      liveFindings: null,
+      q: '',
+      harness: [],
+      harnessOptions: [],
+      range: '30d',
+      selectedId: detail?.id ?? '',
+      hasMore: false,
+      emptyCount: 0,
+      showEmpty: false,
+      expanded,
+      renderedAt: Date.parse(AT),
+      locale: 'en-US',
+    }),
+  );
+}
+
+interface Call {
+  query: PageQuery;
+  answer: (page: TranscriptPage | null) => Promise<void>;
+  fail: () => Promise<void>;
+}
+
+let calls: Call[];
+let container: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
+let unmounted: boolean;
+
+beforeEach(() => {
+  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  calls = [];
+  loadTranscriptText.mockReset();
+  loadTranscriptPage.mockReset();
+  loadTranscriptPage.mockImplementation((query) => {
+    let resolve!: (answered: TranscriptPage | null) => void;
+    let reject!: (fault: Error) => void;
+    const promise = new Promise<TranscriptPage | null>((settle, fail) => {
+      resolve = settle;
+      reject = fail;
+    });
+    calls.push({
+      query,
+      answer: (answered) =>
+        act(async () => {
+          resolve(answered);
+          await promise;
+        }),
+      fail: () =>
+        act(async () => {
+          reject(new Error('unreachable'));
+          await promise.catch(() => undefined);
+        }),
+    });
+    return promise;
+  });
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+  unmounted = false;
+});
+
+function unmount(): void {
+  if (unmounted) return;
+  unmounted = true;
+  act(() => {
+    root.unmount();
+  });
+}
+
+afterEach(() => {
+  unmount();
+  document.body.innerHTML = '';
+});
+
+function show(detail: ActivitySession | null, expanded = false): void {
+  act(() => {
+    root.render(route(detail, expanded));
+  });
+}
+
+const call = (index: number): Call => {
+  const found = calls[index];
+  if (found === undefined) throw new Error(`no read ${String(index)}`);
+  return found;
+};
+const queries = () => calls.map((c) => c.query);
+const turnIds = (within: ParentNode = container) =>
+  [...within.querySelectorAll('[data-turn-id]')].map((el) => el.getAttribute('data-turn-id'));
+const stepIds = () =>
+  [...container.querySelectorAll('[data-step-id]')].map((el) => el.getAttribute('data-step-id'));
+const controls = (label: string) =>
+  [...container.querySelectorAll<HTMLElement>('[data-load-control]')].filter(
+    (el) => el.textContent === label,
+  );
+const transcript = () => container.querySelector('[aria-label="Session transcript"]');
+
+function press(el: HTMLElement | undefined): void {
+  if (el === undefined) throw new Error('nothing to press');
+  act(() => {
+    el.click();
+  });
+}
+
+describe('opening a session on its transcript', () => {
+  it('reads the first page once and shows its turns in both frames', async () => {
+    show(session('a'), true);
+    expect(queries()).toEqual([{ sessionId: 'a' }]);
+    expect(transcript()?.getAttribute('aria-busy')).toBe('true');
+    await call(0).answer(page(['t1', 't2']));
+    expect(turnIds()).toEqual(['t1', 't2']);
+    const sheet = document.querySelector('[data-slot="sheet-content"]');
+    expect(sheet && turnIds(sheet)).toEqual(['t1', 't2']);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('never shows one session’s turns under another', async () => {
+    show(session('a'));
+    show(session('b'));
+    await call(0).answer(page(['a1']));
+    expect(turnIds()).toEqual([]);
+    await call(1).answer(page(['b1']));
+    expect(turnIds()).toEqual(['b1']);
+    show(session('c'));
+    expect(turnIds()).toEqual([]);
+  });
+
+  it('drops an answer to an earlier visit of the same session', async () => {
+    show(session('a'));
+    await call(0).answer(page(['old'], 'c1'));
+    press(controls('Load more')[0]);
+    show(session('b'));
+    show(session('a'));
+    expect(turnIds()).toEqual([]);
+    expect(queries().at(-1)).toEqual({ sessionId: 'a' });
+    await call(1).answer(page(['old2']));
+    expect(turnIds()).toEqual([]);
+    await call(3).answer(page(['a1']));
+    expect(turnIds()).toEqual(['a1']);
+  });
+
+  it('reads nothing when no session is selected', () => {
+    show(null);
+    expect(container.textContent).toContain('Select a session');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('reads no transcript while rendering on the server', () => {
+    const html = renderToString(route(session('a')));
+    expect(html).toContain('Session transcript');
+    expect(html).toContain('aria-busy="true"');
+    expect(loadTranscriptPage).not.toHaveBeenCalled();
+  });
+
+  it('asks for no more once it is unmounted', async () => {
+    show(session('a'));
+    await call(0).answer(page(['t1'], 'c1'));
+    show(session('a', 2));
+    show(session('a', 3));
+    unmount();
+    await call(1).answer(page(['t1'], 'c1'));
+    expect(calls).toHaveLength(2);
+  });
+
+  it('drops a re-read of a session left while it was in flight', async () => {
+    show(session('a'));
+    await call(0).answer(page(['a1']));
+    show(session('a', 2));
+    show(session('b'));
+    await call(2).answer(page(['b1']));
+    await call(1).answer(page(['a1', 'a2']));
+    expect(turnIds()).toEqual(['b1']);
+  });
+
+  it('keeps the audit log available while the transcript loads or fails', async () => {
+    show(session('a'));
+    const view = (label: string) =>
+      [...container.querySelectorAll<HTMLElement>('[aria-label="Session view"] button')].find(
+        (el) => el.textContent === label,
+      );
+    press(view('Audit log'));
+    expect(container.textContent).toContain('Audited 0');
+    await call(0).answer(null);
+    expect(container.textContent).toContain('Audited 0');
+    press(view('Transcript'));
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(controls('Retry')).toHaveLength(1);
+  });
+
+  it('reads one row of the session and answers a failed read with null', async () => {
+    const cut = step('t1');
+    cut.parts = cut.parts.map((part) => ({ ...part, truncatedFrom: 9000 }));
+    loadTranscriptText.mockRejectedValue(new Error('unreachable'));
+    show(session('a'));
+    await call(0).answer({ turns: [turn('t1', { opener: cut })], nextCursor: null });
+    const open = [...(transcript()?.querySelectorAll<HTMLElement>('button') ?? [])].at(-1);
+    await act(async () => {
+      open?.click();
+      await Promise.resolve();
+    });
+    expect(loadTranscriptText.mock.calls).toEqual([[{ sessionId: 'a', eventId: 't1' }]]);
+    expect(document.body.textContent).toContain('Could not read');
+  });
+});
+
+describe('the transcript handed to the views', () => {
+  type Handed = ReturnType<typeof useTranscript>;
+
+  function probe(): (detail: ActivitySession | null) => Handed {
+    const seen: Handed[] = [];
+    function Probe({ detail }: { detail: ActivitySession | null }) {
+      seen.push(useTranscript(detail));
+      return null;
+    }
+    return (detail) => {
+      act(() => {
+        root.render(createElement(Probe, { detail }));
+      });
+      return seen.at(-1);
+    };
+  }
+
+  it('never hands one session’s turns to another, even for one render', async () => {
+    const seen: Handed[] = [];
+    function Probe({ detail }: { detail: ActivitySession }) {
+      seen.push(useTranscript(detail));
+      return null;
+    }
+    const render = (detail: ActivitySession) => {
+      act(() => {
+        root.render(createElement(Probe, { detail }));
+      });
+    };
+    render(session('a'));
+    await call(0).answer(page(['a1'], 'c1'));
+    const before = seen.length;
+    render(session('b'));
+    expect(seen.slice(before).every((handed) => handed?.turns.length === 0)).toBe(true);
+  });
+
+  it('ignores Load more and Retry when they are not on offer', async () => {
+    const hand = probe();
+    const loading = hand(session('a'));
+    act(() => {
+      loading?.onLoadMore();
+      loading?.onRetry();
+    });
+    expect(calls).toHaveLength(1);
+    await call(0).answer(null);
+    const failed = hand(session('a'));
+    act(() => {
+      failed?.onLoadMore();
+    });
+    expect(hand(session('a'))?.loadingMore).toBe(false);
+    act(() => {
+      failed?.onRetry();
+    });
+    await call(1).answer(page(['t1'], 'c1'));
+    const ready = hand(session('a'));
+    act(() => {
+      ready?.onRetry();
+      ready?.onLoadMore();
+      ready?.onLoadMore();
+    });
+    expect(calls).toHaveLength(3);
+    await call(2).answer(null);
+    const later = hand(session('a'));
+    expect(later?.state).toBe('error');
+    act(() => {
+      later?.onLoadMore();
+    });
+    expect(calls).toHaveLength(3);
+    expect(hand(session('a'))?.loadingMore).toBe(false);
+  });
+
+  it('is there exactly while a session is selected', () => {
+    const hand = probe();
+    expect(hand(null)).toBeUndefined();
+    expect(hand(session('a'))).toMatchObject({ state: 'loading', turns: [], hasMore: false });
+    expect(hand(null)).toBeUndefined();
+  });
+
+  it('holds the same callbacks for as long as one session is selected', async () => {
+    const hand = probe();
+    const first = hand(session('a'));
+    await call(0).answer(page(['t1'], 'c1'));
+    const later = hand(session('a', 2));
+    expect(later?.state).toBe('ready');
+    expect(later?.readWhole).toBe(first?.readWhole);
+    expect(later?.onLoadMore).toBe(first?.onLoadMore);
+    expect(later?.onRetry).toBe(first?.onRetry);
+    expect(hand(session('b'))?.readWhole).not.toBe(first?.readWhole);
+  });
+
+  it('shows the read of the mount that stayed when effects run twice', async () => {
+    act(() => {
+      root.render(createElement(StrictMode, null, route(session('a'))));
+    });
+    expect(calls).toHaveLength(2);
+    await call(0).answer(page(['gone']));
+    expect(turnIds()).toEqual([]);
+    await call(1).answer(page(['t1']));
+    expect(turnIds()).toEqual(['t1']);
+    expect(calls).toHaveLength(2);
+  });
+});
+
+describe('loading more', () => {
+  it('appends the next page once when Load more is pressed twice', async () => {
+    show(session('a'));
+    await call(0).answer(page(['t1'], 'c1'));
+    const more = controls('Load more')[0];
+    act(() => {
+      more?.click();
+      more?.click();
+    });
+    expect(queries()).toEqual([{ sessionId: 'a' }, { sessionId: 'a', cursor: 'c1' }]);
+    expect(controls('Loading more')).toHaveLength(1);
+    await call(1).answer(page(['t2']));
+    expect(turnIds()).toEqual(['t1', 't2']);
+    expect(controls('Load more')).toHaveLength(0);
+    expect(calls).toHaveLength(2);
+  });
+
+  it.each([
+    ['answers nothing', (c: Call) => c.answer(null)],
+    ['is rejected', (c: Call) => c.fail()],
+  ])('offers Retry after a read that %s and recovers', async (_, breakIt) => {
+    show(session('a'));
+    await breakIt(call(0));
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    press(controls('Retry')[0]);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(transcript()?.getAttribute('aria-busy')).toBe('true');
+    expect(container.textContent).not.toContain('No recorded steps');
+    expect(queries()).toEqual([{ sessionId: 'a' }, { sessionId: 'a' }]);
+    await call(1).answer(page(['t1'], 'c1'));
+    expect(turnIds()).toEqual(['t1']);
+
+    press(controls('Load more')[0]);
+    await breakIt(call(2));
+    expect(turnIds()).toEqual(['t1']);
+    expect(transcript()?.getAttribute('aria-busy')).toBe('false');
+    press(controls('Retry')[0]);
+    expect(turnIds()).toEqual(['t1']);
+    expect(queries()[3]).toEqual({ sessionId: 'a', cursor: 'c1' });
+    await call(3).answer(page(['t2']));
+    expect(turnIds()).toEqual(['t1', 't2']);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('reads a page once when Retry is pressed twice', async () => {
+    show(session('a'));
+    await call(0).answer(null);
+    const retry = controls('Retry')[0];
+    act(() => {
+      retry?.click();
+      retry?.click();
+    });
+    expect(calls).toHaveLength(2);
+    await call(1).answer(page(['t1']));
+    expect(calls).toHaveLength(2);
+  });
+});
+
+describe('a session that grows', () => {
+  async function loaded(...pages: TranscriptPage[]): Promise<void> {
+    show(session('a'));
+    for (const [index, answered] of pages.entries()) {
+      if (index > 0) press(controls('Load more')[0]);
+      await call(index).answer(answered);
+    }
+  }
+
+  it('reads nothing again when the same events are sent', async () => {
+    await loaded(page(['t1']));
+    show(session('a'));
+    expect(calls).toHaveLength(1);
+  });
+
+  it('adds what grew within the first page and keeps what is held meanwhile', async () => {
+    await loaded(page(['t1']));
+    const held = container.querySelector<HTMLElement>('[data-turn-id="t1"]');
+    act(() => {
+      held?.focus();
+    });
+    show(session('a', 2));
+    expect(queries()[1]).toEqual({ sessionId: 'a' });
+    expect(turnIds()).toEqual(['t1']);
+    expect(transcript()?.getAttribute('aria-busy')).toBe('false');
+    await call(1).answer({
+      turns: [turn('t1', { steps: [step('s1')] }), turn('t2')],
+      nextCursor: null,
+    });
+    expect(stepIds()).toEqual(['t1', 's1', 't2']);
+    expect(container.querySelector('[data-turn-id="t1"]')).toBe(held);
+    expect(document.activeElement).toBe(held);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('keeps the pages read beyond the first and the place to read on from', async () => {
+    await loaded(page(['t1'], 'c1'), page(['t2'], 'c2'));
+    show(session('a', 2));
+    await call(2).answer(page(['t1'], 'c1'));
+    expect(turnIds()).toEqual(['t1', 't2']);
+    await call(3).answer(page(['t2'], 'c2'));
+    expect(turnIds()).toEqual(['t1', 't2']);
+    expect(calls).toHaveLength(4);
+    expect(controls('Load more')).toHaveLength(1);
+    press(controls('Load more')[0]);
+    expect(queries()[4]).toEqual({ sessionId: 'a', cursor: 'c2' });
+  });
+
+  it('offers what grew past the end of a session read to its end', async () => {
+    await loaded(page(['t1'], 'c1'), page(['t2']));
+    expect(controls('Load more')).toHaveLength(0);
+    show(session('a', 2));
+    await call(2).answer(page(['t1'], 'c1'));
+    await call(3).answer(page(['t2', 't3'], 'c2'));
+    expect(turnIds()).toEqual(['t1', 't2', 't3']);
+    expect(calls).toHaveLength(4);
+    press(controls('Load more')[0]);
+    expect(queries()[4]).toEqual({ sessionId: 'a', cursor: 'c2' });
+    await call(4).answer(page(['t4']));
+    expect(turnIds()).toEqual(['t1', 't2', 't3', 't4']);
+  });
+
+  it('shows a step in its place when a late row lands between held ones', async () => {
+    await loaded(page(['t1'], 'c1'), page(['t2'], 'c2'));
+    show(session('a', 2));
+    await call(2).answer(page(['t1', 't1b'], 'c1'));
+    await call(3).answer(page(['t2'], 'c2'));
+    expect(turnIds()).toEqual(['t1', 't1b', 't2']);
+  });
+
+  it('shows one step for a call whose own row arrives after its result', async () => {
+    const opened = (s: Step) => [turn('t1', { steps: [s] })];
+    const result = step('result', { kind: 'tool', tool: 'Bash' });
+    const paired = step('call', {
+      kind: 'tool',
+      tool: 'Bash',
+      sourceEventIds: ['call', 'result'],
+    });
+    await loaded({ turns: opened(result), nextCursor: 'c1' });
+    show(session('a', 2));
+    await call(1).answer({ turns: opened(paired), nextCursor: 'c1' });
+    expect(stepIds()).toEqual(['t1', 'call']);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('reads on past a page edge that moved until every held step is there', async () => {
+    await loaded(page(['t1', 't2'], 'c2'));
+    show(session('a', 2));
+    await call(1).answer(page(['t0', 't1'], 'c1'));
+    expect(queries()[2]).toEqual({ sessionId: 'a', cursor: 'c1' });
+    await call(2).answer(page(['t2', 't3'], 'c3'));
+    expect(turnIds()).toEqual(['t0', 't1', 't2', 't3']);
+    expect(calls).toHaveLength(3);
+  });
+
+  it('reads again after the first page when it grew while that was in flight', async () => {
+    show(session('a'));
+    show(session('a', 2));
+    expect(calls).toHaveLength(1);
+    await call(0).answer(page(['t1']));
+    expect(turnIds()).toEqual(['t1']);
+    await call(1).answer(page(['t1', 't2']));
+    expect(turnIds()).toEqual(['t1', 't2']);
+  });
+
+  it('waits for a Load more in flight', async () => {
+    await loaded(page(['t1'], 'c1'));
+    press(controls('Load more')[0]);
+    show(session('a', 2));
+    expect(calls).toHaveLength(2);
+    await call(1).answer(page(['t2']));
+    expect(turnIds()).toEqual(['t1', 't2']);
+    await call(2).answer(page(['t1'], 'c1'));
+    await call(3).answer(page(['t2', 't3']));
+    expect(turnIds()).toEqual(['t1', 't2', 't3']);
+    expect(calls).toHaveLength(4);
+  });
+
+  it('runs a Load more pressed meanwhile from where the read ended', async () => {
+    await loaded(page(['t1'], 'c1'));
+    show(session('a', 2));
+    press(controls('Load more')[0]);
+    expect(controls('Loading more')).toHaveLength(1);
+    expect(calls).toHaveLength(2);
+    await call(1).answer(page(['t1', 't2'], 'c2'));
+    expect(controls('Loading more')).toHaveLength(1);
+    expect(queries()[2]).toEqual({ sessionId: 'a', cursor: 'c2' });
+    await call(2).answer(page(['t3']));
+    expect(turnIds()).toEqual(['t1', 't2', 't3']);
+  });
+
+  it('settles a Load more pressed meanwhile when the read reaches the end', async () => {
+    await loaded(page(['t1'], 'c1'));
+    show(session('a', 2));
+    press(controls('Load more')[0]);
+    await call(1).answer(page(['t1', 't2']));
+    expect(turnIds()).toEqual(['t1', 't2']);
+    expect(transcript()?.getAttribute('aria-busy')).toBe('false');
+    expect(calls).toHaveLength(2);
+  });
+
+  it('queues one more read however often it grows during one', async () => {
+    await loaded(page(['t1']));
+    for (const count of [2, 3, 4]) show(session('a', count));
+    expect(calls).toHaveLength(2);
+    await call(1).answer(page(['t1', 't2']));
+    expect(calls).toHaveLength(3);
+    await call(2).answer(page(['t1', 't2', 't3']));
+    expect(turnIds()).toEqual(['t1', 't2', 't3']);
+    expect(calls).toHaveLength(3);
+  });
+
+  it.each([
+    ['answers nothing', (c: Call) => c.answer(null)],
+    ['is rejected', (c: Call) => c.fail()],
+  ])('keeps what is held and says nothing when the read %s', async (_, breakIt) => {
+    await loaded(page(['t1'], 'c1'), page(['t2'], 'c2'));
+    show(session('a', 2));
+    await breakIt(call(2));
+    expect(turnIds()).toEqual(['t1', 't2']);
+    show(session('a', 3));
+    await call(3).answer(page(['t1', 't1b'], 'c1'));
+    await breakIt(call(4));
+    expect(turnIds()).toEqual(['t1', 't2']);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    press(controls('Load more')[0]);
+    expect(queries()[5]).toEqual({ sessionId: 'a', cursor: 'c2' });
+  });
+
+  it('leaves a failed first page to Retry', async () => {
+    show(session('a'));
+    await call(0).answer(null);
+    show(session('a', 2));
+    expect(calls).toHaveLength(1);
+    expect(controls('Retry')).toHaveLength(1);
+  });
+
+  it('keeps Retry for a failed later page through the read', async () => {
+    await loaded(page(['t1'], 'c1'));
+    press(controls('Load more')[0]);
+    await call(1).answer(null);
+    show(session('a', 2));
+    await call(2).answer(page(['t1', 't2'], 'c2'));
+    expect(turnIds()).toEqual(['t1', 't2']);
+    press(controls('Retry')[0]);
+    expect(queries()[3]).toEqual({ sessionId: 'a', cursor: 'c2' });
+  });
+
+  it('withdraws Retry when the read reaches the end', async () => {
+    await loaded(page(['t1'], 'c1'));
+    press(controls('Load more')[0]);
+    await call(1).answer(null);
+    show(session('a', 2));
+    await call(2).answer(page(['t1', 't2']));
+    expect(turnIds()).toEqual(['t1', 't2']);
+    expect(controls('Retry')).toHaveLength(0);
+  });
+});

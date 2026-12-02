@@ -20,13 +20,14 @@ import { useCallback } from 'react';
 import { useNavigationTransition } from '../../components/NavigationTransition';
 import { useDebouncedUrlQuery } from '../../lib/useDebouncedUrlQuery';
 import { buildActivityParams } from './filters';
+import { useTranscript } from './useTranscript';
 
 /**
  * Client shell for the OSS Activity page. The session list + selected detail come
  * from the Server Component (which reads the local store per URL); search/harness/
  * selection changes push a new URL so the server re-queries — the OSS store is
  * server-only, so filtering can't happen in the browser over a passed-down set.
- * Read-only page: no Server Actions here.
+ * The page only reads: the transcript's Server Actions change nothing.
  */
 export function ActivityClient({
   sessions,
@@ -162,6 +163,8 @@ export function ActivityClient({
     [buildUrl, onNavigate, pushUrl, replaceUrl, query, harness, range, selectedId, showEmpty],
   );
 
+  const transcript = useTranscript(detail);
+
   // Shared by the docked pane and the inspector — one session, two frames, so
   // the deep links and figures must not drift between them.
   const detailProps = {
@@ -169,6 +172,7 @@ export function ActivityClient({
     tokenReport,
     liveFindings,
     linkHref,
+    ...(transcript ? { transcript } : {}),
     isLoading: false,
     error: null,
     renderedAt: renderClock,

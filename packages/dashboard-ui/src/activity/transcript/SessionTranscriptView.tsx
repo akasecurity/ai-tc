@@ -150,13 +150,9 @@ export function SessionTranscriptView({
       const top = body.scrollTop + target.getBoundingClientRect().top - bodyTop;
       const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const behavior = still ? 'instant' : 'smooth';
-      if (inPage && !still)
-        afterScroll(body, () => {
-          target.scrollIntoView({ block: 'nearest', behavior });
-        });
       body.scrollTo({ top, behavior });
       target.focus({ preventScroll: true });
-      if (inPage && still) target.scrollIntoView({ block: 'nearest', behavior });
+      if (inPage) body.scrollIntoView({ block: 'nearest', behavior });
     },
     [bodyRef],
   );
@@ -282,22 +278,6 @@ function stepElement(body: ParentNode, id: string): HTMLElement | undefined {
   return [...body.querySelectorAll<HTMLElement>('[data-step-id]')].find(
     (el) => el.getAttribute('data-step-id') === id,
   );
-}
-
-const SCROLL_WAIT_MS = 1000;
-
-/** Runs `then` once when `scroller` next stops scrolling, or after a second at most. */
-function afterScroll(scroller: HTMLElement, then: () => void): void {
-  let done = false;
-  const run = (): void => {
-    if (done) return;
-    done = true;
-    scroller.removeEventListener('scrollend', run);
-    window.clearTimeout(timer);
-    then();
-  };
-  const timer = window.setTimeout(run, SCROLL_WAIT_MS);
-  scroller.addEventListener('scrollend', run, { once: true });
 }
 
 /** The session summary behind a closed disclosure. A selection closes it. */

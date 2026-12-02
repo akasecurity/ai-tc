@@ -147,10 +147,10 @@ export const SessionSidePanel = memo(function SessionSidePanel({
           <div className="flex flex-col gap-1">
             <h4 className={SUBHEADING}>{`Commits · ${formatNumber(commits.length, locale)}`}</h4>
             <ul className="flex flex-col gap-1">
-              {commits.map(({ text, stepId }) => (
+              {commits.map(({ text, stepId, turn }) => (
                 <li key={stepId} className="min-w-0">
                   <StepButton stepId={stepId} onSelectStep={onSelectStep} className="font-mono">
-                    {text}
+                    {text ?? `Commit, turn ${formatNumber(turn, locale)}`}
                   </StepButton>
                 </li>
               ))}

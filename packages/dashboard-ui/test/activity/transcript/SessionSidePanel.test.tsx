@@ -41,6 +41,7 @@ const TURNS: TranscriptTurn[] = [
         ],
       }),
       step({ id: 'x1', tool: 'Read', exceptionApplied: true }),
+      step({ id: 'c0', kind: 'commit' }),
     ],
   }),
   turn({
@@ -103,8 +104,9 @@ describe('summarise', () => {
 
   it('lists commits by their recorded text', () => {
     expect(summarise(TURNS).commits).toEqual([
-      { text: 'abc1234', stepId: 'c1' },
-      { text: 'Commit', stepId: 'c2' },
+      { text: null, stepId: 'c0', turn: 1 },
+      { text: 'abc1234', stepId: 'c1', turn: 2 },
+      { text: null, stepId: 'c2', turn: 2 },
     ]);
   });
 
@@ -209,9 +211,10 @@ describe('SessionSidePanel', () => {
       buttonNamed(host, 'An exception applied, turn 2').click();
       buttonNamed(host, 'src/a.ts').click();
       buttonNamed(host, 'abc1234').click();
-      buttonNamed(host, 'Commit').click();
+      buttonNamed(host, 'Commit, turn 1').click();
+      buttonNamed(host, 'Commit, turn 2').click();
     });
-    expect(onSelectStep.mock.calls).toEqual([['b4'], ['c2'], ['e1'], ['c1'], ['c2']]);
+    expect(onSelectStep.mock.calls).toEqual([['b4'], ['c2'], ['e1'], ['c1'], ['c0'], ['c2']]);
   });
 
   it('counts what the loaded turns hold, in the locale', () => {
@@ -261,16 +264,20 @@ describe('the summary beside a transcript', () => {
     reducedMotion = false;
     Element.prototype.scrollTo = function (this: Element, options?: unknown) {
       scrolled.push({ label: this.getAttribute('aria-label'), options });
-      this.dispatchEvent(new Event('scrollend'));
+      const { top } = (options ?? {}) as { top?: number };
+      if (top !== undefined) this.scrollTop = top;
     };
     Element.prototype.scrollIntoView = function (this: Element, options?: unknown) {
-      scrolled.push({ label: `step ${String(this.getAttribute('data-step-id'))}`, options });
+      scrolled.push({ label: `page ${String(this.getAttribute('aria-label'))}`, options });
     };
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: Element,
     ) {
-      const top = this.getAttribute('data-step-id') === 'b4' ? 700 : 100;
-      return new DOMRect(0, top, 0, 0);
+      const id = this.getAttribute('data-step-id');
+      if (id === null) return new DOMRect(0, 100, 0, 0);
+      const scrolledBy =
+        document.querySelector('[aria-label="Session transcript"]')?.scrollTop ?? 0;
+      return new DOMRect(0, (id === 'b4' ? 700 : 100) - scrolledBy, 0, 0);
     });
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === '(prefers-reduced-motion: reduce)' && reducedMotion,
@@ -349,7 +356,7 @@ describe('the summary beside a transcript', () => {
     expect(document.activeElement?.getAttribute('data-step-id')).toBe('b4');
     expect(scrolled).toEqual([
       { label: 'Session transcript', options: { top: 600, behavior: 'smooth' } },
-      { label: 'step b4', options: { block: 'nearest', behavior: 'smooth' } },
+      { label: 'page Session transcript', options: { block: 'nearest', behavior: 'smooth' } },
     ]);
   });
 
@@ -363,6 +370,49 @@ describe('the summary beside a transcript', () => {
       { top: 600, behavior: 'instant' },
       { block: 'nearest', behavior: 'instant' },
     ]);
+  });
+
+  it('lands on the second of two quick selections and leaves no timer', () => {
+    vi.useFakeTimers();
+    try {
+      const host = transcript({ summary: 'beside' });
+      const column = host.querySelector('aside') ?? host;
+      const timeouts = vi.spyOn(window, 'setTimeout');
+      act(() => {
+        buttonNamed(column, 'Card number').click();
+        buttonNamed(column, 'Hostname').click();
+      });
+      expect(timeouts.mock.calls.filter(([, ms]) => (ms ?? 0) > 0)).toEqual([]);
+      timeouts.mockRestore();
+      act(() => {
+        vi.runAllTimers();
+      });
+      expect(document.activeElement?.getAttribute('data-step-id')).toBe('u1');
+      expect(scrolled.at(-2)).toEqual({
+        label: 'Session transcript',
+        options: { top: 0, behavior: 'smooth' },
+      });
+      expect(scrolled.at(-1)?.label).toBe('page Session transcript');
+      expect(scrolled).toHaveLength(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('brings the transcript into the page without moving its own scroll', () => {
+    const host = transcript({ summary: 'beside' });
+    const body = host.querySelector<HTMLElement>('[aria-label="Session transcript"]');
+    if (body === null) throw new Error('no body');
+    let topWhenPaged: number | null = null;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      topWhenPaged = body.scrollTop;
+      expect(this).toBe(body);
+    };
+    act(() => {
+      buttonNamed(host.querySelector('aside') ?? host, 'Card number').click();
+    });
+    expect(topWhenPaged).toBe(600);
+    expect(body.scrollTop).toBe(600);
   });
 
   it('draws its rows again only when what they show changes', () => {
@@ -401,7 +451,7 @@ describe('the summary beside a transcript', () => {
     expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
     expect(scrolled).toEqual([
       { label: 'Session transcript', options: { top: 600, behavior: 'smooth' } },
-      { label: 'step b4', options: { block: 'nearest', behavior: 'smooth' } },
+      { label: 'page Session transcript', options: { block: 'nearest', behavior: 'smooth' } },
     ]);
   });
 });

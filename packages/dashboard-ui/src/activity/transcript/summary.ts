@@ -9,8 +9,8 @@ export interface SessionSummary {
   exceptions: { stepId: string; turn: number }[];
   /** Each edited file once, with the first step that edited it. */
   files: { path: string; stepId: string }[];
-  /** Each commit by its recorded text, or `Commit` where none was recorded. */
-  commits: { text: string; stepId: string }[];
+  /** Each commit by its recorded text, null where none was recorded, with its turn's number. */
+  commits: { text: string | null; stepId: string; turn: number }[];
   /** Calls per tool, most first, then in the order first seen. */
   tools: { tool: string; count: number }[];
 }
@@ -22,13 +22,12 @@ function* stepsIn(turns: readonly TranscriptTurn[]): Generator<[TranscriptStep, 
   }
 }
 
-function commitText(step: TranscriptStep): string {
-  return (
-    step.parts
-      .map((part) => part.text?.trim() ?? '')
-      .filter((text) => text !== '')
-      .join(' · ') || 'Commit'
-  );
+function commitText(step: TranscriptStep): string | null {
+  const text = step.parts
+    .map((part) => part.text?.trim() ?? '')
+    .filter((part) => part !== '')
+    .join(' · ');
+  return text === '' ? null : text;
 }
 
 /** What the given turns hold: findings, exceptions, edited files, commits and calls. */
@@ -47,7 +46,7 @@ export function summarise(turns: readonly TranscriptTurn[]): SessionSummary {
       seenFiles.add(step.filePath);
       files.push({ path: step.filePath, stepId: step.id });
     }
-    if (step.kind === 'commit') commits.push({ text: commitText(step), stepId: step.id });
+    if (step.kind === 'commit') commits.push({ text: commitText(step), stepId: step.id, turn });
     const { tool } = step;
     if ((step.kind === 'tool' || step.kind === 'edit') && tool !== null) {
       counts.set(tool, (counts.get(tool) ?? 0) + 1);

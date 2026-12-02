@@ -1,6 +1,7 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 
 import type {
+  PromptOrigin,
   SourceTool as SourceToolType,
   TranscriptAssembleOptions,
   TranscriptPage,
@@ -12,7 +13,9 @@ import type {
 import {
   ActionTaken,
   assembleTranscript,
+  CaptureOrigin,
   EventKind,
+  promptOrigin,
   Severity,
   SourceTool,
   TOOL_TO_HARNESS,
@@ -288,6 +291,36 @@ function maskRow(row: TranscriptRow, mask: TranscriptMask): TranscriptRow {
     : { ...row, attributes, content: mask(content) };
 }
 
+// Who a prompt with no captured origin is from, read from its stored text, with
+// each part masked on its own.
+function maskedPrompt(
+  row: TranscriptRow,
+  mask: TranscriptMask,
+  sourceTool: SourceToolType | null,
+): PromptOrigin | undefined {
+  const { content } = row;
+  if (row.eventType !== 'prompt' || content === null || content === '' || row.expired) {
+    return undefined;
+  }
+  if (CaptureOrigin.safeParse(row.attributes.origin).success) return undefined;
+  const read = promptOrigin(content, sourceTool);
+  return {
+    origin: read.origin,
+    contextText: read.contextText === null ? null : mask(read.contextText),
+    typedText: mask(read.typedText),
+  };
+}
+
+function showRow(
+  row: TranscriptRow,
+  mask: TranscriptMask,
+  sourceTool: SourceToolType | null,
+): TranscriptRow {
+  const shown = maskRow(row, mask);
+  const prompt = maskedPrompt(row, mask, sourceTool);
+  return prompt === undefined ? shown : { ...shown, prompt };
+}
+
 interface StoredSession {
   attributes: unknown;
   /** The source tool its captures record, when the root has none. */
@@ -398,7 +431,7 @@ export class SqliteTranscriptRepository implements TranscriptReadPort {
     });
     const cut = cutPage(rows, opts, limit);
 
-    const shown = cut.rows.map((row) => maskRow(row, mask));
+    const shown = cut.rows.map((row) => showRow(row, mask, opts.sourceTool));
     this.attachFindings(shown);
     const turns = assembleTranscript(shown, opts);
     const last = turns.length - 1;

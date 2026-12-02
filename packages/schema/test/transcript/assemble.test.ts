@@ -539,6 +539,23 @@ describe('origin', () => {
     expect(partsOf(`${marker}fix it`).map((p) => p.truncatedFrom)).toEqual([marker.length, null]);
   });
 
+  it('reads a prompt from the origin and parts it carries', () => {
+    const context = { origin: 'context', contextText: 'c', typedText: '' } as const;
+    expect(onlyStep(prompt('[REDACTED]', { prompt: context })).kind).toBe('context');
+    const split = { origin: 'user', contextText: 'ctx', typedText: 'typed' } as const;
+    expect(partsOf('[REDACTED]', {}, { prompt: split }).map((p) => [p.text, p.label])).toEqual([
+      ['ctx', 'context'],
+      ['typed', null],
+    ]);
+  });
+
+  it('prefers a captured origin over the origin a prompt carries', () => {
+    const context = { origin: 'context', contextText: 'c', typedText: '' } as const;
+    const step = onlyStep(prompt('x', { attributes: { origin: 'user' }, prompt: context }));
+    expect(step.kind).toBe('user');
+    expect(step.parts.map((p) => p.text)).toEqual(['x']);
+  });
+
   it('keeps the whole text of a context or subagent step as one part', () => {
     for (const text of ['<system-reminder>x</system-reminder>', '<agent-message from="a">x']) {
       expect(partsOf(text).map((p) => [p.text, p.label])).toEqual([[text, null]]);

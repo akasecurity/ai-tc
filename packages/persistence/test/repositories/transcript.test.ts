@@ -1275,6 +1275,117 @@ describe('masking', () => {
   });
 });
 
+describe('a prompt read before it is masked', () => {
+  const mask = (text: string): string => text.replace(/\bval-\d{6}\b/g, '[REDACTED:SECRET]');
+  const faulted = (): string => '[REDACTED]';
+
+  it('keeps a context prompt context when its mask faults', async () => {
+    seedSession();
+    seed({ id: 'c', type: 'prompt', at: 1, content: '<system-reminder>x</system-reminder>' });
+    const read = await repo.getTranscript('s', {}, faulted);
+    expect(read?.turns.flatMap(stepsOf).map((step) => [step.id, step.kind])).toEqual([
+      ['s', 'other'],
+      ['c', 'context'],
+    ]);
+    expect(JSON.stringify(read)).not.toContain('system-reminder');
+  });
+
+  it('keeps a context prompt context when a value sits against its closing tag', async () => {
+    seedSession();
+    const content = '<system-reminder>key val-000001</system-reminder>';
+    seed({ id: 'c', type: 'prompt', at: 1, content });
+    const eatsTag = (text: string): string =>
+      text.replace(/val-\d{6}<\/system-reminder>/g, '[REDACTED:SECRET]');
+    const read = await repo.getTranscript('s', {}, eatsTag);
+    const step = read?.turns.flatMap(stepsOf).find((s) => s.id === 'c');
+    expect(step?.kind).toBe('context');
+    expect(step?.parts.map((part) => part.text)).toEqual([
+      '<system-reminder>key [REDACTED:SECRET]',
+    ]);
+  });
+
+  it('masks each half of a typed prompt after injected context', async () => {
+    seedSession();
+    const content = '<system-reminder>ctx val-000001</system-reminder>\ntyped val-000002';
+    seed({ id: 'p', type: 'prompt', at: 1, content });
+    const read = await repo.getTranscript('s', {}, mask);
+    const opener = read?.turns.find((turn) => turn.id === 'p')?.opener;
+    expect(opener?.kind).toBe('user');
+    expect(opener?.parts.map((part) => [part.label, part.text])).toEqual([
+      ['context', '<system-reminder>ctx [REDACTED:SECRET]</system-reminder>'],
+      [null, 'typed [REDACTED:SECRET]'],
+    ]);
+  });
+
+  it('masks and cuts each half on its own', async () => {
+    seedSession();
+    const typed = `${'y'.repeat(TRANSCRIPT_PART_MAX - 6)} val-000002 end`;
+    const content = `<system-reminder>ctx val-000001</system-reminder>${typed}`;
+    seed({ id: 'p', type: 'prompt', at: 1, content });
+    const parts = (await repo.getTranscript('s', {}, mask))?.turns.find((t) => t.id === 'p')?.opener
+      ?.parts;
+    expect(parts?.map((part) => part.label)).toEqual(['context', null]);
+    expect(parts?.[1]?.truncatedFrom).toBe(
+      typed.length + '[REDACTED:SECRET]'.length - 'val-000002'.length,
+    );
+    expect(JSON.stringify(parts)).not.toContain('val-');
+  });
+
+  it('counts turns and continued on the same prompts the page shows', async () => {
+    seedSession();
+    seed(
+      ...Array.from({ length: 25 }, (_, i): Seed[] => [
+        { id: `p-${String(i).padStart(2, '0')}`, type: 'prompt', at: i * 10 + 1, content: 'go' },
+        {
+          id: `c-${String(i).padStart(2, '0')}`,
+          type: 'prompt',
+          at: i * 10 + 2,
+          content: '<system-reminder>x</system-reminder>',
+        },
+      ]).flat(),
+    );
+    const pages: TranscriptPage[] = [];
+    let cursor: string | undefined;
+    do {
+      const read = await repo.getTranscript('s', cursor === undefined ? {} : { cursor }, faulted);
+      if (read === null) throw new Error('no page');
+      pages.push(read);
+      cursor = read.nextCursor ?? undefined;
+    } while (cursor !== undefined);
+    expect(pages.map((read) => read.turns.length)).toEqual([20, 6]);
+    expect(pages.flatMap((read) => read.turns.map((turn) => turn.continued))).toEqual(
+      Array.from({ length: 26 }, () => false),
+    );
+    const turns = pages.flatMap((read) => read.turns).filter((turn) => turn.opener !== null);
+    expect(turns).toHaveLength(25);
+    for (const turn of turns) expect(turn.steps.map((step) => step.kind)).toEqual(['context']);
+  });
+
+  it('continues a turn of context prompts across the cut', async () => {
+    seedSession();
+    seed(
+      { id: 'p', type: 'prompt', at: 1, content: 'go' },
+      ...Array.from({ length: 210 }, (_, i): Seed => ({
+        id: `c-${String(i).padStart(3, '0')}`,
+        type: 'prompt',
+        at: i + 2,
+        content: '<system-reminder>x</system-reminder>',
+      })),
+    );
+    const first = await repo.getTranscript('s', {}, faulted);
+    const cursor = first?.nextCursor ?? undefined;
+    expect(cursor).toBeDefined();
+    const second = await repo.getTranscript('s', { cursor }, faulted);
+    expect(first?.turns.map((turn) => [turn.id, turn.continued])).toEqual([
+      ['s', false],
+      ['p', true],
+    ]);
+    expect(second?.turns.map((turn) => [turn.opener, turn.continued])).toEqual([[null, true]]);
+    const kinds = [first, second].flatMap((read) => read?.turns.flatMap(stepsOf) ?? []);
+    expect(kinds.filter((step) => step.kind === 'context')).toHaveLength(210);
+  });
+});
+
 describe('the text of one event', () => {
   it('is whole', async () => {
     seedSession();

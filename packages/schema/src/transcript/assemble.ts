@@ -10,7 +10,7 @@ import type {
   TranscriptStepKind,
   TranscriptTurn,
 } from '../zod/transcript.ts';
-import { promptOrigin } from './prompt-origin.ts';
+import { type PromptOrigin, promptOrigin } from './prompt-origin.ts';
 
 /** The most UTF-16 units of text one part carries. */
 export const TRANSCRIPT_PART_MAX = 4096;
@@ -42,6 +42,8 @@ export interface TranscriptRow {
   expired: boolean;
   attributes: Record<string, unknown>;
   findings: (TranscriptFinding & { maskedMatch: string })[];
+  /** Who a prompt is from and its parts, read before its text was masked. */
+  prompt?: PromptOrigin;
 }
 
 export interface TranscriptAssembleOptions {
@@ -102,6 +104,7 @@ function capturedOrigin(row: TranscriptRow): CaptureOrigin | null {
 function promptKind(row: TranscriptRow, sourceTool: SourceTool | null): TranscriptStepKind {
   const origin = capturedOrigin(row);
   if (origin !== null) return KIND_OF_ORIGIN[origin];
+  if (row.prompt !== undefined) return row.prompt.origin;
   return row.content === null ? 'user' : promptOrigin(row.content, sourceTool).origin;
 }
 
@@ -193,7 +196,7 @@ function promptParts(
   opts: TranscriptAssembleOptions,
 ): TranscriptPart[] {
   if (capturedOrigin(row) === null) {
-    const { origin, contextText, typedText } = promptOrigin(text, opts.sourceTool);
+    const { origin, contextText, typedText } = row.prompt ?? promptOrigin(text, opts.sourceTool);
     if (origin === 'user' && contextText !== null) {
       return [
         textPart(row.id, 'input', contextText, { label: 'context' }),

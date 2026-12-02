@@ -7,7 +7,7 @@ import {
   type SummaryStatItem,
   SummaryStripView,
 } from '@akasecurity/dashboard-ui';
-import { aggregateTokenUsage } from '@akasecurity/schema';
+import { ACTIVITY_SPARKLINE_MAX_SESSIONS, aggregateTokenUsage } from '@akasecurity/schema';
 
 import {
   BoltIcon,
@@ -89,7 +89,9 @@ export default async function ActivityPage({
   const selectedId = requestedId || (list.items[0]?.id ?? '');
   const [sessionActivity, [detail, sessionTokenReport]] = await Promise.all([
     activity
-      .sessionActivity(list.items.map((session) => session.id))
+      .sessionActivity(
+        list.items.slice(0, ACTIVITY_SPARKLINE_MAX_SESSIONS).map((session) => session.id),
+      )
       // The sparkline is decoration: a failed read draws the list without it.
       .catch(() => undefined),
     selectedId

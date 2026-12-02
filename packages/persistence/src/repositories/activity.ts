@@ -18,6 +18,7 @@ import type {
 } from '@akasecurity/schema';
 import {
   ACTIVITY_SPARKLINE_BUCKETS,
+  ACTIVITY_SPARKLINE_MAX_SESSIONS,
   ActivityLink,
   buildTokenReports,
   defaultCostModel,
@@ -493,8 +494,6 @@ function usageLeaves(rows: readonly LlmUsageRow[]): LlmCallLeaf[] {
 // `toHarness`/`toSummary`) rather than being hidden — so dashboards render
 // identically for bare session rows too, not just for fully-attributed seed data.
 const SESSION_ROOT = `event_type = 'session'`;
-
-const SPARKLINE_MAX_SESSIONS = 100;
 
 // A session root "has activity" when any child event is more than bookkeeping —
 // hooks and config scans are recorded for every launch (including background
@@ -1008,9 +1007,11 @@ export class SqliteActivityRepository implements ActivityReadPort {
     sessionIds: readonly string[],
   ): Promise<Record<string, ActivitySessionSparkline>> {
     const ids = [...new Set(sessionIds)];
-    if (ids.length > SPARKLINE_MAX_SESSIONS) {
+    if (ids.length > ACTIVITY_SPARKLINE_MAX_SESSIONS) {
       return Promise.reject(
-        new RangeError(`sessionActivity takes at most ${String(SPARKLINE_MAX_SESSIONS)} ids`),
+        new RangeError(
+          `sessionActivity takes at most ${String(ACTIVITY_SPARKLINE_MAX_SESSIONS)} ids`,
+        ),
       );
     }
     const result: Record<string, ActivitySessionSparkline> = {};

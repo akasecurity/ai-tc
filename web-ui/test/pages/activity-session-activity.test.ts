@@ -1,5 +1,5 @@
 import type { ActivitySessionSparkline, ActivitySessionSummary } from '@akasecurity/schema';
-import { ACTIVITY_SPARKLINE_BUCKETS } from '@akasecurity/schema';
+import { ACTIVITY_SPARKLINE_BUCKETS, ACTIVITY_SPARKLINE_MAX_SESSIONS } from '@akasecurity/schema';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const sessionActivity =
@@ -22,6 +22,8 @@ function summary(id: string, findings: number): ActivitySessionSummary {
   };
 }
 
+let listed: ActivitySessionSummary[] = [];
+
 const fakeStore = {
   activity: {
     stats: () =>
@@ -32,12 +34,7 @@ const fakeStore = {
         findingsToday: 0,
         egressToday: 0,
       }),
-    listSessions: () =>
-      Promise.resolve({
-        items: [summary('quiet', 0), summary('flagged', 2)],
-        nextCursor: null,
-        emptyCount: 0,
-      }),
+    listSessions: () => Promise.resolve({ items: listed, nextCursor: null, emptyCount: 0 }),
     tokenReports: () => Promise.resolve([]),
     harnessFacets: () => Promise.resolve([]),
     getSession: () => Promise.resolve(null),
@@ -75,6 +72,17 @@ const drawn: ActivitySessionSparkline = {
 describe('the activity page reads each listed session activity once', () => {
   beforeEach(() => {
     sessionActivity.mockReset();
+    listed = [summary('quiet', 0), summary('flagged', 2)];
+  });
+
+  it('asks for no more sessions than the read takes', async () => {
+    listed = Array.from({ length: ACTIVITY_SPARKLINE_MAX_SESSIONS + 5 }, (_, i) =>
+      summary(`s${String(i)}`, 0),
+    );
+    sessionActivity.mockResolvedValue({});
+    await render();
+    const [ids] = sessionActivity.mock.calls[0] ?? [[]];
+    expect(ids).toEqual(listed.slice(0, ACTIVITY_SPARKLINE_MAX_SESSIONS).map((s) => s.id));
   });
 
   it('asks for the listed sessions in one read', async () => {

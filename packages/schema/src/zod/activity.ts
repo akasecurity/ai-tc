@@ -122,6 +122,9 @@ export type ActivitySessionSummary = z.infer<typeof ActivitySessionSummary>;
 /** A session's events counted into equal spans of time between its first and last event. */
 export const ACTIVITY_SPARKLINE_BUCKETS = 24;
 
+/** The most sessions one sparkline read takes. */
+export const ACTIVITY_SPARKLINE_MAX_SESSIONS = 100;
+
 export const ActivitySessionSparkline = z
   .object({
     buckets: z.array(z.number().int().nonnegative()).length(ACTIVITY_SPARKLINE_BUCKETS),

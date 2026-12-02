@@ -130,11 +130,11 @@ const READS: readonly (readonly [string, (s: Surfaces) => Promise<unknown>])[] =
     (s) => s.transcripts.getTranscript(s.corpus.largestSessionId, {}, asStored),
   ],
   [
-    'transcript: median, masked',
+    'transcript: median, stand-in mask',
     (s) => s.transcripts.getTranscript(s.corpus.medianSessionId, {}, standInMask),
   ],
   [
-    'transcript: largest, masked',
+    'transcript: largest, stand-in mask',
     (s) => s.transcripts.getTranscript(s.corpus.largestSessionId, {}, standInMask),
   ],
 ];

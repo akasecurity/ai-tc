@@ -55,6 +55,9 @@ your user account can read them. These modes are the only at-rest control, so
 treat a copy of the store (a backup, a synced folder, a stolen disk image) as
 sensitive.
 
+The dashboard's Activity transcript shows stored capture text with secret, PII, PHI
+and financial matches masked when it is read; other text is shown as stored.
+
 The GitHub Copilot plugin can also record what its hooks received and answered,
 for checking it against a live install. That is off unless you create
 `~/.aka/data/hook-recordings/` yourself. While the directory exists, each hook

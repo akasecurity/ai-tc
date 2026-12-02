@@ -1,36 +1,10 @@
 'use client';
-import type { TranscriptStep } from '@akasecurity/schema';
-
+import { explores } from '../step-view.ts';
 import { type CallHead, cliStep } from './cli.tsx';
 import type { TranscriptTheme } from './types.ts';
 
-const EXPLORING_TOOLS = new Set([
-  'read',
-  'read_file',
-  'view',
-  'grep',
-  'glob',
-  'ls',
-  'list_dir',
-  'list_files',
-  'search',
-  'search_files',
-  'find',
-]);
-
-/** Whether a tool reads or searches files rather than changing anything. */
-export function explores(tool: string): boolean {
-  return EXPLORING_TOOLS.has(tool.toLowerCase());
-}
-
-function verbOf(step: TranscriptStep): string | null {
-  if (step.kind === 'edit') return 'Edited';
-  if (step.kind !== 'tool') return null;
-  return step.tool !== null && explores(step.tool) ? 'Explored' : 'Ran';
-}
-
 const CallHeadOf: CallHead = ({ step, view }) => {
-  const verb = verbOf(step);
+  const { verb } = view;
   return (
     <span className="inline-flex min-w-0 flex-wrap items-baseline gap-x-2">
       <span className="font-semibold">{verb ?? view.label}</span>
@@ -76,7 +50,7 @@ export const CODEX: TranscriptTheme = {
         meta: 'text-src-codex-muted',
       },
     },
-    glyphs: { prompt: '›', step: '•', output: '└' },
+    glyphs: { prompt: '›', step: '•', failed: '✗', output: '└' },
     CallHead: CallHeadOf,
   }),
 };

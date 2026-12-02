@@ -1,10 +1,5 @@
 // @vitest-environment jsdom
-import {
-  HARNESS,
-  type TranscriptStep,
-  TranscriptStepKind,
-  type TranscriptTurn,
-} from '@akasecurity/schema';
+import { type TranscriptStep, TranscriptStepKind, type TranscriptTurn } from '@akasecurity/schema';
 import { act, StrictMode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +10,6 @@ import {
   SessionTranscriptView,
   type SessionTranscriptViewProps,
 } from '../../../src/activity/transcript/SessionTranscriptView.tsx';
-import { themeFor } from '../../../src/activity/transcript/themes/index.ts';
 import { accessibleName } from '../../helpers/accessible-name.ts';
 import {
   type MountedRoot,
@@ -695,10 +689,5 @@ describe('states', () => {
     render({ onShown });
     render({ onShown, turns: [A] });
     expect(onShown).toHaveBeenCalledTimes(1);
-  });
-
-  it('has a theme for every source', () => {
-    for (const harness of Object.values(HARNESS))
-      expect(themeFor(harness).Step).toBeTypeOf('function');
   });
 });

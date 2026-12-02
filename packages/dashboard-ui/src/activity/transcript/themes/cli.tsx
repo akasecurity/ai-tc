@@ -22,6 +22,8 @@ export interface CliClasses {
 export interface CliGlyphs {
   prompt: string;
   step: string;
+  /** Drawn in place of `step` for a step that failed, so failure is not told by colour alone. */
+  failed: string;
   output: string;
 }
 
@@ -143,7 +145,7 @@ function Line({ step, view, locale, notes, onReadWhole, look }: ShapeProps) {
     step.status === 'ok' ? classes.ok : step.status === 'error' ? classes.err : classes.muted;
   return (
     <div className={cn(ROW, 'gap-y-1')}>
-      <Glyph glyph={glyphs.step} className={tone} />
+      <Glyph glyph={step.status === 'error' ? glyphs.failed : glyphs.step} className={tone} />
       <div className={cn('min-w-0 text-xs wrap-anywhere', classes.text)}>
         <StatusWords status={step.status} />
         <CallHead step={step} view={view} />

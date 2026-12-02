@@ -131,7 +131,57 @@ function noteHtml(theme: ThemeId): string {
   return notes.outerHTML;
 }
 
+const LONG_OUTPUT = Array.from({ length: 20 }, (_, i) => `line ${String(i)}`).join('\n');
+
+function richStep(kind: TranscriptStep['kind']): TranscriptStep {
+  return step({
+    id: `rich-${kind}`,
+    kind,
+    tool: kind === 'tool' || kind === 'edit' ? 'Bash' : null,
+    status: 'error',
+    filePath: kind === 'edit' ? 'src/x.ts' : null,
+    exceptionApplied: true,
+    findings: [finding()],
+    parts: [
+      part({ eventId: 'a', label: 'target', text: 'npm  test' }),
+      part({ eventId: 'b', text: 'the input' }),
+      part({ eventId: 'c', label: 'context', text: 'injected context' }),
+      part({ eventId: 'd', text: null, absence: 'expired' }),
+      part({ eventId: 'e', text: 'cut short', truncatedFrom: 9000 }),
+      part({ eventId: 'f', role: 'output', text: LONG_OUTPUT }),
+      part({ eventId: 'g', role: 'output', text: PATCH, format: 'patch' }),
+    ],
+  });
+}
+
+interface Parity {
+  pres: string[];
+  buttons: string[];
+  notes: string[];
+}
+
+function parityOf(theme: ThemeId, kind: TranscriptStep['kind']): Parity {
+  const host = render(theme, [turn({ steps: [richStep(kind)] })]);
+  expandAll(host);
+  return {
+    pres: [...host.querySelectorAll('pre')].map((el) => el.textContent),
+    buttons: [...host.querySelectorAll('button')].map(accessibleName),
+    notes: [...host.querySelectorAll('ul[aria-label="AKA notes"]')].map(
+      (el) => el.parentElement?.outerHTML ?? '',
+    ),
+  };
+}
+
 describe.each(THEME_IDS)('%s', (theme) => {
+  it.each(TranscriptStepKind.options)(
+    'draws the same texts, controls and notes as neutral for a %s step',
+    (kind) => {
+      const neutral = parityOf('neutral', kind);
+      expect(neutral.notes).toHaveLength(1);
+      expect(parityOf(theme, kind)).toEqual(neutral);
+    },
+  );
+
   it.each(TranscriptStepKind.options)('renders a %s step', (kind) => {
     const host = render(theme, [
       turn({
@@ -238,6 +288,50 @@ describe.each(THEME_IDS)('%s', (theme) => {
 });
 
 describe('source looks', () => {
+  it.each([
+    ['claude-code', '⏺'],
+    ['codex', '•'],
+  ] as const)('marks a failed %s call with its own glyph', (theme, glyph) => {
+    const host = render(theme, [
+      turn({
+        steps: [
+          step({ id: 'bad', kind: 'tool', tool: 'Bash', status: 'error', parts: [part()] }),
+          step({ id: 'good', kind: 'tool', tool: 'Bash', status: 'ok', parts: [part()] }),
+          step({ id: 'unsure', kind: 'tool', tool: 'Bash', status: 'unknown', parts: [part()] }),
+        ],
+      }),
+    ]);
+    const mark = (id: string) =>
+      host.querySelector(`[data-step-id="${id}"] [aria-hidden="true"]`)?.textContent;
+    expect(mark('bad')).toBe('✗');
+    expect(mark('good')).toBe(glyph);
+    expect(mark('unsure')).toBe(glyph);
+  });
+
+  it('keeps the spacing of a Claude Code call’s target', () => {
+    const host = render('claude-code', [
+      turn({
+        steps: [
+          step({ kind: 'tool', tool: 'Bash', parts: [part({ label: 'target', text: 'a  b' })] }),
+        ],
+      }),
+    ]);
+    const target = [...host.querySelectorAll('span')].find((el) => el.textContent === '(a  b)');
+    expect(target?.className).toMatch(/\bwhitespace-pre-wrap\b/);
+  });
+
+  it.each([
+    ['commit', 'Commit'],
+    ['refusal', 'Model refused'],
+  ] as const)('draws a Claude Code %s as its own line, not as a call', (kind, label) => {
+    const host = render('claude-code', [
+      turn({ steps: [step({ kind, parts: [part({ text: 'the message' })] })] }),
+    ]);
+    expect(host.textContent).toContain(label);
+    expect(host.textContent).toContain('the message');
+    expect(host.textContent).not.toContain(`${label}(`);
+  });
+
   it('gives only Claude Code and Codex their own theme', () => {
     const own: Partial<Record<Harness, string>> = { claudecode: 'claude-code', codex: 'codex' };
     for (const harness of Harness.options) {

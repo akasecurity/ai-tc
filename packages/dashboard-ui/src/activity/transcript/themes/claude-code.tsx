@@ -2,12 +2,28 @@
 import { type CallHead, cliStep } from './cli.tsx';
 import type { TranscriptTheme } from './types.ts';
 
-const CallHeadOf: CallHead = ({ view }) => (
-  <>
-    <span className="font-semibold">{view.label}</span>
-    {view.details.length > 0 && `(${view.details.join(', ')})`}
-  </>
-);
+const CallHeadOf: CallHead = ({ view }) => {
+  if (view.verb === null) {
+    return (
+      <span className="inline-flex min-w-0 flex-wrap items-baseline gap-x-2">
+        <span className="font-semibold">{view.label}</span>
+        {view.details.map((value, index) => (
+          <span key={index} className="min-w-0 whitespace-pre-wrap wrap-anywhere">
+            {value}
+          </span>
+        ))}
+      </span>
+    );
+  }
+  return (
+    <>
+      <span className="font-semibold">{view.label}</span>
+      {view.details.length > 0 && (
+        <span className="whitespace-pre-wrap">{`(${view.details.join(', ')})`}</span>
+      )}
+    </>
+  );
+};
 
 export const CLAUDE_CODE: TranscriptTheme = {
   id: 'claude-code',
@@ -29,7 +45,7 @@ export const CLAUDE_CODE: TranscriptTheme = {
         meta: 'text-src-claudecode-muted',
       },
     },
-    glyphs: { prompt: '>', step: '⏺', output: '⎿' },
+    glyphs: { prompt: '>', step: '⏺', failed: '✗', output: '⎿' },
     CallHead: CallHeadOf,
   }),
 };

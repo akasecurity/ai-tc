@@ -204,3 +204,43 @@ describe('secret rules beyond the bundled packs', () => {
     expect(DEFAULT_SECRET_SCAN_BOUND.budgetMs).toBe(ISOLATED_SCAN_BUDGET_MS);
   });
 });
+
+describe('secret spans for forwarding, beside a pointer and past the engine window', () => {
+  const pointer = `[[aka:secret:ABCDEFG.${'A'.repeat(26)}.${'B'.repeat(16)}]]`;
+  const password = ['Tr0ub4dor', '3xKq9ZvLm'].join('');
+  const filler = (n: number): string =>
+    'lorem ipsum dolor sit amet. '.repeat(Math.ceil(n / 28)).slice(0, n);
+  const covers = (
+    spans: { start: number; end: number }[],
+    text: string,
+    value: string,
+  ): boolean => {
+    const at = text.indexOf(value);
+    return spans.some((s) => s.start <= at && s.end >= at + value.length);
+  };
+
+  it('covers a connection-string password that ends in a pointer, and not the pointer', () => {
+    const text = `postgres://admin:${password}${pointer}@db.internal:5432/app`;
+    const spans = findSecretSpans(text);
+    expect(covers(spans, text, password)).toBe(true);
+    const at = text.indexOf(pointer);
+    for (const s of spans) expect(s.end <= at || s.start >= at + pointer.length).toBe(true);
+  });
+
+  it('covers a token past character 200,000', () => {
+    const value = patShaped(11);
+    const text = `${filler(216_000)} ${value}`;
+    expect(covers(findSecretSpans(text), text, value)).toBe(true);
+  });
+
+  it('covers a token past character 200,000 through the bundled-only scanner', async () => {
+    const value = patShaped(13);
+    const text = `${filler(216_000)} ${value}`;
+    const scanner = createSecretSpanScanner(secretRulePartition([]));
+    try {
+      expect(covers(await scanner.find(text), text, value)).toBe(true);
+    } finally {
+      await scanner.close();
+    }
+  });
+});

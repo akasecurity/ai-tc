@@ -1,11 +1,11 @@
 import type { MatchResult } from '@akasecurity/detections';
-import { scan } from '@akasecurity/detections';
+import { clipShieldedFindings, scanForMasking } from '@akasecurity/detections';
 import type { DetectionCategory, Rule } from '@akasecurity/schema';
 
 import type { BoundedScanRequest, GuardedScanner, GuardedScanPartition } from './guarded-scan.ts';
 import { createGuardedScanner } from './guarded-scan.ts';
 import { ISOLATED_SCAN_BUDGET_MS, ISOLATED_START_BUDGET_MS } from './isolated-scan.ts';
-import { dropShieldedFindings, shieldPointers } from './pointer-shield.ts';
+import { shieldPointers } from './pointer-shield.ts';
 import { bundledDetections } from './rule-packs.ts';
 import { ruleProbeKey } from './rule-quarantine.ts';
 
@@ -67,9 +67,14 @@ export function disjointSecretSpans(text: string, matches: readonly MatchResult[
  * the scan fails.
  */
 export function findSecretSpans(text: string): SecretSpan[] {
-  const shielded = shieldPointers(text);
-  const matches = dropShieldedFindings(scan(shielded.text, bundledSecretRules()), shielded.spans);
-  return disjointSecretSpans(text, matches);
+  return disjointSecretSpans(text, scanAllOf(text, bundledSecretRules()));
+}
+
+// Every secret span in `text`, however long it is; see scanForMasking.
+function scanAllOf(text: string, rules: Rule[]): MatchResult[] {
+  const scanned = scanForMasking(text, rules);
+  if (scanned === null) throw new Error('secret scan reached a rule match ceiling');
+  return scanned.redactions;
 }
 
 /**
@@ -125,18 +130,18 @@ export function createSecretSpanScanner(
   let guarded: GuardedScanner | undefined;
   return {
     async find(text) {
-      const shielded = shieldPointers(text);
-      let matches: MatchResult[];
       if (partition.unverified.length === 0) {
-        matches = scan(shielded.text, partition.verified);
-      } else {
-        // A bounded scan never quarantines, so the verdict store is never written.
-        guarded ??= createGuardedScanner(partition, NO_VERDICT_STORE);
-        const outcome = await guarded.scanBounded(shielded.text, undefined, bound);
-        if (outcome.status !== 'ok') throw new Error(`secret scan ${outcome.status}`);
-        matches = outcome.findings;
+        return disjointSecretSpans(text, scanAllOf(text, partition.verified));
       }
-      return disjointSecretSpans(text, dropShieldedFindings(matches, shielded.spans));
+      const shielded = shieldPointers(text);
+      // A bounded scan never quarantines, so the verdict store is never written.
+      guarded ??= createGuardedScanner(partition, NO_VERDICT_STORE);
+      const outcome = await guarded.scanBounded(shielded.text, undefined, bound);
+      if (outcome.status !== 'ok') throw new Error(`secret scan ${outcome.status}`);
+      return disjointSecretSpans(
+        text,
+        clipShieldedFindings(outcome.findings, shielded.spans, text),
+      );
     },
     async close() {
       await guarded?.close();

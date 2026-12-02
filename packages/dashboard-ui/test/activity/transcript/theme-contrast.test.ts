@@ -41,7 +41,7 @@ const HARNESSES = ['claudecode', 'codex'] as const;
 const THEMES = ['light', 'dark'] as const;
 const AA_NORMAL_TEXT = 4.5;
 
-const ON_BG = ['text', 'muted', 'accent', 'ok', 'err'] as const;
+const ON_BG = ['text', 'muted', 'ok', 'err'] as const;
 const ON_USER = ['text', 'muted'] as const;
 const ON_DIFF = ['add', 'del'] as const;
 const ON_SOURCE_BG = [

@@ -45,7 +45,7 @@ export const CLAUDE_CODE: TranscriptTheme = {
         meta: 'text-src-claudecode-muted',
       },
     },
-    glyphs: { prompt: '>', step: '⏺', failed: '✗', output: '⎿' },
+    glyphs: { prompt: '>', step: '⏺\uFE0E', failed: '✗', output: '⎿' },
     CallHead: CallHeadOf,
   }),
 };

@@ -287,9 +287,43 @@ describe.each(THEME_IDS)('%s', (theme) => {
   });
 });
 
+// Glyphs with an emoji form (Emoji=Yes in Unicode's emoji-data); unlisted ones used here have none.
+const EMOJI_CAPABLE = ['⏺'];
+
 describe('source looks', () => {
+  it.each(['claude-code', 'codex'] as const)(
+    'asks for the text form of every %s glyph that has an emoji form',
+    (theme) => {
+      const host = render(theme, [
+        turn({
+          opener: step({ id: 'p', kind: 'user', parts: [part()] }),
+          steps: [
+            step({ id: 'a', kind: 'assistant', parts: [part({ role: 'output' })] }),
+            step({ id: 'ok', kind: 'tool', tool: 'Bash', status: 'ok', parts: [part()] }),
+            step({ id: 'bad', kind: 'tool', tool: 'Bash', status: 'error', parts: [part()] }),
+            step({
+              id: 'out',
+              kind: 'tool',
+              tool: 'Bash',
+              parts: [part({ role: 'output', text: 'done' })],
+            }),
+            step({ id: 'ctx', kind: 'context', parts: [part()] }),
+          ],
+        }),
+      ]);
+      const marks = [...host.querySelectorAll('[aria-hidden="true"]')].map((el) => el.textContent);
+      const emojiMarks = marks.filter((mark) => EMOJI_CAPABLE.some((g) => mark.includes(g)));
+      if (theme === 'claude-code') expect(emojiMarks.length).toBeGreaterThan(0);
+      for (const mark of emojiMarks) {
+        for (const glyph of EMOJI_CAPABLE) {
+          if (mark.includes(glyph)) expect(mark).toContain(`${glyph}\u{FE0E}`);
+        }
+      }
+    },
+  );
+
   it.each([
-    ['claude-code', '⏺'],
+    ['claude-code', '⏺\u{FE0E}'],
     ['codex', '•'],
   ] as const)('marks a failed %s call with its own glyph', (theme, glyph) => {
     const host = render(theme, [

@@ -265,7 +265,6 @@
   --color-src-claudecode-bg: #ffffff;
   --color-src-claudecode-text: #111111;
   --color-src-claudecode-muted: #5f5f5f;
-  --color-src-claudecode-accent: #b4532f;
   --color-src-claudecode-user: #f0f0f0;
   --color-src-claudecode-ok: #2c7a39;
   --color-src-claudecode-err: #ab2b3f;
@@ -275,7 +274,6 @@
   --color-src-codex-bg: #ffffff;
   --color-src-codex-text: #16191d;
   --color-src-codex-muted: #5f656e;
-  --color-src-codex-accent: #1c64c8;
   --color-src-codex-user: #f0f1f3;
   --color-src-codex-ok: #1a7536;
   --color-src-codex-err: #b3243a;
@@ -421,7 +419,6 @@
   --color-src-claudecode-bg: #1b1a19;
   --color-src-claudecode-text: #f4f4f4;
   --color-src-claudecode-muted: #a8a8a8;
-  --color-src-claudecode-accent: #e08a6c;
   --color-src-claudecode-user: #373737;
   --color-src-claudecode-ok: #4eba65;
   --color-src-claudecode-err: #ff6b80;
@@ -431,7 +428,6 @@
   --color-src-codex-bg: #0d0f12;
   --color-src-codex-text: #e8eaed;
   --color-src-codex-muted: #a2a8b1;
-  --color-src-codex-accent: #63a8f8;
   --color-src-codex-user: #23272d;
   --color-src-codex-ok: #56c271;
   --color-src-codex-err: #ff7b86;

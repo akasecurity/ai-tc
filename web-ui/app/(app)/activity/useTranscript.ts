@@ -13,22 +13,43 @@ import { loadTranscriptPage, loadTranscriptText } from './actions';
 
 type SessionTranscript = NonNullable<Parameters<typeof SessionDetailView>[0]['transcript']>;
 
+/** A page that was read: where it started, and the rows of its steps. */
+interface ReadPage {
+  cursor: string | undefined;
+  rows: readonly string[];
+}
+
 interface Held extends Pick<SessionTranscript, 'turns' | 'state' | 'loadingMore'> {
   /** Where the next page starts. Null is the end; undefined, no page read yet. */
   cursor: string | null | undefined;
+  pages: readonly ReadPage[];
 }
 
-const UNREAD: Held = { turns: [], state: 'loading', loadingMore: false, cursor: undefined };
+const UNREAD: Held = {
+  turns: [],
+  state: 'loading',
+  loadingMore: false,
+  cursor: undefined,
+  pages: [],
+};
 
 const stepsOf = (turns: readonly TranscriptTurn[]): TranscriptStep[] =>
   turns.flatMap((turn) => (turn.opener === null ? turn.steps : [turn.opener, ...turn.steps]));
 
+const rowsOf = (turns: readonly TranscriptTurn[]): string[] =>
+  stepsOf(turns).flatMap((step) => step.sourceEventIds);
+
 // A step's id is that of one of its rows, and another of them when its call is
 // recorded after its result.
-function covers(turns: readonly TranscriptTurn[], held: readonly TranscriptTurn[]): boolean {
-  const rows = new Set(stepsOf(turns).flatMap((step) => step.sourceEventIds));
-  return stepsOf(held).every((step) => rows.has(step.id));
+function covers(turns: readonly TranscriptTurn[], ids: ReadonlySet<string>): boolean {
+  const rows = new Set(rowsOf(turns));
+  for (const id of ids) if (!rows.has(id)) return false;
+  return true;
 }
+
+// A re-read starts at the second-to-last held page, so it costs two or three
+// reads however long the session. Turns before it are kept as they are.
+const REREAD_PAGES = 2;
 
 /** The shortest time between two re-reads asked for by page renders alone. */
 const LIVE_REREAD_MS = 15_000;
@@ -205,30 +226,41 @@ class TranscriptReader {
     this.update({
       turns: appendTurns(this.held.turns, page.turns),
       cursor: page.nextCursor,
+      pages: [...this.held.pages, { cursor, rows: rowsOf(page.turns) }],
       state: 'ready',
       loadingMore: false,
     });
   }
 
-  // Reads from the first page until every held step has been read again, then
-  // replaces what is held. A failure on the way leaves it as it was.
+  // Reads from the start of the second-to-last held page until every step those
+  // pages held has been read again, and merges what it read into what is held by
+  // step id. A failure on the way leaves it as it was.
   private async reread(): Promise<void> {
-    if (this.held.cursor === undefined) return;
-    let turns: TranscriptTurn[] = [];
-    let cursor: string | undefined;
+    const { pages } = this.held;
+    if (this.held.cursor === undefined || pages.length === 0) return;
+    const from = Math.max(0, pages.length - REREAD_PAGES);
+    const tail = new Set(pages.slice(from).flatMap((page) => page.rows));
+    let cursor = pages[from]?.cursor;
+    let read: TranscriptTurn[] = [];
+    const reread: ReadPage[] = [];
     do {
       const page = await this.request(cursor);
       if (page === null) return;
-      turns = appendTurns(turns, page.turns);
+      reread.push({ cursor, rows: rowsOf(page.turns) });
+      read = appendTurns(read, page.turns);
       cursor = page.nextCursor ?? undefined;
-    } while (cursor !== undefined && !covers(turns, this.held.turns));
+    } while (cursor !== undefined && !covers(read, tail));
     // At the end, Retry is withdrawn.
     const atEnd: Partial<Held> = cursor === undefined ? { state: 'ready' } : {};
-    const kept = keepUnchanged(turns, this.held.turns);
+    const kept = keepUnchanged(appendTurns(this.held.turns, read), this.held.turns);
     const next = cursor ?? null;
+    const nextPages = [...pages.slice(0, from), ...reread];
     const settled = atEnd.state === undefined || this.held.state === 'ready';
-    if (kept === this.held.turns && next === this.held.cursor && settled) return;
-    this.update({ turns: kept, cursor: next, ...atEnd });
+    if (kept === this.held.turns && next === this.held.cursor && settled) {
+      this.held = { ...this.held, pages: nextPages };
+      return;
+    }
+    this.update({ turns: kept, cursor: next, pages: nextPages, ...atEnd });
   }
 }
 

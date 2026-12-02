@@ -210,6 +210,22 @@ describe('appendTurns', () => {
     expect(out[1]).toBe(held[1]);
   });
 
+  it('keeps a turn with its own prompt as a new turn when one of its steps pairs with a held one', () => {
+    const held = [{ ...turn('p1', ['result']), opener: step('p1', { kind: 'user' }) }];
+    const paired = step('call', { sourceEventIds: ['call', 'result'] });
+    const out = appendTurns(held, [
+      {
+        ...turn('p2', []),
+        opener: step('p2', { kind: 'user' }),
+        steps: [paired, step('x')],
+      },
+    ]);
+    expect(out.map((t) => [t.opener?.id, stepIds(t)])).toEqual([
+      ['p1', ['call']],
+      ['p2', ['x']],
+    ]);
+  });
+
   it('drops every other held step a paired step now covers', () => {
     const held = [turn('t', ['call', 'result'])];
     const paired = step('call', { sourceEventIds: ['call', 'result'] });

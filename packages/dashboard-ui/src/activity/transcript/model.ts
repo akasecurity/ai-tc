@@ -28,7 +28,8 @@ interface Place {
 /**
  * Adds the next page's turns to those already held. A turn cut at a page edge is
  * rejoined, and a step read twice keeps one place, holding its newest copy. A
- * step whose rows include a held step's id takes that step's place. A new turn
+ * step whose rows include a held step's id takes that step's place, and a turn
+ * without a prompt of its own joins the held turn its steps paired into. A new turn
  * read after a held one is placed after it, and one read before any held one
  * goes before the first held turn read after it. Each step is looked up once by id.
  */
@@ -117,7 +118,9 @@ export function appendTurns(
     const last = out[lastAt];
     const rejoins =
       last !== undefined && last.continued && incoming.continued && incoming.opener === null;
-    const target = sameId >= 0 ? sameId : matched >= 0 ? matched : rejoins ? lastAt : -1;
+    // A turn that brings a prompt of its own is a new turn, whatever its steps pair with.
+    const folds = matched >= 0 && opener === null;
+    const target = sameId >= 0 ? sameId : folds ? matched : rejoins ? lastAt : -1;
     const base = target >= 0 ? out[target] : undefined;
 
     if (base === undefined) {

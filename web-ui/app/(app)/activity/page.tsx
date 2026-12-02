@@ -1,25 +1,16 @@
 import {
   ActivityTokenUsageView,
   formatNumber,
-  PageHead,
   rangeLabel,
   rangeToFromIso,
-  type SummaryStatItem,
-  SummaryStripView,
 } from '@akasecurity/dashboard-ui';
 import {
   ACTIVITY_SPARKLINE_MAX_SESSIONS,
   type ActivitySessionSparkline,
   aggregateTokenUsage,
 } from '@akasecurity/schema';
+import { cn } from '@akasecurity/ui-kit';
 
-import {
-  BoltIcon,
-  ExternalShareIcon,
-  ListIcon,
-  ShieldCheckIcon,
-  TerminalIcon,
-} from '../../components/icons';
 import { RangeSelect } from '../../components/RangeSelect';
 import { db } from '../../lib/db';
 import { renderLocale } from '../../lib/render-locale';
@@ -40,6 +31,8 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export const metadata = { title: 'Activity' };
+
+const SUBTITLE = 'Your local harness sessions, reconstructed from the audit log';
 
 // The sparkline is decoration: a read that throws or rejects draws the list
 // without it.
@@ -124,60 +117,46 @@ export default async function ActivityPage({
       ? { count: liveCount, href: `/findings?session=${encodeURIComponent(detail.id)}` }
       : null;
 
-  const items: SummaryStatItem[] = [
-    {
-      icon: TerminalIcon,
-      value: formatNumber(stats.sessionsToday, locale),
-      label: 'Sessions today',
-      tone: 'neutral',
-    },
-    {
-      icon: BoltIcon,
-      value: formatNumber(stats.liveNow, locale),
-      label: 'Live now',
-      tone: 'ok',
-    },
-    {
-      icon: ListIcon,
-      value: formatNumber(stats.toolCallsToday, locale),
-      label: 'Tool calls',
-      tone: 'neutral',
-    },
-    {
-      icon: ShieldCheckIcon,
-      value: formatNumber(stats.findingsToday, locale),
-      label: 'Findings triggered',
-      tone: 'critical',
-    },
-    {
-      icon: ExternalShareIcon,
-      value: formatNumber(stats.egressToday, locale),
-      label: 'Egress events',
-      tone: 'teal',
-    },
+  const today = [
+    { value: stats.sessionsToday, label: 'sessions today', live: false },
+    { value: stats.liveNow, label: 'live now', live: true },
+    { value: stats.toolCallsToday, label: 'tool calls', live: false },
+    { value: stats.findingsToday, label: 'findings triggered', live: false },
+    { value: stats.egressToday, label: 'egress events', live: false },
   ];
   return (
     <div className="flex min-h-full flex-col p-6 min-[820px]:h-full min-[820px]:min-h-0">
-      {/* Token usage sits in the filter bar beside the range picker rather than
-          in a card of its own: it is a per-range summary like the range itself,
-          and the vertical band it used to occupy is the session list's. */}
-      <PageHead
-        title="Activity"
-        sub="Your local harness sessions, reconstructed from the audit log"
-        actions={
-          <>
-            <ActivityTokenUsageView
-              summary={tokenUsage}
-              isLoading={false}
-              error={null}
-              rangeLabel={label}
-            />
-            <RangeSelect value={range} />
-          </>
-        }
-      />
-
-      <SummaryStripView items={items} isLoading={false} />
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pb-3">
+        <h1
+          className="font-display text-xl font-semibold text-text"
+          title={SUBTITLE}
+          aria-description={SUBTITLE}
+        >
+          Activity
+        </h1>
+        <ul
+          aria-label="Today"
+          className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm text-text-3"
+        >
+          {today.map(({ value, label, live }) => (
+            <li key={label} className="whitespace-nowrap">
+              <b className={cn('font-semibold tabular-nums', live ? 'text-ok-ink' : 'text-text')}>
+                {formatNumber(value, locale)}
+              </b>{' '}
+              {label}
+            </li>
+          ))}
+        </ul>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <ActivityTokenUsageView
+            summary={tokenUsage}
+            isLoading={false}
+            error={null}
+            rangeLabel={label}
+          />
+          <RangeSelect value={range} />
+        </div>
+      </div>
 
       <ActivityClient
         sessions={list.items}

@@ -196,12 +196,22 @@ describe('SessionListView in compact density', () => {
     const row = host.querySelector('button[aria-current="true"]');
     const lines = [...(row?.children ?? [])];
     expect(lines).toHaveLength(4);
-    expect(lines[1]?.textContent).toBe('Refactor auth');
+    expect(lines[1]?.textContent).toBe('Refactor auth, api');
     expect(lines[1]?.querySelector('[title="Live"]')).not.toBeNull();
     expect(lines[2]?.getAttribute('data-slot')).toBe('session-sparkline');
     const meta = lines[3];
     expect(meta?.textContent).toBe(`${BRANCH}1 hour ago· 1h 0m · live · 5 turns9 findings`);
     expect(meta?.querySelector(`[title="${BRANCH}"]`)?.className).toContain('truncate');
+  });
+
+  it('names the project in the row’s accessible name when it differs from the title', () => {
+    const named = (over: Partial<ActivitySessionSummary>) =>
+      rows(render({ density: 'compact', selectedId: 'sess-1', sessions: [session(over)] }))
+        .querySelector('button[aria-current="true"]')
+        ?.querySelectorAll('.sr-only');
+    expect([...(named({}) ?? [])].map((el) => el.textContent)).toEqual([', api']);
+    expect(named({ project: 'Refactor auth' })).toHaveLength(0);
+    expect(named({ project: '' })).toHaveLength(0);
   });
 
   it('names the project beside the title on hover when the two differ', () => {

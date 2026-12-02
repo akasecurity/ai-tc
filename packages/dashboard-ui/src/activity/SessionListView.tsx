@@ -147,10 +147,9 @@ function CompactSessionRow({
   locale: string;
 }) {
   const [branch] = session.branches;
-  const name =
-    session.project !== '' && session.project !== session.title
-      ? `${session.title} · ${session.project}`
-      : session.title;
+  const project =
+    session.project !== '' && session.project !== session.title ? session.project : null;
+  const name = project === null ? session.title : `${session.title} · ${project}`;
   return (
     <button
       type="button"
@@ -167,6 +166,7 @@ function CompactSessionRow({
       <span className="flex min-w-0 items-center gap-1.5">
         <span className="truncate text-ui font-semibold text-text" title={name}>
           {session.title}
+          {project !== null && <span className="sr-only">, {project}</span>}
         </span>
         <StatusDot status={session.status} />
       </span>

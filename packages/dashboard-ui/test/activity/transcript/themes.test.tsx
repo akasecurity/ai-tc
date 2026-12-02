@@ -165,7 +165,9 @@ function parityOf(theme: ThemeId, kind: TranscriptStep['kind']): Parity {
   expandAll(host);
   return {
     pres: [...host.querySelectorAll('pre')].map((el) => el.textContent),
-    buttons: [...host.querySelectorAll('button')].map(accessibleName),
+    buttons: [...host.querySelectorAll('button:not([data-slot="capture-note"])')].map(
+      accessibleName,
+    ),
     notes: [...host.querySelectorAll('ul[aria-label="AKA notes"]')].map(
       (el) => el.parentElement?.outerHTML ?? '',
     ),

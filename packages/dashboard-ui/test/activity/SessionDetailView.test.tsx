@@ -229,6 +229,7 @@ describe('SessionDetailView with a transcript', () => {
     [...(control(host)?.querySelectorAll('[data-state="on"]') ?? [])].map((el) => el.textContent);
   const region = (host: ParentNode) =>
     host.querySelector('[role="region"][aria-label="Session transcript"]');
+  const toolbar = (host: ParentNode) => control(host)?.parentElement ?? null;
 
   it('renders as before when no transcript is given', () => {
     const props: Partial<Props> = { session: recorded };
@@ -331,21 +332,29 @@ describe('SessionDetailView with a transcript', () => {
     expect(control(host)?.getAttribute('aria-label')).toBe('Session view');
     for (const name of ['Transcript', 'Audit log', 'Raw']) {
       pick(name);
-      expect(host.textContent).not.toContain('1 events');
+      expect(host.textContent).not.toContain('Audit log·');
       expect(host.textContent).not.toContain('Raw events');
+      expect(toolbar(host)?.textContent.includes('1 events')).toBe(name !== 'Transcript');
+      expect(host.textContent.split('1 events')).toHaveLength(name === 'Transcript' ? 1 : 2);
       expect(hasButton(host, 'View raw events')).toBe(false);
       expect(hasButton(host, 'View timeline')).toBe(false);
       expect(host.textContent.includes(SOURCE)).toBe(name !== 'Transcript');
     }
   });
 
-  it('keeps the header and the token band whichever view is chosen', () => {
+  it('keeps the header whichever view is chosen, and the details only behind their toggle', () => {
     const host = mount();
     for (const name of ['Transcript', 'Audit log', 'Raw']) {
       pick(name);
       expect(host.textContent).toContain('Refactor auth');
-      expect(host.textContent).toContain('Working dir');
       expect(host.textContent).toContain('0 tool calls');
+      expect(host.textContent).not.toContain('Working dir');
+    }
+    pick('Details');
+    for (const name of ['Transcript', 'Audit log', 'Raw']) {
+      pick(name);
+      expect(host.textContent).toContain('Working dir');
+      expect(host.textContent).toContain('cache');
     }
   });
 
@@ -387,25 +396,35 @@ describe('SessionDetailView with a transcript', () => {
     expect(region(host)?.querySelector('a')?.getAttribute('href')).toBe('/findings/1');
   });
 
-  it('summarises the session in the transcript view only', () => {
-    const summaryShown = (host: ParentNode) => hasButton(host, 'Session summary');
+  it('offers the summary in the transcript view only', () => {
+    const offered = (host: ParentNode) => hasButton(host, 'Summary');
     const host = mount();
-    expect(summaryShown(host)).toBe(true);
+    expect(offered(host)).toBe(true);
+    expect(hasButton(host, 'Session summary')).toBe(false);
     pick('Audit log');
-    expect(summaryShown(host)).toBe(false);
+    expect(offered(host)).toBe(false);
     pick('Raw');
-    expect(summaryShown(host)).toBe(false);
+    expect(offered(host)).toBe(false);
     pick('Transcript');
-    expect(summaryShown(host)).toBe(true);
+    expect(offered(host)).toBe(true);
   });
 
-  it('puts the summary beside the transcript only when asked', () => {
-    const column = (host: ParentNode) => host.querySelector('aside[aria-label="Session summary"]');
-    expect(column(mount())).toBeNull();
-    const host = mount({ summaryBeside: true });
-    expect(column(host)).not.toBeNull();
+  it('opens the summary by default in the inspector only, and keeps the two choices apart', () => {
+    const summary = (host: ParentNode) => host.querySelector('[data-slot="summary-column"]');
+    const pane = mount();
+    expect(summary(pane)).toBeNull();
+    expect(buttonNamed(pane, 'Summary').getAttribute('aria-expanded')).toBe('false');
+    unmountMountedRoot(mounted);
+    mounted = mountRoot();
+    const inspector = mount({ inspector: true });
+    expect(summary(inspector)).not.toBeNull();
+    expect(buttonNamed(inspector, 'Summary').getAttribute('aria-expanded')).toBe('true');
+    pick('Summary');
+    expect(summary(inspector)).toBeNull();
+    expect(store.get('aka-activity-summary-inspector')).toBe('hidden');
+    expect(store.has('aka-activity-summary-pane')).toBe(false);
     pick('Audit log');
-    expect(column(host)).toBeNull();
+    expect(summary(inspector)).toBeNull();
   });
 
   it('starts another session’s transcript at its top', () => {
@@ -473,5 +492,159 @@ describe('SessionDetailView with a transcript', () => {
     });
     expect(chosen(pane)).toEqual(['Audit log']);
     expect(chosen(inspector)).toEqual(['Audit log']);
+  });
+  describe('compact header', () => {
+    const LONG_ID = '4864a013-5b1c-4e1f-9d2a-1a2b3c29cc91a';
+    const busy = session({
+      id: LONG_ID,
+      events: EVENTS,
+      branches: ['task-user/magical-pare-13ed86'],
+      models: ['claude-opus-5-5'],
+      findings: 9,
+      shares: 0,
+      turns: 5,
+      tools: { Bash: 59, update_plan: 4, Read: 2, Edit: 1, Grep: 1 },
+    });
+    const header = (host: ParentNode) => host.firstElementChild?.firstElementChild ?? null;
+    const [lineOne, lineTwo] = [0, 1].map(
+      (at) => (host: ParentNode) => header(host)?.children[at] ?? null,
+    ) as [(host: ParentNode) => Element | null, (host: ParentNode) => Element | null];
+
+    it('heads the session in one line and its meta in a second', () => {
+      const host = mount({
+        session: busy,
+        liveFindings: { count: 9, href: '/findings?session=x' },
+        tokenReport: {
+          sessionId: LONG_ID,
+          rollups: [],
+          estimatedCostUsd: 0,
+          costIsPartial: false,
+        } as unknown as NonNullable<Props['tokenReport']>,
+        onExpand: () => undefined,
+      });
+      const first = lineOne(host);
+      expect(first?.textContent).toContain('Refactor auth');
+      expect(first?.textContent).toContain('Live');
+      expect(first?.textContent).toContain('4864a013…29cc91a');
+      expect(
+        buttons(first ?? host).map((b) => b.getAttribute('aria-label') ?? b.textContent),
+      ).toEqual([
+        `Copy session id ${LONG_ID}`,
+        'Details',
+        'Open this session in the full-width inspector',
+        'Export session data as JSON',
+      ]);
+      const second = lineTwo(host)?.textContent ?? '';
+      for (const text of [
+        'task-user/magical-pare-13ed86',
+        'claude-opus-5-5',
+        '1h 0m · live',
+        '5 turns',
+        '9 triggered',
+        '9 enforced live',
+        'egress none',
+        '0% cache',
+        '67 tool calls:',
+        'Bash 59',
+        'update_plan 4',
+        'Read 2',
+        '+2 more tools',
+      ]) {
+        expect(second).toContain(text);
+      }
+      expect(second).not.toContain('Edit 1');
+      expect(host.textContent).not.toContain('Working dir');
+      expect(lineTwo(host)?.querySelector('a[href="/findings?session=x"]')).not.toBeNull();
+    });
+
+    it('shortens a long session id and copies the whole of it', async () => {
+      const writeText = vi.fn(() => Promise.resolve());
+      vi.stubGlobal('navigator', { clipboard: { writeText } });
+      const host = mount({ session: busy });
+      const id = buttonNamed(host, `Copy session id ${LONG_ID}`);
+      expect(id.title).toBe(LONG_ID);
+      await act(async () => {
+        id.click();
+        await Promise.resolve();
+      });
+      expect(writeText).toHaveBeenCalledWith(LONG_ID);
+      expect(id.getAttribute('aria-label')).toBe(`Session id ${LONG_ID} copied`);
+    });
+
+    it('keeps a short id whole', () => {
+      const host = mount();
+      expect(buttonNamed(host, 'Copy session id sess-1').textContent).toBe('sess-1');
+    });
+
+    it('opens the full meta grid and token band in place, and remembers that', () => {
+      const host = mount({ session: busy });
+      const details = buttonNamed(host, 'Details');
+      const region = document.getElementById(details.getAttribute('aria-controls') ?? '');
+      expect(details.getAttribute('aria-expanded')).toBe('false');
+      expect(region?.hidden).toBe(true);
+      expect(region?.textContent).toBe('');
+      pick('Details');
+      expect(details.getAttribute('aria-expanded')).toBe('true');
+      expect(region?.hidden).toBe(false);
+      for (const text of ['Working dir', 'Branch', 'Model', 'Started', 'Egress', '0%cache']) {
+        expect(region?.textContent).toContain(text);
+      }
+      expect(region?.textContent).toContain('67 tool calls');
+      expect(header(host)?.nextElementSibling).toBe(region);
+      expect(store.get('aka-activity-details')).toBe('shown');
+
+      unmountMountedRoot(mounted);
+      mounted = mountRoot();
+      expect(buttonNamed(mount({ session: busy }), 'Details').getAttribute('aria-expanded')).toBe(
+        'true',
+      );
+      pick('Details');
+      expect(store.get('aka-activity-details')).toBe('hidden');
+    });
+
+    it('lists every tool in a popover from +N more', () => {
+      const host = mount({ session: busy, toolHref: (tool) => `/findings?tool=${tool}` });
+      const more = buttonNamed(host, '+2 more tools');
+      expect(more.getAttribute('aria-expanded')).toBe('false');
+      act(() => {
+        more.click();
+      });
+      const list = document.querySelector('[role="list"][aria-label="Tool calls"]');
+      expect(
+        [...(list?.querySelectorAll('[role="listitem"]') ?? [])].map((i) => i.textContent),
+      ).toEqual(['Bash, 59', 'update_plan, 4', 'Read, 2', 'Edit, 1', 'Grep, 1']);
+      expect(list?.querySelector('a')?.getAttribute('href')).toBe('/findings?tool=Bash');
+    });
+
+    it('offers no more tools when it shows them all', () => {
+      const host = mount({ session: session({ events: EVENTS, tools: { Bash: 2, Read: 1 } }) });
+      expect(lineTwo(host)?.textContent).toContain('3 tool calls:Bash 2·Read 1');
+      expect(buttons(lineTwo(host) ?? host)).toEqual([]);
+    });
+
+    it('puts the turn strip and the summary toggle in the view switch’s row', () => {
+      const host = mount();
+      const row = toolbar(host);
+      const strip = row?.querySelector('[role="group"][aria-label="Turns"]');
+      expect(strip).not.toBeNull();
+      expect(buttons(row ?? host).at(-1)?.textContent).toBe('Summary');
+      expect(region(host)?.querySelector('[role="group"][aria-label="Turns"]')).toBeNull();
+      pick('Audit log');
+      expect(toolbar(host)?.querySelector('[role="group"][aria-label="Turns"]')).toBeNull();
+    });
+
+    it('shows the summary beside or above the transcript while its toggle is on', () => {
+      const host = mount();
+      const summary = buttonNamed(host, 'Summary');
+      expect(host.querySelector('[aria-label="Session summary"]')).toBeNull();
+      pick('Summary');
+      expect(summary.getAttribute('aria-expanded')).toBe('true');
+      const controlled = document.getElementById(summary.getAttribute('aria-controls') ?? '');
+      expect(controlled?.querySelector('[data-slot="summary-column"]')).not.toBeNull();
+      expect(controlled?.querySelector('[data-slot="summary-panel"]')).not.toBeNull();
+      expect(store.get('aka-activity-summary-pane')).toBe('shown');
+      pick('Summary');
+      expect(host.querySelector('[aria-label="Session summary"]')).toBeNull();
+    });
   });
 });

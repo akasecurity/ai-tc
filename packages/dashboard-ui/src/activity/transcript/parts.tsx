@@ -248,7 +248,7 @@ export function StepBody({
         );
         if (isOutput && outputMark !== undefined) {
           return (
-            <div key={key} className="grid min-w-0 grid-cols-[2ch_minmax(0,1fr)] gap-x-1">
+            <div key={key} className="grid min-w-0 grid-cols-[1ch_minmax(0,1fr)] gap-x-1">
               <span aria-hidden className={outputMark.className}>
                 {outputMark.glyph}
               </span>

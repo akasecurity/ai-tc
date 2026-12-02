@@ -1,19 +1,10 @@
 'use client';
 import type { Harness, TranscriptStep, TranscriptTurn } from '@akasecurity/schema';
 import { cn, Skeleton } from '@akasecurity/ui-kit';
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { formatNumber } from '../../lib/numberFormat.ts';
-import { ChevronRightIcon } from '../../shared/icons.tsx';
 import { WidgetEmpty } from '../../shared/widget-state.tsx';
 import type { BuildActivityLinkHref } from '../AuditTimelineView.tsx';
 import { AkaNotes } from './AkaNote.tsx';
@@ -28,7 +19,7 @@ import {
   WholeTextDialog,
   type WholeTextTarget,
 } from './parts.tsx';
-import { SessionSidePanel, type SessionSidePanelProps } from './SessionSidePanel.tsx';
+import { SessionSidePanel } from './SessionSidePanel.tsx';
 import { themeFor } from './themes/index.ts';
 import type { TranscriptTheme } from './themes/types.ts';
 import { TurnStrip } from './TurnStrip.tsx';
@@ -48,11 +39,17 @@ export interface SessionTranscriptViewProps {
   readWhole: (target: WholeTextTarget) => Promise<WholeTextAnswer | null>;
   linkHref?: BuildActivityLinkHref;
   /**
-   * Draws a session summary. `collapsed` is a closed disclosure at every width;
-   * `beside` is that disclosure below 1180 px wide and a column beside the
-   * transcript from 1180 px.
+   * Draws the session summary: a column beside the transcript where the view is
+   * at least 1180 px wide, and a panel above it where narrower.
    */
-  summary?: 'collapsed' | 'beside' | undefined;
+  summary?: 'beside' | undefined;
+  /** Called when a step is chosen in the narrow summary panel, which then closes. */
+  onSummaryClose?: (() => void) | undefined;
+  /**
+   * Where the turn strip is drawn, inline, when the host's toolbar holds it. Null
+   * draws no strip until the host's slot exists; omitted draws it above the transcript.
+   */
+  stripSlot?: Element | null | undefined;
   /** Called when the view mounts; what it returns is called when it unmounts. */
   onShown?: (() => () => void) | undefined;
 }
@@ -150,6 +147,8 @@ export function SessionTranscriptView({
   readWhole,
   linkHref,
   summary,
+  onSummaryClose,
+  stripSlot,
   onShown,
 }: SessionTranscriptViewProps) {
   useEffect(() => onShown?.(), [onShown]);
@@ -193,31 +192,57 @@ export function SessionTranscriptView({
   const focusBody = useCallback(() => {
     bodyRef.current?.focus();
   }, [bodyRef]);
+  const pendingStep = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const stepId = pendingStep.current;
+    if (summary !== undefined || stepId === null) return;
+    pendingStep.current = null;
+    selectStep(stepId);
+  }, [summary, selectStep]);
+  const selectFromPanel = useCallback(
+    (stepId: string) => {
+      if (onSummaryClose === undefined) {
+        selectStep(stepId);
+        return;
+      }
+      pendingStep.current = stepId;
+      onSummaryClose();
+    },
+    [onSummaryClose, selectStep],
+  );
+  const [noteOpen, setNoteOpen] = useState(false);
+  const note = captureNote(harness);
 
   const panelState = turns.length === 0 ? state : 'ready';
   const panelProps = { turns, hasMore, state: panelState, locale, linkHref };
+  const strip = (
+    <TurnStrip
+      turns={turns}
+      hasMore={offersMore}
+      onSelect={selectTurn}
+      onLoadMore={onLoadMore}
+      locale={locale}
+      busy={busy}
+      lostRef={lostRef}
+      onFocusLost={focusBody}
+      inline={stripSlot !== undefined}
+    />
+  );
 
   return (
-    <div className="flex h-full min-h-0 min-w-0">
+    <div className="@container flex h-full min-h-0 min-w-0">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {summary !== undefined && (
-          <SummaryDisclosure
-            {...panelProps}
-            onSelectStep={selectStep}
-            className={summary === 'beside' ? 'min-[1180px]:hidden' : undefined}
-          />
+          <aside
+            aria-label="Session summary"
+            data-slot="summary-panel"
+            className="max-h-80 shrink-0 overflow-y-auto border-b border-border px-5 py-3 @min-[1180px]:hidden"
+          >
+            <SessionSidePanel {...panelProps} onSelectStep={selectFromPanel} />
+          </aside>
         )}
         <TurnsAdded turns={turns} locale={locale} />
-        <TurnStrip
-          turns={turns}
-          hasMore={offersMore}
-          onSelect={selectTurn}
-          onLoadMore={onLoadMore}
-          locale={locale}
-          busy={busy}
-          lostRef={lostRef}
-          onFocusLost={focusBody}
-        />
+        {stripSlot === undefined ? strip : stripSlot !== null && createPortal(strip, stripSlot)}
         <div
           ref={bodyRef}
           role="region"
@@ -234,7 +259,22 @@ export function SessionTranscriptView({
             theme.shell,
           )}
         >
-          <p className="mb-4 text-xs text-text-3">{captureNote(harness)}</p>
+          <button
+            type="button"
+            data-slot="capture-note"
+            aria-expanded={noteOpen}
+            title={noteOpen ? undefined : note}
+            onClick={() => {
+              setNoteOpen((open) => !open);
+            }}
+            className={cn(
+              'mb-3 block w-full cursor-pointer rounded-sm text-left font-ui text-xs text-text-3',
+              FOCUS,
+              !noteOpen && 'truncate',
+            )}
+          >
+            {note}
+          </button>
           {turns.map((turn, index) => (
             <TurnSection
               key={turn.id}
@@ -284,10 +324,11 @@ export function SessionTranscriptView({
           )}
         </div>
       </div>
-      {summary === 'beside' && (
+      {summary !== undefined && (
         <aside
           aria-label="Session summary"
-          className="hidden w-70 shrink-0 flex-col overflow-y-auto border-l border-border px-4 py-4 min-[1180px]:flex"
+          data-slot="summary-column"
+          className="hidden w-75 shrink-0 flex-col overflow-y-auto border-l border-border px-4 py-3 @min-[1180px]:flex"
         >
           <SessionSidePanel {...panelProps} onSelectStep={selectStep} />
         </aside>
@@ -300,52 +341,5 @@ export function SessionTranscriptView({
 function stepElement(body: ParentNode, id: string): HTMLElement | undefined {
   return [...body.querySelectorAll<HTMLElement>('[data-step-id]')].find(
     (el) => el.getAttribute('data-step-id') === id,
-  );
-}
-
-/** The session summary behind a closed disclosure. A selection closes it. */
-function SummaryDisclosure({
-  className,
-  onSelectStep,
-  ...panelProps
-}: SessionSidePanelProps & { className?: string | undefined }) {
-  const [open, setOpen] = useState(false);
-  const regionId = useId();
-  const pending = useRef<string | null>(null);
-  useLayoutEffect(() => {
-    const stepId = pending.current;
-    if (open || stepId === null) return;
-    pending.current = null;
-    onSelectStep(stepId);
-  }, [open, onSelectStep]);
-  const selectAndClose = useCallback((stepId: string) => {
-    pending.current = stepId;
-    setOpen(false);
-  }, []);
-  return (
-    <div className={cn('shrink-0 border-b border-border px-5 py-2', className)}>
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={regionId}
-        className={cn(
-          'inline-flex cursor-pointer items-center gap-1 rounded-sm text-xs font-semibold text-text-2 hover:underline',
-          FOCUS,
-        )}
-        onClick={() => {
-          setOpen((v) => !v);
-        }}
-      >
-        <ChevronRightIcon
-          aria-hidden
-          focusable={false}
-          className={cn('size-3 shrink-0', open && 'rotate-90')}
-        />
-        Session summary
-      </button>
-      <div id={regionId} hidden={!open} className="mt-2 max-h-80 overflow-y-auto pb-2">
-        {open && <SessionSidePanel {...panelProps} onSelectStep={selectAndClose} />}
-      </div>
-    </div>
   );
 }

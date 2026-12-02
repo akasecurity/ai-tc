@@ -12,6 +12,7 @@ import type {
 import { Button, cn, Skeleton } from '@akasecurity/ui-kit';
 
 import { formatDateTime } from '../lib/dateFormat.ts';
+import { formatNumber } from '../lib/numberFormat.ts';
 import { relativeTime } from '../lib/relativeTime.ts';
 import { BranchIcon, ClockIcon, ListIcon, RepoIcon, ShieldCheckIcon } from '../shared/icons.tsx';
 import { Provider } from '../shared/Provider.tsx';
@@ -129,6 +130,74 @@ function SessionRow({
   );
 }
 
+/** A session in two lines: what it is, then where and how long. */
+function CompactSessionRow({
+  session,
+  selected,
+  onSelect,
+  renderedAt,
+  locale,
+  activity,
+}: {
+  session: ActivitySessionSummary;
+  activity: ActivitySessionSparkline | undefined;
+  selected: boolean;
+  onSelect: () => void;
+  renderedAt: number;
+  locale: string;
+}) {
+  const [branch] = session.branches;
+  const name =
+    session.project !== '' && session.project !== session.title
+      ? `${session.title} · ${session.project}`
+      : session.title;
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-current={selected ? 'true' : undefined}
+      className={cn(
+        'grid w-full cursor-pointer grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 rounded-lg px-2.5 py-1.5 text-left transition-colors',
+        selected ? 'bg-primary-tint' : 'hover:bg-surface-2',
+      )}
+    >
+      <span className="row-span-2">
+        <Provider id={session.harness} size={22} />
+      </span>
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className="truncate text-ui font-semibold text-text" title={name}>
+          {session.title}
+        </span>
+        <StatusDot status={session.status} />
+      </span>
+      {activity ? <Sparkline activity={activity} /> : <span />}
+      <span className="col-span-2 flex min-w-0 items-center gap-2 whitespace-nowrap text-xs text-text-3">
+        {branch !== undefined && (
+          <span className="min-w-0 truncate font-mono" title={branch}>
+            {branch}
+          </span>
+        )}
+        <span
+          className="shrink-0"
+          title={formatDateTime(Date.parse(session.startedAt), locale, STARTED_AT_TITLE)}
+        >
+          {relativeTime(session.startedAt, renderedAt)}
+        </span>
+        <span className="shrink-0">
+          · {durationLabel(session.startedAt, session.endedAt, session.status, renderedAt)} ·{' '}
+          {formatNumber(session.turns, locale)} {session.turns === 1 ? 'turn' : 'turns'}
+        </span>
+        {session.findings > 0 && (
+          <span className="shrink-0 font-semibold text-sev-critical-ink">
+            {formatNumber(session.findings, locale)}{' '}
+            {session.findings === 1 ? 'finding' : 'findings'}
+          </span>
+        )}
+      </span>
+    </button>
+  );
+}
+
 function SkeletonRow() {
   return (
     <div className="rounded-lg px-3 py-2.5">
@@ -161,6 +230,7 @@ export function SessionListView({
   renderedAt,
   locale,
   activity,
+  density = 'comfortable',
 }: {
   sessions: ActivitySessionSummary[];
   selectedId: string;
@@ -200,8 +270,20 @@ export function SessionListView({
   /** Each listed session's activity over its lifetime, by session id. A session
    * absent from it draws no sparkline. */
   activity?: Record<string, ActivitySessionSparkline>;
+  /** `compact` draws each session in two lines and the search and filter in one row. */
+  density?: 'comfortable' | 'compact';
 }) {
+  const compact = density === 'compact';
+  const Row = compact ? CompactSessionRow : SessionRow;
   const days = groupSessionsByDay(sessions, new Date(renderedAt));
+  const harnessSelect = (
+    <HarnessSelect
+      value={harness}
+      onChange={onHarness}
+      {...(harnessOptions ? { options: harnessOptions } : {})}
+      {...(compact ? { compact } : {})}
+    />
+  );
   const filtersActive = query.trim() !== '' || harness.length > 0;
 
   const noun = emptyCount === 1 ? 'background session' : 'background sessions';
@@ -225,7 +307,13 @@ export function SessionListView({
     <div className="flex h-full min-h-0 flex-col">
       {/* A column with a gap rather than a margin on the field, so the limit hint
           SearchField renders at the cap is spaced like the controls around it. */}
-      <div className="flex shrink-0 flex-col gap-2 border-b border-border p-3">
+      <div
+        className={
+          compact
+            ? 'flex shrink-0 items-start gap-2 border-b border-border p-2.5 [&>*:first-child]:min-w-0 [&>*:first-child]:flex-1'
+            : 'flex shrink-0 flex-col gap-2 border-b border-border p-3'
+        }
+      >
         <SearchField
           value={query}
           onValueChange={onQuery}
@@ -236,11 +324,7 @@ export function SessionListView({
           iconClassName="size-3.5"
           {...(searchMaxLength === undefined ? {} : { maxLength: searchMaxLength })}
         />
-        <HarnessSelect
-          value={harness}
-          onChange={onHarness}
-          {...(harnessOptions ? { options: harnessOptions } : {})}
-        />
+        {compact ? <div className="w-28 shrink-0">{harnessSelect}</div> : harnessSelect}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-2" aria-busy={isLoading}>
         {error ? (
@@ -275,7 +359,7 @@ export function SessionListView({
                 </div>
                 <div className="flex flex-col gap-1">
                   {group.items.map((session) => (
-                    <SessionRow
+                    <Row
                       key={session.id}
                       session={session}
                       activity={

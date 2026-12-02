@@ -237,6 +237,23 @@ describe('stats', () => {
     expect(stats.egressToday).toBe(2); // distinct {newrelic.com, vault.globex.com}
   });
 
+  it('counts a session started before today that is active today', async () => {
+    // Running since yesterday, with a prompt today: live now, so active today too.
+    insertSession({ id: 'Y', startedAt: NOW - DAY_MS, attributes: {} });
+    insertEvent({ id: 'Y1', sessionId: 'Y', type: 'prompt', startedAt: NOW });
+    // Started before today, active only before today.
+    insertSession({ id: 'Z', startedAt: NOW - DAY_MS, attributes: {} });
+    insertEvent({ id: 'Z1', sessionId: 'Z', type: 'prompt', startedAt: NOW - DAY_MS + 1 });
+    // Started before today, with only bookkeeping today, outside the live window.
+    insertSession({ id: 'K', startedAt: NOW - DAY_MS, attributes: {} });
+    insertEvent({ id: 'K1', sessionId: 'K', type: 'prompt', startedAt: NOW - DAY_MS + 1 });
+    insertEvent({ id: 'K2', sessionId: 'K', type: 'hook', startedAt: NOW - 2 * HOUR_MS });
+    insertEvent({ id: 'K3', sessionId: 'K', type: 'capture_status', startedAt: NOW - 2 * HOUR_MS });
+    const stats = await activity().stats('UTC');
+    expect(stats.sessionsToday).toBe(1);
+    expect(stats.liveNow).toBe(1);
+  });
+
   it('counts a bare-attribute session row too (defensive defaults)', async () => {
     // No harness attribute — but real activity, so it counts.
     insertSession({ id: 'D', startedAt: NOW, attributes: {} });

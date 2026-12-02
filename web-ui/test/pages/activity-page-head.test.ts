@@ -83,7 +83,7 @@ describe('the activity page head', () => {
     host.innerHTML = renderToStaticMarkup(list);
     expect(host.querySelector('ul')?.getAttribute('aria-label')).toBe('Today');
     expect([...host.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
-      '1,234 sessions today',
+      '1,234 sessions active today',
       '2 live now',
       '24 tool calls',
       '0 findings triggered',

@@ -118,7 +118,7 @@ export default async function ActivityPage({
       : null;
 
   const today = [
-    { value: stats.sessionsToday, label: 'sessions today', live: false },
+    { value: stats.sessionsToday, label: 'sessions active today', live: false },
     { value: stats.liveNow, label: 'live now', live: true },
     { value: stats.toolCallsToday, label: 'tool calls', live: false },
     { value: stats.findingsToday, label: 'findings triggered', live: false },

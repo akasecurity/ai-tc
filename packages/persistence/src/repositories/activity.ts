@@ -525,15 +525,25 @@ export class SqliteActivityRepository implements ActivityReadPort {
     const window = todayWindow(tz ?? defaultTimeZone(), this.now());
     const { startMs, endMs } = window;
 
-    // Only sessions with real activity — background `claude` launches record a
-    // root (plus hook/config-scan bookkeeping) and nothing else, and would
-    // otherwise dominate the count on stores where they outnumber real work.
+    // Sessions active today: started today, or with a recorded event today, so
+    // a session running since yesterday counts. Only sessions with real
+    // activity — background `claude` launches record a root (plus
+    // hook/config-scan bookkeeping) and nothing else, and would otherwise
+    // dominate the count on stores where they outnumber real work. The roots
+    // are sought by primary key from today's rows, as liveNow's are below.
     const sessionsToday = countScalar(
       this.db,
-      `SELECT count(*) AS n FROM audit_events
-           WHERE ${SESSION_ROOT} AND started_at >= ? AND started_at < ?
+      `SELECT count(*) AS n FROM audit_events INDEXED BY sqlite_autoindex_audit_events_1
+           WHERE ${SESSION_ROOT}
+             AND id IN (
+               SELECT id FROM audit_events
+                WHERE event_type = 'session' AND started_at >= ? AND started_at < ?
+               UNION
+               SELECT root_session_id FROM audit_events INDEXED BY idx_audit_started_at
+                WHERE started_at >= ? AND started_at < ?
+                  AND event_type NOT IN ('hook', 'config_scan', 'capture_status'))
              AND ${HAS_ACTIVITY}`,
-      [startMs, endMs],
+      [startMs, endMs, startMs, endMs],
     );
 
     // liveNow — open sessions still recently active (tz-independent, no day

@@ -1,6 +1,6 @@
 'use client';
 import type { TranscriptTurn } from '@akasecurity/schema';
-import { Button, cn } from '@akasecurity/ui-kit';
+import { Button, cn, Skeleton } from '@akasecurity/ui-kit';
 import { memo, type ReactNode, useId, useMemo } from 'react';
 
 import { formatNumber } from '../../lib/numberFormat.ts';
@@ -14,6 +14,8 @@ export interface SessionSidePanelProps {
   turns: readonly TranscriptTurn[];
   /** More turns exist than are loaded. */
   hasMore: boolean;
+  /** How the transcript read stands. With no turns held, only `ready` is summarised. */
+  state: 'loading' | 'ready' | 'error';
   onSelectStep: (stepId: string) => void;
   linkHref?: BuildActivityLinkHref | undefined;
   locale: string;
@@ -68,15 +70,36 @@ function StepButton({
   );
 }
 
+function Unread({ state }: { state: 'loading' | 'error' }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-5 font-ui text-xs text-text-2">
+      {['AKA', 'Work'].map((title) => (
+        <Section key={title} title={title} partial={false}>
+          {state === 'loading' ? (
+            <div className="flex flex-col gap-1.5">
+              <Skeleton className="h-4 w-full motion-reduce:animate-none" />
+              <Skeleton className="h-4 w-2/3 motion-reduce:animate-none" />
+            </div>
+          ) : (
+            <p className="text-text-3">Not read</p>
+          )}
+        </Section>
+      ))}
+    </div>
+  );
+}
+
 /** What the loaded turns of a session hold: AKA's findings and the work done. */
 export const SessionSidePanel = memo(function SessionSidePanel({
   turns,
   hasMore,
+  state,
   onSelectStep,
   linkHref,
   locale,
 }: SessionSidePanelProps) {
   const summary = useMemo(() => summarise(turns), [turns]);
+  if (turns.length === 0 && state !== 'ready') return <Unread state={state} />;
   const { findings, exceptions, files, commits, tools } = summary;
   const noWork = files.length === 0 && commits.length === 0 && tools.length === 0;
 

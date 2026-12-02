@@ -155,6 +155,7 @@ function panel(props: Partial<Parameters<typeof SessionSidePanel>[0]> = {}) {
     <SessionSidePanel
       turns={TURNS}
       hasMore={false}
+      state="ready"
       onSelectStep={() => undefined}
       locale="en-US"
       {...props}
@@ -236,6 +237,30 @@ describe('SessionSidePanel', () => {
   it('says when the loaded turns hold no finding', () => {
     const host = renderPanel({ turns: [turn({ steps: [step({ tool: 'Bash' })] })] });
     expect(section(host, 'AKA').textContent).toContain('No findings in the loaded turns');
+  });
+
+  it('shows placeholders and no all-clear while the first page loads', () => {
+    const host = renderPanel({ turns: [], state: 'loading' });
+    for (const name of ['AKA', 'Work']) {
+      const part = section(host, name);
+      expect(part.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+      expect(part.textContent).not.toMatch(/No (findings|edits)/);
+    }
+  });
+
+  it('says only that the session was not read when the first page failed', () => {
+    const host = renderPanel({ turns: [], state: 'error' });
+    for (const name of ['AKA', 'Work']) {
+      const part = section(host, name);
+      expect(part.querySelector('h3')?.nextElementSibling?.textContent).toBe('Not read');
+      expect(part.children).toHaveLength(2);
+    }
+  });
+
+  it('keeps the turns it holds when a later read fails', () => {
+    const host = renderPanel({ state: 'error' });
+    expect(hasButton(host, 'Card number')).toBe(true);
+    expect(host.textContent).not.toContain('Not read');
   });
 
   it('derives the summary once per turns array', () => {
@@ -428,6 +453,18 @@ describe('the summary beside a transcript', () => {
     transcript({ summary: 'beside', linkHref, loadingMore: false, state: 'loading' });
     expect(linkHref.mock.calls.length).toBe(calls);
     expect(host.querySelector('aside')).not.toBeNull();
+  });
+
+  it('passes the read’s state to the summary while no turn is held', () => {
+    const column = (host: ParentNode) => host.querySelector('aside') ?? host;
+    expect(
+      column(transcript({ summary: 'beside', turns: [], state: 'error' })).textContent,
+    ).toContain('Not read');
+    const loading = column(transcript({ summary: 'beside', turns: [], state: 'loading' }));
+    expect(loading.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+    expect(column(transcript({ summary: 'beside', state: 'error' })).textContent).not.toContain(
+      'Not read',
+    );
   });
 
   it('draws a column only when the summary goes beside the transcript', () => {

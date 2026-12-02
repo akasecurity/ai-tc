@@ -186,7 +186,8 @@ export function SessionTranscriptView({
     bodyRef.current?.focus();
   }, [bodyRef]);
 
-  const panelProps = { turns, hasMore, locale, linkHref };
+  const panelState = turns.length === 0 ? state : 'ready';
+  const panelProps = { turns, hasMore, state: panelState, locale, linkHref };
 
   return (
     <div className="flex h-full min-h-0 min-w-0">

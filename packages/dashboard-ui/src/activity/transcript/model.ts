@@ -1,4 +1,11 @@
-import type { ActionTaken, Harness, TranscriptStep, TranscriptTurn } from '@akasecurity/schema';
+import type {
+  ActionTaken,
+  Harness,
+  Severity,
+  TranscriptFinding,
+  TranscriptStep,
+  TranscriptTurn,
+} from '@akasecurity/schema';
 
 const stepsOf = (turn: TranscriptTurn): TranscriptStep[] =>
   turn.opener === null ? turn.steps : [turn.opener, ...turn.steps];
@@ -194,6 +201,23 @@ const NOTES: Record<ActionTaken, { tone: NoteTone; label: string }> = {
   log: { tone: 'logged', label: 'Logged' },
   allow: { tone: 'allowed', label: 'Allowed' },
 };
+
+// Strongest first.
+const ACTION_ORDER: readonly ActionTaken[] = ['block', 'redact', 'warn', 'log', 'allow'];
+const SEVERITY_ORDER: readonly Severity[] = ['critical', 'high', 'medium', 'low'];
+
+function rank<T>(order: readonly T[], value: T): number {
+  const at = order.indexOf(value);
+  return at < 0 ? order.length : at;
+}
+
+/** Orders findings by action, strongest first, then by severity. */
+export function byStrength(a: TranscriptFinding, b: TranscriptFinding): number {
+  return (
+    rank(ACTION_ORDER, a.action) - rank(ACTION_ORDER, b.action) ||
+    rank(SEVERITY_ORDER, a.severity) - rank(SEVERITY_ORDER, b.severity)
+  );
+}
 
 export function noteOf(action: ActionTaken): { tone: NoteTone; label: string } {
   return NOTES[action];

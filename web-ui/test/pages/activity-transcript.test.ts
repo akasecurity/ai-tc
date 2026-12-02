@@ -717,3 +717,28 @@ describe('a session that grows', () => {
     expect(controls('Retry')).toHaveLength(0);
   });
 });
+
+describe('the session summary', () => {
+  const column = (within: ParentNode) =>
+    within.querySelector('aside[aria-label="Session summary"]');
+  const disclosure = (within: ParentNode) =>
+    [...within.querySelectorAll('button')].filter((b) => b.textContent === 'Session summary');
+
+  it('sits beside the transcript in the inspector only, and folds below that width in both', async () => {
+    show(session('a'), true);
+    await call(0).answer(page(['t1']));
+    const sheet = document.querySelector('[data-slot="sheet-content"]');
+    if (sheet === null) throw new Error('no inspector');
+    expect(column(container)).toBeNull();
+    expect(column(sheet)?.className).toContain('min-[1180px]:flex');
+    expect(disclosure(container)).toHaveLength(1);
+    expect(disclosure(sheet)).toHaveLength(1);
+  });
+
+  it('stacks the session list above the pane below 820 px', () => {
+    show(session('a'));
+    const frame = container.querySelector('[aria-busy]');
+    expect(frame?.className).toMatch(/(^|\s)flex-col(\s|$)/);
+    expect(frame?.className).toContain('min-[820px]:flex-row');
+  });
+});

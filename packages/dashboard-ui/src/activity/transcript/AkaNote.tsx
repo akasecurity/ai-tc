@@ -1,5 +1,5 @@
 'use client';
-import type { ActionTaken, Severity, TranscriptFinding } from '@akasecurity/schema';
+import type { ActionTaken, TranscriptFinding } from '@akasecurity/schema';
 import { Button, cn, type Tone, TONE_PARTS } from '@akasecurity/ui-kit';
 import { useState } from 'react';
 
@@ -16,7 +16,7 @@ import {
   SlashCircleIcon,
 } from '../../shared/icons.tsx';
 import type { BuildActivityLinkHref } from '../AuditTimelineView.tsx';
-import { noteOf, type NoteTone } from './model.ts';
+import { byStrength, noteOf, type NoteTone } from './model.ts';
 import { TEXT_BUTTON } from './parts.tsx';
 
 const TONE_META: Record<NoteTone, { tone: Tone; icon: IconComponent }> = {
@@ -29,43 +29,34 @@ const TONE_META: Record<NoteTone, { tone: Tone; icon: IconComponent }> = {
 
 const MAX_NOTES = 3;
 
-// Strongest first.
-const ACTION_ORDER: readonly ActionTaken[] = ['block', 'redact', 'warn', 'log', 'allow'];
-const SEVERITY_ORDER: readonly Severity[] = ['critical', 'high', 'medium', 'low'];
-
-function rank<T>(order: readonly T[], value: T): number {
-  const at = order.indexOf(value);
-  return at < 0 ? order.length : at;
-}
-
-function byStrength(a: TranscriptFinding, b: TranscriptFinding): number {
-  return (
-    rank(ACTION_ORDER, a.action) - rank(ACTION_ORDER, b.action) ||
-    rank(SEVERITY_ORDER, a.severity) - rank(SEVERITY_ORDER, b.severity)
-  );
-}
-
-/** What AKA did about one finding on a step. */
-export function AkaNote({ finding, href }: { finding: TranscriptFinding; href: string | null }) {
+/** A finding's action in words, in its tone. */
+export function NoteLabel({ action }: { action: ActionTaken }) {
   // An action with no entry is shown by its own name.
-  const note = noteOf(finding.action) as ReturnType<typeof noteOf> | undefined;
+  const note = noteOf(action) as ReturnType<typeof noteOf> | undefined;
   const { tone, icon: Icon } = note
     ? TONE_META[note.tone]
     : { tone: 'neutral' as const, icon: InfoIcon };
   const { fill, text } = TONE_PARTS[tone];
   return (
+    <span
+      data-slot="aka-note-label"
+      className={cn(
+        'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-semibold',
+        fill,
+        text,
+      )}
+    >
+      <Icon aria-hidden focusable={false} className="size-3 shrink-0" />
+      {note?.label ?? action}
+    </span>
+  );
+}
+
+/** What AKA did about one finding on a step. */
+export function AkaNote({ finding, href }: { finding: TranscriptFinding; href: string | null }) {
+  return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-ui text-xs text-text-2">
-      <span
-        data-slot="aka-note-label"
-        className={cn(
-          'inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold',
-          fill,
-          text,
-        )}
-      >
-        <Icon aria-hidden focusable={false} className="size-3 shrink-0" />
-        {note?.label ?? finding.action}
-      </span>
+      <NoteLabel action={finding.action} />
       <span className="min-w-0 wrap-anywhere">{`${finding.name} · ${finding.severity}`}</span>
       {href !== null && (
         <Button

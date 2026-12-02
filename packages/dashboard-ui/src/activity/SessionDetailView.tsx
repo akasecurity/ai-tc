@@ -156,7 +156,11 @@ function AuditRecord(props: RecordProps) {
 }
 
 /** The transcript, the audit timeline or the raw event JSON, as the switch says. */
-function SwitchedRecord({ transcript, ...props }: RecordProps & { transcript: SessionTranscript }) {
+function SwitchedRecord({
+  transcript,
+  summaryBeside,
+  ...props
+}: RecordProps & { transcript: SessionTranscript; summaryBeside: boolean }) {
   const { session, locale, linkHref } = props;
   const [mode, setMode] = useActivityViewMode();
   return (
@@ -183,6 +187,7 @@ function SwitchedRecord({ transcript, ...props }: RecordProps & { transcript: Se
             {...transcript}
             harness={session.harness}
             locale={locale}
+            summary={summaryBeside ? 'beside' : 'collapsed'}
             {...(linkHref ? { linkHref } : {})}
           />
         </div>
@@ -207,6 +212,7 @@ function DetailBody({
   onExpand,
   overlayClose = false,
   transcript,
+  summaryBeside = false,
   renderedAt,
   locale,
 }: {
@@ -218,6 +224,7 @@ function DetailBody({
   onExpand?: () => void;
   overlayClose?: boolean;
   transcript?: SessionTranscript;
+  summaryBeside?: boolean;
   /**
    * The instant this render is measured against, in epoch milliseconds. The host
    * captures one and every relative label below reads it. Required: a view that
@@ -428,6 +435,7 @@ function DetailBody({
         <SwitchedRecord
           session={session}
           transcript={transcript}
+          summaryBeside={summaryBeside}
           locale={locale}
           {...(linkHref ? { linkHref } : {})}
         />
@@ -449,6 +457,7 @@ export function SessionDetailView({
   onExpand,
   overlayClose,
   transcript,
+  summaryBeside,
   renderedAt,
   locale,
 }: {
@@ -480,6 +489,9 @@ export function SessionDetailView({
   /** The session's recorded turns. Given, the view opens on them and offers a
    * switch between the transcript, the audit log and the raw events. */
   transcript?: SessionTranscript;
+  /** Shows the transcript's session summary as a column beside it from 1180 px
+   * wide. Otherwise the summary is a disclosure below 1180 px and absent above. */
+  summaryBeside?: boolean;
   /**
    * The instant this render is measured against, in epoch milliseconds. The host
    * captures one and every relative label below reads it. Required: a view that
@@ -529,6 +541,7 @@ export function SessionDetailView({
       {...(onExpand ? { onExpand } : {})}
       {...(overlayClose ? { overlayClose } : {})}
       {...(transcript ? { transcript } : {})}
+      {...(summaryBeside ? { summaryBeside } : {})}
       renderedAt={renderedAt}
       locale={locale}
     />

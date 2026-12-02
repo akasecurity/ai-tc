@@ -20,6 +20,7 @@ import {
   ruleCategoryMap,
   strongerRedactFallback,
 } from '../../src/zod/policy.ts';
+import { PolicyScriptAttachment, PolicyScriptEntry } from '../../src/zod/policy-script.ts';
 
 describe('DEFAULT_ACTIONS — severity-floor cold-start values', () => {
   it('never hard-enforces (block) or silently rewrites payloads (redact) before onboarding', () => {
@@ -511,6 +512,8 @@ describe('POLICY_BUNDLE_SHAPE_ID tracks the schema it describes', () => {
       ),
       ...Object.keys(ModelPolicy.shape).map((key) => `modelPolicy.${key}`),
       ...Object.keys(CaptureSettings.shape).map((key) => `capture.${key}`),
+      ...Object.keys(PolicyScriptEntry.shape).map((key) => `scripts.${key}`),
+      ...Object.keys(PolicyScriptAttachment.shape).map((key) => `scripts.attachments.${key}`),
     ].sort();
     expect(POLICY_BUNDLE_SHAPE_ID.split(',')).toEqual(expected);
   });

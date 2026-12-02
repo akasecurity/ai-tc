@@ -307,6 +307,8 @@ describe('row mappers (tenant-free local store)', () => {
       contentTruncatedFrom: 90_000,
       // Wire-only, and a raw value: never a stored attribute.
       reviewValues: [{ ruleId: 'core-pii/email', value: 'dev@acme.example' }],
+      // Wire-only: a forwarded capture's script decisions are never stored as attributes.
+      policyScripts: [],
     };
     const event: IngestEvent = {
       id: EVENT,

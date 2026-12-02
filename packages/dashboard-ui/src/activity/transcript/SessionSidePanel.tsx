@@ -1,7 +1,7 @@
 'use client';
 import type { TranscriptTurn } from '@akasecurity/schema';
 import { Button, cn, Skeleton } from '@akasecurity/ui-kit';
-import { memo, type ReactNode, useId, useMemo } from 'react';
+import { memo, type ReactNode, useId, useMemo, useState } from 'react';
 
 import { formatNumber } from '../../lib/numberFormat.ts';
 import { ArrowUpRightIcon, ShieldCheckIcon } from '../../shared/icons.tsx';
@@ -22,6 +22,7 @@ export interface SessionSidePanelProps {
 }
 
 const PARTIAL = 'From the turns loaded so far';
+const MAX_GROUPS = 20;
 const HEADING = 'text-label font-semibold uppercase tracking-wider text-text-3';
 const SUBHEADING = 'text-xs font-semibold text-text-2';
 
@@ -99,8 +100,11 @@ export const SessionSidePanel = memo(function SessionSidePanel({
   locale,
 }: SessionSidePanelProps) {
   const summary = useMemo(() => summarise(turns), [turns]);
+  const [allGroups, setAllGroups] = useState(false);
   if (turns.length === 0 && state !== 'ready') return <Unread state={state} />;
   const { findings, exceptions, files, commits, tools } = summary;
+  const shown = allGroups ? findings : findings.slice(0, MAX_GROUPS);
+  const hidden = findings.length - shown.length;
   const noWork = files.length === 0 && commits.length === 0 && tools.length === 0;
 
   return (
@@ -109,44 +113,68 @@ export const SessionSidePanel = memo(function SessionSidePanel({
         {findings.length === 0 && exceptions.length === 0 ? (
           <p className="text-text-3">No findings in the loaded turns</p>
         ) : (
-          <ul className="flex flex-col gap-2">
-            {findings.map(({ finding, stepId }) => {
-              const href = linkHref?.('detections', finding.findingId) ?? null;
-              return (
-                <li
-                  key={`${stepId} ${finding.findingId}`}
-                  className="flex flex-wrap items-center gap-x-2 gap-y-1"
-                >
-                  <NoteLabel action={finding.action} />
-                  <StepButton stepId={stepId} onSelectStep={onSelectStep}>
-                    {finding.name}
-                  </StepButton>
-                  <span className="text-text-3">{`· ${finding.severity}`}</span>
-                  {href !== null && (
-                    <Button
-                      asChild
-                      variant="link"
-                      tone="primary"
-                      className="text-xs focus-visible:outline-hidden"
+          <>
+            {shown.length > 0 && (
+              <ul className="flex flex-col gap-2">
+                {shown.map(({ finding, stepId, count }) => {
+                  const href = linkHref?.('detections', finding.findingId) ?? null;
+                  return (
+                    <li
+                      key={`${stepId} ${finding.findingId}`}
+                      className="flex flex-wrap items-center gap-x-2 gap-y-1"
                     >
-                      <a href={href}>
-                        Open finding
-                        <ArrowUpRightIcon aria-hidden focusable={false} />
-                      </a>
-                    </Button>
-                  )}
-                </li>
-              );
-            })}
-            {exceptions.map(({ stepId, turn }) => (
-              <li key={`exception ${stepId}`} className="flex items-center gap-1.5">
-                <ShieldCheckIcon aria-hidden focusable={false} className="size-3 shrink-0" />
-                <StepButton stepId={stepId} onSelectStep={onSelectStep}>
-                  {`An exception applied, turn ${formatNumber(turn, locale)}`}
-                </StepButton>
-              </li>
-            ))}
-          </ul>
+                      <NoteLabel action={finding.action} />
+                      <StepButton stepId={stepId} onSelectStep={onSelectStep}>
+                        {finding.name}
+                      </StepButton>
+                      {count > 1 && (
+                        <span className="tabular-nums text-text-2">{`×${formatNumber(count, locale)}`}</span>
+                      )}
+                      <span className="text-text-3">{`· ${finding.severity}`}</span>
+                      {href !== null && (
+                        <Button
+                          asChild
+                          variant="link"
+                          tone="primary"
+                          className="text-xs focus-visible:outline-hidden"
+                        >
+                          <a href={href}>
+                            Open finding
+                            <ArrowUpRightIcon aria-hidden focusable={false} />
+                          </a>
+                        </Button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {hidden > 0 && (
+              <div>
+                <button
+                  type="button"
+                  className={TEXT_BUTTON}
+                  onClick={() => {
+                    setAllGroups(true);
+                  }}
+                >
+                  {`and ${formatNumber(hidden, locale)} more`}
+                </button>
+              </div>
+            )}
+            {exceptions.length > 0 && (
+              <ul className="flex flex-col gap-2">
+                {exceptions.map(({ stepId, turn }) => (
+                  <li key={`exception ${stepId}`} className="flex items-center gap-1.5">
+                    <ShieldCheckIcon aria-hidden focusable={false} className="size-3 shrink-0" />
+                    <StepButton stepId={stepId} onSelectStep={onSelectStep}>
+                      {`An exception applied, turn ${formatNumber(turn, locale)}`}
+                    </StepButton>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
         )}
       </Section>
 

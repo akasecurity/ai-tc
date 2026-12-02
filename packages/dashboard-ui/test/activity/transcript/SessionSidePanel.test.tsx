@@ -67,7 +67,7 @@ const TURNS: TranscriptTurn[] = [
             action: 'block',
             severity: 'critical',
           }),
-          finding({ findingId: 'f-mask', name: 'Email address', action: 'redact' }),
+          finding({ findingId: 'f-mask-2', name: 'Email address', action: 'redact' }),
         ],
       }),
     ],
@@ -75,24 +75,47 @@ const TURNS: TranscriptTurn[] = [
 ];
 
 describe('summarise', () => {
-  it('lists every finding of the loaded turns once per step, strongest action first', () => {
+  it('groups findings by rule name, action and severity, strongest action first', () => {
     const { findings } = summarise(TURNS);
-    expect(findings.map((f) => [f.finding.findingId, f.stepId])).toEqual([
-      ['f-block-2', 'b4'],
-      ['f-block', 'b2'],
-      ['f-mask', 'b2'],
-      ['f-mask', 'b4'],
-      ['f-log', 'u1'],
+    expect(findings.map((f) => [f.finding.findingId, f.stepId, f.count])).toEqual([
+      ['f-block-2', 'b4', 1],
+      ['f-block', 'b2', 1],
+      ['f-mask', 'b2', 2],
+      ['f-log', 'u1', 1],
     ]);
   });
 
-  it('keeps position order among findings of the same action and severity', () => {
-    const same = (id: string) => finding({ findingId: id, action: 'warn', severity: 'high' });
+  it('orders groups of the same action and severity by first position', () => {
+    const warn = (id: string, name: string) =>
+      finding({ findingId: id, name, action: 'warn', severity: 'high' });
     const { findings } = summarise([
-      turn({ id: 'a', steps: [step({ id: 's1', findings: [same('one')] })] }),
-      turn({ id: 'b', steps: [step({ id: 's2', findings: [same('two'), same('three')] })] }),
+      turn({ id: 'a', steps: [step({ id: 's1', findings: [warn('one', 'B rule')] })] }),
+      turn({
+        id: 'b',
+        steps: [step({ id: 's2', findings: [warn('two', 'A rule'), warn('three', 'B rule')] })],
+      }),
     ]);
-    expect(findings.map((f) => f.finding.findingId)).toEqual(['one', 'two', 'three']);
+    expect(findings.map((f) => [f.finding.findingId, f.count])).toEqual([
+      ['one', 2],
+      ['two', 1],
+    ]);
+  });
+
+  it('keeps a rule apart when its action or severity differs', () => {
+    const { findings } = summarise([
+      turn({
+        steps: [
+          step({
+            findings: [
+              finding({ findingId: 'a', action: 'block' }),
+              finding({ findingId: 'b', action: 'warn' }),
+              finding({ findingId: 'c', action: 'warn', severity: 'high' }),
+            ],
+          }),
+        ],
+      }),
+    ]);
+    expect(findings.map((f) => f.finding.findingId)).toEqual(['a', 'c', 'b']);
   });
 
   it('lists each edited file once, in the order first seen, with its first step', () => {
@@ -185,12 +208,52 @@ describe('SessionSidePanel', () => {
     expect(rows).toEqual([
       expect.stringMatching(/^Blocked\s*Card number\s*· critical/),
       expect.stringMatching(/^Blocked\s*Cloud key\s*· high/),
-      expect.stringMatching(/^Masked\s*Email address\s*· medium/),
-      expect.stringMatching(/^Masked\s*Email address\s*· medium/),
+      expect.stringMatching(/^Masked\s*Email address\s*×2\s*· medium/),
       expect.stringMatching(/^Logged\s*Hostname\s*· low/),
       'An exception applied, turn 1',
       'An exception applied, turn 2',
     ]);
+  });
+
+  it('shows one row for many findings of one rule, counted in the locale', () => {
+    const many = Array.from({ length: 300 }, (_, i) =>
+      step({ id: `m${String(i)}`, findings: [finding({ findingId: `x${String(i)}` })] }),
+    );
+    const onSelectStep = vi.fn();
+    const host = renderPanel({ turns: [turn({ steps: many })], locale: 'de-DE', onSelectStep });
+    const rows = section(host, 'AKA').querySelectorAll('li');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.textContent).toContain('×300');
+    act(() => {
+      buttonNamed(host, 'Email address').click();
+    });
+    expect(onSelectStep).toHaveBeenCalledWith('m0');
+
+    const more = Array.from({ length: 1200 }, (_, i) => finding({ findingId: `y${String(i)}` }));
+    const counted = renderPanel({
+      turns: [turn({ steps: [step({ findings: more })] })],
+      locale: 'de-DE',
+    });
+    expect(section(counted, 'AKA').textContent).toContain('×1.200');
+  });
+
+  it('shows the first 20 groups and the rest on request', () => {
+    const rules = Array.from({ length: 25 }, (_, i) =>
+      step({
+        id: `g${String(i)}`,
+        findings: [finding({ findingId: `r${String(i)}`, name: `Rule ${String(i)}` })],
+      }),
+    );
+    const host = renderPanel({ turns: [turn({ steps: rules })] });
+    const rows = () => [...section(host, 'AKA').querySelectorAll('li')];
+    expect(rows()).toHaveLength(20);
+    expect(hasButton(host, 'Rule 19')).toBe(true);
+    expect(hasButton(host, 'Rule 20')).toBe(false);
+    act(() => {
+      buttonNamed(host, 'and 5 more').click();
+    });
+    expect(rows()).toHaveLength(25);
+    expect(hasButton(host, 'and 5 more')).toBe(false);
   });
 
   it('links a finding only where the host gives a link', () => {
@@ -199,7 +262,7 @@ describe('SessionSidePanel', () => {
     );
     const aka = section(renderPanel({ linkHref }), 'AKA');
     const links = [...aka.querySelectorAll('a')].map((a) => a.getAttribute('href'));
-    expect(links).toEqual(['/f/f-block-2', '/f/f-block', '/f/f-mask', '/f/f-mask']);
+    expect(links).toEqual(['/f/f-block-2', '/f/f-block', '/f/f-mask']);
     expect(linkHref).toHaveBeenCalledWith('detections', 'f-log');
     expect(section(renderPanel(), 'AKA').querySelectorAll('a')).toHaveLength(0);
   });

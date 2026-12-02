@@ -3,8 +3,11 @@ import type { TranscriptFinding, TranscriptStep, TranscriptTurn } from '@akasecu
 import { byStrength } from './model.ts';
 
 export interface SessionSummary {
-  /** One entry per finding on each step, strongest action first. */
-  findings: { finding: TranscriptFinding; stepId: string }[];
+  /**
+   * Findings grouped by rule name, action and severity, each with its first
+   * finding and step: strongest action first, then severity, then first seen.
+   */
+  findings: { finding: TranscriptFinding; stepId: string; count: number }[];
   /** The steps an exception applied to, in order, with their turn's number from 1. */
   exceptions: { stepId: string; turn: number }[];
   /** Each edited file once, with the first step that edited it. */
@@ -37,10 +40,21 @@ export function summarise(turns: readonly TranscriptTurn[]): SessionSummary {
   const files: SessionSummary['files'] = [];
   const commits: SessionSummary['commits'] = [];
   const counts = new Map<string, number>();
+  const groups = new Map<string, SessionSummary['findings'][number]>();
   const seenFiles = new Set<string>();
 
   for (const [step, turn] of stepsIn(turns)) {
-    for (const finding of step.findings) findings.push({ finding, stepId: step.id });
+    for (const finding of step.findings) {
+      const key = JSON.stringify([finding.name, finding.action, finding.severity]);
+      const group = groups.get(key);
+      if (group === undefined) {
+        const created = { finding, stepId: step.id, count: 1 };
+        groups.set(key, created);
+        findings.push(created);
+      } else {
+        group.count += 1;
+      }
+    }
     if (step.exceptionApplied) exceptions.push({ stepId: step.id, turn });
     if (step.kind === 'edit' && step.filePath !== null && !seenFiles.has(step.filePath)) {
       seenFiles.add(step.filePath);

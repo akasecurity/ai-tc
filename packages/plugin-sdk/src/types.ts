@@ -151,6 +151,8 @@ export interface CaptureResult {
   // What each policy script did for a finding in this capture, including a script that gave no
   // answer. Absent when no script was attached to a finding.
   policyScripts?: PolicyScriptDecision[];
+  // How many of those records the capture left out to stay within what an event carries.
+  policyScriptsDropped?: number;
 }
 
 // AkaPluginAdapter signature

@@ -35,7 +35,15 @@ export interface PolicyScriptOptions {
   /** The public keys, by id, that script entries are verified against. */
   keys: PolicyScriptKeySet;
   sandbox: PolicyScriptSandbox;
+  /** A monotonic clock in milliseconds; `performance.now` when omitted. */
+  now?: () => number;
 }
+
+/**
+ * What the step may wait on a sandbox that has to start its worker first, beyond the script time a
+ * capture is allowed. Past the sum, no further script runs for that capture.
+ */
+export const POLICY_SCRIPT_START_ALLOWANCE_MS = 1_500;
 
 interface Loaded {
   entry: PolicyScriptEntry;
@@ -47,6 +55,16 @@ interface Loaded {
         'unsigned' | 'bad_signature' | 'unknown_key' | 'revoked_key'
       >
     | undefined;
+}
+
+/** What one capture has spent on scripts, and whether the sandbox has given up for it. */
+export interface ScriptBudget {
+  /** Time the scripts themselves took. */
+  spentMs: number;
+  /** When the step began, on the options' clock. */
+  startedAt: number;
+  /** Set once the sandbox could not run a script, so the rest are not tried. */
+  unavailable: boolean;
 }
 
 /** One script's answer for one finding, before the final action is known. */
@@ -63,8 +81,10 @@ export interface PolicyScripts {
   answer(
     finding: { ruleId: string; category: string },
     context: PolicyScriptContext,
-    budget: { spentMs: number },
+    budget: ScriptBudget,
   ): Promise<ScriptAnswer[]>;
+  /** A fresh budget for one capture. */
+  budget(): ScriptBudget;
   /** Whether any script is attached to the finding's rule or category. */
   appliesTo(finding: { ruleId: string; category: string }): boolean;
 }
@@ -98,11 +118,16 @@ export function loadPolicyScripts(
     loaded.push({ entry, attachments, refusal: verdict.ok ? undefined : verdict.reason });
   }
 
+  const now = options.now ?? (() => performance.now());
+  const stepMs = POLICY_SCRIPT_LIMITS.captureMs + POLICY_SCRIPT_START_ALLOWANCE_MS;
+
   const applicable = (finding: { ruleId: string; category: string }): Loaded[] =>
     loaded.filter((script) => script.attachments.some((a) => attaches(a, finding)));
 
   return {
     appliesTo: (finding) => applicable(finding).length > 0,
+
+    budget: () => ({ spentMs: 0, startedAt: now(), unavailable: false }),
 
     async answer(finding, context, budget) {
       const answers: ScriptAnswer[] = [];
@@ -113,13 +138,21 @@ export function loadPolicyScripts(
           answers.push({ ...base, result: script.refusal });
           continue;
         }
-        if (budget.spentMs >= POLICY_SCRIPT_LIMITS.captureMs) {
+        if (budget.unavailable) {
+          answers.push({ ...base, result: 'sandbox_unavailable' });
+          continue;
+        }
+        if (
+          budget.spentMs >= POLICY_SCRIPT_LIMITS.captureMs ||
+          now() - budget.startedAt >= stepMs
+        ) {
           answers.push({ ...base, result: 'budget' });
           continue;
         }
         const run = await options.sandbox.run(script.entry.source, context);
         budget.spentMs += run.durationMs;
         if (!run.ok) {
+          if (run.reason === 'sandbox_unavailable') budget.unavailable = true;
           answers.push({ ...base, result: run.reason });
           continue;
         }

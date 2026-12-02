@@ -1,63 +1,73 @@
-import { copyFileSync, mkdtempSync, readdirSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { execFile } from 'node:child_process';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 
-import { createSandbox } from '@akasecurity/sandbox';
 import { build, type Options } from 'tsup';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { removeTree } from '../../../test/helpers/remove-tree.ts';
+import { shipInterpreterFile } from '../src/ship-interpreter.ts';
 import config from '../tsup.config.ts';
 
 const WORKER_ENTRY = 'script-worker';
+const PROBE = join(import.meta.dirname, 'helpers', 'policy-script-probe.ts');
 
-// A plugin ships as scripts with no node_modules beside them, so the worker that runs a policy
-// script has to carry its interpreter, and the interpreter's WebAssembly file has to sit next to it.
-describe('the policy script worker in the plugin build', () => {
+interface ProbeOutput {
+  run: { ok: boolean; reason?: string; value?: unknown };
+  elapsedMs: number;
+}
+
+// A plugin ships as scripts with no node_modules beside them. The sandbox the hooks build with no
+// options has to find its worker and the interpreter's WebAssembly file next to the script that is
+// running, so the probe is built into a scripts directory beside the worker and run from there.
+describe('the policy script sandbox in a hook output directory', () => {
   const dirs: string[] = [];
   afterAll(() => {
     for (const dir of dirs) removeTree(dir);
   });
 
-  it('runs a script from a built worker and its interpreter file, beside nothing else', async () => {
+  async function built(options: { shipInterpreter: boolean }): Promise<string> {
     const { entry, ...shared } = config as Options & { entry: Record<string, string> };
-    const source = entry[WORKER_ENTRY];
-    if (source === undefined) throw new Error(`tsup.config.ts has no ${WORKER_ENTRY} entry`);
-
-    const dir = mkdtempSync(join(tmpdir(), 'aka-script-worker-'));
+    const worker = entry[WORKER_ENTRY];
+    if (worker === undefined) throw new Error(`tsup.config.ts has no ${WORKER_ENTRY} entry`);
+    const dir = mkdtempSync(join(tmpdir(), 'aka-script-hook-'));
     dirs.push(dir);
+    const outDir = join(dir, 'scripts');
     await build({
       ...shared,
       config: false,
-      entry: { [WORKER_ENTRY]: source },
-      outDir: join(dir, 'scripts'),
-      onSuccess: () => Promise.resolve(),
+      entry: { [WORKER_ENTRY]: worker, 'policy-script-probe': PROBE },
+      outDir,
+      onSuccess: () => {
+        if (options.shipInterpreter) shipInterpreterFile(outDir);
+        return Promise.resolve();
+      },
       silent: true,
     });
-    const wasm = createRequire(
-      new URL('../../../packages/sandbox/package.json', import.meta.url),
-    ).resolve('@jitl/quickjs-wasmfile-release-sync/wasm');
-    copyFileSync(wasm, join(dir, 'scripts', 'quickjs.wasm'));
-    expect(readdirSync(join(dir, 'scripts')).sort()).toEqual(['quickjs.wasm', 'script-worker.js']);
+    return outDir;
+  }
 
-    const sandbox = createSandbox({
-      workerUrl: pathToFileURL(join(dir, 'scripts', 'script-worker.js')),
-      wasmUrl: pathToFileURL(join(dir, 'scripts', 'quickjs.wasm')),
-      pool: { startupTimeoutMs: 60_000, queueWaitMs: 60_000 },
-      limits: { wallClockMs: 60_000 },
-    });
-    try {
-      expect(
-        await sandbox.run({
-          source: 'function run(ctx) { return { action: "warn", from: ctx.n }; }',
-          entry: 'run',
-          args: [{ n: 4 }],
-        }),
-      ).toMatchObject({ status: 'ok', value: { action: 'warn', from: 4 } });
-    } finally {
-      await sandbox.close();
-    }
+  const probe = async (outDir: string, limits: object): Promise<ProbeOutput> => {
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      [join(outDir, 'policy-script-probe.js'), JSON.stringify(limits)],
+      { cwd: join(outDir, '..', '..') },
+    );
+    return JSON.parse(stdout) as ProbeOutput;
+  };
+
+  it('runs a script with no options, from a bundle that has only what the build ships', async () => {
+    const outDir = await built({ shipInterpreter: true });
+    const { run } = await probe(outDir, { wallClockMs: 30_000 });
+    expect(run).toMatchObject({ ok: true, value: { action: 'warn', n: 4 } });
+  }, 120_000);
+
+  it('reports the sandbox unavailable, and quickly, when the interpreter file was not shipped', async () => {
+    const outDir = await built({ shipInterpreter: false });
+    const { run, elapsedMs } = await probe(outDir, { wallClockMs: 30_000 });
+    expect(run).toMatchObject({ ok: false, reason: 'sandbox_unavailable' });
+    expect(elapsedMs).toBeLessThan(4_000);
   }, 120_000);
 });

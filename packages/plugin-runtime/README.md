@@ -21,8 +21,17 @@ recorded for them.
   the fixed policy decides. A script that throws, times out, returns something that is not a result,
   exceeds memory, is refused, or cannot run because the sandbox is unavailable is recorded with that
   reason, and the fixed policy applies.
-- One run has 50 ms of wall clock and one capture has 200 ms of script time; findings after that
-  are recorded as `budget`. The worker starts once per process and is not counted in either.
+- The finding's value reaches a script only as its masked preview, the same one the dashboard
+  shows, and never as the raw text. The record holds at most 64 entries; `policyScriptsDropped`
+  says how many a larger capture left out.
+- One run has 50 ms and a capture has 200 ms of script time. Findings after that are recorded as
+  `budget`. Time is charged for every run, failed ones included. The whole step also stops after
+  1.7 s of wall clock, which is the 200 ms plus what a worker may take to start. A sandbox that
+  cannot run a script is tried once per capture: the rest of its findings are recorded as
+  `sandbox_unavailable` without another attempt.
+- A run past its wall clock counts as the script's overrun only once its thread has used the whole
+  limit on a CPU. A script that is merely slowed by a busy machine is given more time, and one
+  that never gets the CPU is recorded as `sandbox_unavailable`.
 - A bundled plugin ships `script-worker.js` and `quickjs.wasm` beside its hook scripts; run from
   source, the sandbox package finds both itself.
 
@@ -41,5 +50,6 @@ the one CPU. 30 samples each, node 24, linux/x64, a 2.3 GHz Xeon with 4 CPUs:
 
 Worker start is the one large cost and is paid once per hook process that has an attached script
 to run. The start has 1.5 s before the host decides without scripts, and the hook's own timeout is
-10 s. A run that goes past its wall clock on a starved CPU is not charged to the script (see the
-sandbox package), so the 50 ms limit held on the contended CPU: no honest script was ended.
+10 s. Under heavier load (ten busy loops on four CPUs) 3 of 20 runs of a script that returns at once
+were ended as timeouts when the overrun was judged by 30% of the wall clock on a CPU; judging it by
+the whole limit gave 0 of 60, and a loop in one native call was still ended at its wall clock.

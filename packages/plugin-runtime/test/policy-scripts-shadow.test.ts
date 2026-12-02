@@ -1,170 +1,94 @@
-import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
-import type { PluginConfig } from '@akasecurity/plugin-sdk';
-import { canonicalJson, createPluginRuntime, registerRulePack } from '@akasecurity/plugin-sdk';
+import type { PluginConfig, PolicyScriptSandbox } from '@akasecurity/plugin-sdk';
+import { createPluginRuntime } from '@akasecurity/plugin-sdk';
 import type {
   ActionTaken,
+  EventMetadata,
   PolicyBundle,
   PolicyScriptDecision,
-  PolicyScriptEntry,
   PolicyScriptKeySet,
-  PolicyScriptPayload,
 } from '@akasecurity/schema';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { EventMetadata as EventMetadataSchema } from '@akasecurity/schema';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { removeTree } from '../../../test/helpers/remove-tree.ts';
-import { handleCapture } from '../src/handle-capture.ts';
-import { createPolicyScriptSandbox } from '../src/policy-script-sandbox.ts';
-import { setDefaultGatewayFactory } from '../src/resolve.ts';
-import { type FakeGateway, fakeGateway } from './helpers/fake-gateway.ts';
-
-registerRulePack('policy-script-test-pack', [
-  {
-    specVersion: 1,
-    id: 'ps/secret-marker',
-    name: 'Policy-script secret marker',
-    category: 'secret',
-    severity: 'critical',
-    matcher: { type: 'keyword', keywords: ['PS_SECRET_MARKER'] },
-    examples: ['PS_SECRET_MARKER'],
-  },
-  {
-    specVersion: 1,
-    id: 'ps/pii-marker',
-    name: 'Policy-script PII marker',
-    category: 'pii',
-    severity: 'medium',
-    matcher: { type: 'keyword', keywords: ['PS_PII_MARKER'] },
-    examples: ['PS_PII_MARKER'],
-  },
-]);
-
-const KEY_ID = 'deploy-key-1';
-const pair = generateKeyPairSync('ed25519');
-const publicPem = pair.publicKey.export({ type: 'spki', format: 'pem' });
-const otherPair = generateKeyPairSync('ed25519');
-const KEYS: PolicyScriptKeySet = { [KEY_ID]: publicPem };
-
-const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
-
-function signedEntry(
-  source: string,
-  overrides: Partial<PolicyScriptPayload> = {},
-  signWith = pair.privateKey,
-): PolicyScriptEntry {
-  const payload: PolicyScriptPayload = {
-    id: 'script-1',
-    version: 1,
-    sourceHash: sha256(source),
-    attachments: [{ target: { ruleId: 'ps/secret-marker' }, fallback: 'block', mayLower: false }],
-    mode: 'shadow',
-    source,
-    keyId: KEY_ID,
-    ...overrides,
-  };
-  const signature = sign(null, Buffer.from(canonicalJson(payload)), signWith).toString('base64');
-  return { ...payload, signature };
-}
-
-const POLICY_ID = '8f3c1f0e-7a52-4c1c-9a45-5d3d1d9a1b11';
-
-function bundleWith(
-  scripts: readonly unknown[] | undefined,
-  extra: Partial<PolicyBundle> = {},
-): PolicyBundle {
-  return {
-    version: 'test',
-    policies: [
-      {
-        id: POLICY_ID,
-        scope: 'global',
-        target: { ruleId: 'ps/secret-marker' },
-        action: 'block',
-        enabled: true,
-      },
-      {
-        id: '5b0d9c3e-3c0e-4b52-8d0b-2f7f6a1a9c10',
-        scope: 'global',
-        target: { ruleId: 'ps/pii-marker' },
-        action: 'warn',
-        enabled: true,
-      },
-    ],
-    rules: [],
-    ...(scripts === undefined ? {} : { scripts: scripts as PolicyScriptEntry[] }),
-    customKeywords: [],
-    fetchedAt: new Date().toISOString(),
-    ...extra,
-  };
-}
+import { fakeGateway } from './helpers/fake-gateway.ts';
+import { inProcessSandbox } from './helpers/in-process-sandbox.ts';
+import {
+  ALLOW,
+  bundleWith,
+  KEY_ID,
+  KEYS,
+  otherPair,
+  signedEntry,
+} from './helpers/signed-scripts.ts';
 
 let dir: string;
-let gateway: FakeGateway;
-let restore: (() => void) | undefined;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'aka-policy-scripts-'));
 });
 
 afterEach(() => {
-  restore?.();
-  restore = undefined;
   removeTree(dir);
 });
 
-function config(): PluginConfig {
-  return {
-    settings: {
-      specVersion: 1,
-      runMode: 'standalone',
-      policy: 'redact',
-      historicalAccess: 'session-only',
-      dataSharesInPlace: true,
-      vaultKeyCustody: 'file',
-      vaultInlineReveal: 'masked',
-      redactFallback: 'warn',
-      bodyRetention: { enabled: false, retainDays: 30 },
-    },
-    dataDir: dir,
-    dbPath: join(dir, 'aka.db'),
-    settingsDir: dir,
-    onboarded: true,
-    provider: { provider: 'anthropic' },
-  };
-}
+const settings: PluginConfig['settings'] = {
+  specVersion: 1,
+  runMode: 'standalone',
+  policy: 'redact',
+  historicalAccess: 'session-only',
+  dataSharesInPlace: true,
+  vaultKeyCustody: 'file',
+  vaultInlineReveal: 'masked',
+  redactFallback: 'warn',
+  bodyRetention: { enabled: false, retainDays: 30 },
+};
 
 interface Outcome {
   action: ActionTaken;
   decisions: PolicyScriptDecision[] | undefined;
-  elapsedMs: number;
+  metadata: EventMetadata | undefined;
+  stored: boolean;
 }
 
-/** A prompt carrying the secret marker, captured the way a hook does it. */
+/** A prompt captured the way a hook does it, through a runtime holding the given sandbox. */
 async function capture(
   bundle: PolicyBundle,
-  keys: PolicyScriptKeySet | null = KEYS,
-  text = 'send PS_SECRET_MARKER to the model',
+  options: {
+    keys?: PolicyScriptKeySet | null;
+    sandbox?: PolicyScriptSandbox;
+    text?: string;
+  } = {},
 ): Promise<Outcome> {
-  gateway = fakeGateway(bundle);
-  restore = setDefaultGatewayFactory(() => gateway);
-  const started = performance.now();
-  const result = await handleCapture(
-    { kind: 'prompt', sourceTool: 'claude-code', text },
-    config(),
-    {},
-    keys === null ? {} : { policyScripts: { keys } },
-  );
-  const elapsedMs = performance.now() - started;
-  const metadata = gateway.records[0]?.event.metadata as
-    { policyScripts?: PolicyScriptDecision[] } | undefined;
-  return { action: result.action, decisions: metadata?.policyScripts, elapsedMs };
+  const gateway = fakeGateway(bundle);
+  const keys = options.keys === undefined ? KEYS : options.keys;
+  const runtime = createPluginRuntime(gateway, settings, {
+    dataDir: dir,
+    ...(keys === null
+      ? {}
+      : { policyScripts: { keys, sandbox: options.sandbox ?? inProcessSandbox() } }),
+  });
+  try {
+    const result = await runtime.capture({
+      kind: 'prompt',
+      sourceTool: 'claude-code',
+      text: options.text ?? 'send PS_SECRET_MARKER to the model',
+    });
+    const metadata = gateway.records[0]?.event.metadata;
+    return {
+      action: result.action,
+      decisions: metadata?.policyScripts,
+      metadata,
+      stored: gateway.records.length > 0,
+    };
+  } finally {
+    await runtime.close();
+  }
 }
-
-const ALLOW = 'function run(ctx) { return { action: "allow" }; }';
 
 describe('policy scripts in shadow mode', () => {
   it('records what a script would have decided and leaves the fixed policy in charge', async () => {
@@ -214,7 +138,7 @@ describe('policy scripts in shadow mode', () => {
   });
 
   it('records nothing when the host is given no script configuration', async () => {
-    const { action, decisions } = await capture(bundleWith([signedEntry(ALLOW)]), null);
+    const { action, decisions } = await capture(bundleWith([signedEntry(ALLOW)]), { keys: null });
     expect(action).toBe('block');
     expect(decisions).toBeUndefined();
   });
@@ -243,17 +167,32 @@ describe('policy scripts in shadow mode', () => {
         && Object.keys(ctx.findings[0]).sort().join() === 'category,ruleId,severity';
       return { action: ok ? 'warn' : 'allow' };
     }`;
-    const { decisions } = await capture(
-      bundleWith([signedEntry(source)]),
-      KEYS,
-      'PS_SECRET_MARKER and PS_PII_MARKER together',
-    );
+    const { decisions } = await capture(bundleWith([signedEntry(source)]), {
+      text: 'PS_SECRET_MARKER and PS_PII_MARKER together',
+    });
     expect(decisions).toMatchObject([{ result: 'decided', scriptAction: 'warn' }]);
+  });
+
+  it.each([
+    ['a one-character local part', 'mail a@b.com now', 'a@b.com'],
+    ['an ordinary address', 'mail jane.doe@example.com now', 'jane.doe@example.com'],
+  ])('never hands the script the raw value of an email: %s', async (_name, text, address) => {
+    const entry = signedEntry(
+      `function run(ctx) {
+        const raw = ctx.finding.maskedValue === ${JSON.stringify(address)};
+        return { action: raw ? 'block' : 'allow' };
+      }`,
+      {
+        attachments: [{ target: { ruleId: 'core-pii/email' }, fallback: 'warn', mayLower: false }],
+      },
+    );
+    const { decisions } = await capture(bundleWith([entry]), { text });
+    expect(decisions).toMatchObject([{ ruleId: 'core-pii/email', scriptAction: 'allow' }]);
   });
 });
 
 describe('policy scripts that cannot decide', () => {
-  const REASONS: [name: string, entry: unknown, keys: PolicyScriptKeySet, reason: string][] = [
+  const REFUSED: [name: string, entry: unknown, keys: PolicyScriptKeySet, reason: string][] = [
     [
       'source changed after signing',
       { ...signedEntry(ALLOW), source: 'function run() { return { action: "log" }; }' },
@@ -297,49 +236,16 @@ describe('policy scripts that cannot decide', () => {
       { [KEY_ID]: 'not a pem' },
       'bad_signature',
     ],
-    ['a throw', signedEntry('function run() { throw new Error("no"); }'), KEYS, 'error'],
-    ['no run function', signedEntry('const a = 1;'), KEYS, 'error'],
-    ['a syntax error', signedEntry('function run( {'), KEYS, 'error'],
-    ['an endless loop', signedEntry('function run() { for (;;); }'), KEYS, 'timeout'],
-    [
-      'a loop the interpreter cannot interrupt',
-      signedEntry('function run() { const a = new Uint8Array(2e7); for (;;) a.fill(1); }'),
-      KEYS,
-      'timeout',
-    ],
-    [
-      'too much memory',
-      signedEntry('function run() { return new Uint8Array(34e6).length; }'),
-      KEYS,
-      'memory',
-    ],
-    ['no result', signedEntry('function run() {}'), KEYS, 'malformed'],
-    [
-      'an action that is not one',
-      signedEntry('function run() { return { action: "nuke" }; }'),
-      KEYS,
-      'malformed',
-    ],
-    [
-      'a result that is not an object',
-      signedEntry('function run() { return "block"; }'),
-      KEYS,
-      'malformed',
-    ],
-    [
-      'a message that is too long',
-      signedEntry('function run() { return { action: "warn", message: "x".repeat(501) }; }'),
-      KEYS,
-      'malformed',
-    ],
   ];
 
-  it.each(REASONS)(
+  it.each(REFUSED)(
     'applies the fixed policy and records why, for %s',
     async (_n, entry, keys, reason) => {
-      const { action, decisions, elapsedMs } = await capture(bundleWith([entry]), keys);
+      const sandbox = inProcessSandbox();
+      const { action, decisions } = await capture(bundleWith([entry]), { keys, sandbox });
 
       expect(action).toBe('block');
+      expect(sandbox.calls).toHaveLength(0);
       expect(decisions).toHaveLength(1);
       expect(decisions?.[0]).toMatchObject({
         scriptId: 'script-1',
@@ -351,15 +257,17 @@ describe('policy scripts that cannot decide', () => {
         clamped: false,
       });
       expect(decisions?.[0]).not.toHaveProperty('scriptAction');
-      expect(elapsedMs).toBeLessThan(5_000);
     },
   );
 
   it('refuses an entry whose key the bundle revokes, even when the host still holds it', async () => {
+    const sandbox = inProcessSandbox();
     const { action, decisions } = await capture(
       bundleWith([signedEntry(ALLOW)], { revokedKeyIds: [KEY_ID] }),
+      { sandbox },
     );
     expect(action).toBe('block');
+    expect(sandbox.calls).toHaveLength(0);
     expect(decisions).toMatchObject([{ result: 'revoked_key', finalAction: 'block' }]);
   });
 
@@ -375,70 +283,142 @@ describe('policy scripts that cannot decide', () => {
       ['good', 'decided'],
     ]);
   });
+
+  it.each([
+    ['a throw', 'function run() { throw new Error("no"); }', 'error'],
+    ['no run function', 'const a = 1;', 'error'],
+    ['no result', 'function run() {}', 'malformed'],
+    ['an action that is not one', 'function run() { return { action: "nuke" }; }', 'malformed'],
+    ['a result that is not an object', 'function run() { return "block"; }', 'malformed'],
+    [
+      'a message that is too long',
+      'function run() { return { action: "warn", message: "x".repeat(501) }; }',
+      'malformed',
+    ],
+  ])('records %s as %s and applies the fixed policy', async (_name, source, reason) => {
+    const { action, decisions } = await capture(bundleWith([signedEntry(source)]));
+    expect(action).toBe('block');
+    expect(decisions).toMatchObject([{ result: reason, finalAction: 'block' }]);
+    expect(decisions?.[0]).not.toHaveProperty('scriptAction');
+  });
+
+  it.each([
+    ['timeout', 'timeout'],
+    ['memory', 'memory'],
+  ] as const)('records a sandbox that reports %s', async (_name, reason) => {
+    const sandbox = inProcessSandbox({
+      answer: () => ({ ok: false, reason, durationMs: 50 }),
+    });
+    const { action, decisions } = await capture(bundleWith([signedEntry(ALLOW)]), { sandbox });
+    expect(action).toBe('block');
+    expect(decisions).toMatchObject([{ result: reason, finalAction: 'block' }]);
+  });
 });
 
-describe('policy scripts on a host that cannot run them', () => {
-  async function captureWith(
-    sandbox: ReturnType<typeof createPolicyScriptSandbox>,
-    entries: PolicyScriptEntry[],
-    text: string,
-  ) {
-    gateway = fakeGateway(bundleWith(entries));
-    const runtime = createPluginRuntime(gateway, config().settings, {
-      dataDir: dir,
-      policyScripts: { keys: KEYS, sandbox },
+describe('what a capture spends on scripts', () => {
+  const MANY = (count: number): string =>
+    Array.from({ length: count }, () => 'PS_SECRET_MARKER').join(' ');
+
+  it('stops running scripts once their time is spent, and records the rest as over budget', async () => {
+    const sandbox = inProcessSandbox({ durationMs: 40 });
+    const { action, decisions } = await capture(bundleWith([signedEntry(ALLOW)]), {
+      sandbox,
+      text: MANY(12),
     });
-    const started = performance.now();
+
+    expect(action).toBe('block');
+    expect(sandbox.calls).toHaveLength(5);
+    expect(decisions?.map((d) => d.result)).toEqual([
+      ...Array.from({ length: 5 }, () => 'decided'),
+      ...Array.from({ length: 7 }, () => 'budget'),
+    ]);
+    for (const late of decisions?.slice(5) ?? []) {
+      expect(late).toMatchObject({ fixedAction: 'block', finalAction: 'block' });
+      expect(late).not.toHaveProperty('scriptAction');
+    }
+  });
+
+  it('charges a run that failed for the time it took', async () => {
+    const sandbox = inProcessSandbox({
+      answer: () => ({ ok: false, reason: 'timeout', durationMs: 50 }),
+    });
+    const { decisions } = await capture(bundleWith([signedEntry(ALLOW)]), {
+      sandbox,
+      text: MANY(8),
+    });
+    expect(sandbox.calls).toHaveLength(4);
+    expect(decisions?.map((d) => d.result)).toEqual([
+      'timeout',
+      'timeout',
+      'timeout',
+      'timeout',
+      'budget',
+      'budget',
+      'budget',
+      'budget',
+    ]);
+  });
+
+  it.each(['sandbox_unavailable'] as const)(
+    'stops after one %s instead of trying again for each finding',
+    async (reason) => {
+      const sandbox = inProcessSandbox({ answer: () => ({ ok: false, reason, durationMs: 0 }) });
+      const { action, decisions } = await capture(bundleWith([signedEntry(ALLOW)]), {
+        sandbox,
+        text: MANY(10),
+      });
+
+      expect(action).toBe('block');
+      expect(sandbox.calls).toHaveLength(1);
+      expect(decisions).toHaveLength(10);
+      expect(decisions?.every((d) => d.result === reason && d.finalAction === 'block')).toBe(true);
+    },
+  );
+
+  it('stops once the whole step has used the time a capture may wait', async () => {
+    let now = 0;
+    const clock = () => now;
+    const slow: PolicyScriptSandbox = {
+      run: () => {
+        now += 900;
+        return Promise.resolve({ ok: true, value: { action: 'allow' }, durationMs: 1 });
+      },
+    };
+    const gateway = fakeGateway(bundleWith([signedEntry(ALLOW)]));
+    const runtime = createPluginRuntime(gateway, settings, {
+      dataDir: dir,
+      policyScripts: { keys: KEYS, sandbox: slow, now: clock },
+    });
     try {
-      const result = await runtime.capture({ kind: 'prompt', sourceTool: 'claude-code', text });
-      const metadata = gateway.records[0]?.event.metadata as
-        { policyScripts?: PolicyScriptDecision[] } | undefined;
-      return {
-        action: result.action,
-        decisions: metadata?.policyScripts,
-        elapsedMs: performance.now() - started,
-      };
+      await runtime.capture({ kind: 'prompt', sourceTool: 'claude-code', text: MANY(6) });
     } finally {
       await runtime.close();
-      await sandbox.close();
     }
-  }
+    const stored = gateway.records[0]?.event.metadata;
+    const decisions = stored?.policyScripts ?? [];
+    expect(decisions.map((d) => d.result)).toEqual([
+      'decided',
+      'decided',
+      'budget',
+      'budget',
+      'budget',
+      'budget',
+    ]);
+  });
 
-  it('applies the fixed policy when no worker can start, and answers within the hook deadline', async () => {
-    const broken = createPolicyScriptSandbox({
-      workerUrl: pathToFileURL(join(tmpdir(), 'no-such-dir', 'script-worker.js')),
+  it('keeps the record within what the event allows, and says how many entries it left out', async () => {
+    const { action, metadata, decisions } = await capture(bundleWith([signedEntry(ALLOW)]), {
+      text: MANY(70),
     });
-    const { action, decisions, elapsedMs } = await captureWith(
-      broken,
-      [signedEntry(ALLOW)],
-      'PS_SECRET_MARKER',
-    );
-    expect(action).toBe('block');
-    expect(decisions).toMatchObject([{ result: 'sandbox_unavailable', finalAction: 'block' }]);
-    expect(elapsedMs).toBeLessThan(5_000);
-  });
-
-  it('gives the rest of a capture the fixed policy once its scripts have spent their budget', async () => {
-    const spin = signedEntry(
-      'function run() { let n = 0; for (let i = 0; i < 150000; i++) n += i; return { action: "allow" }; }',
-    );
-    const findings = Array.from({ length: 60 }, () => 'PS_SECRET_MARKER').join(' ');
-    const { action, decisions } = await captureWith(createPolicyScriptSandbox(), [spin], findings);
 
     expect(action).toBe('block');
-    const results = decisions?.map((d) => d.result) ?? [];
-    expect(results).toHaveLength(findings.split(' ').length);
-    expect(results[0]).not.toBe('budget');
-    expect(results.at(-1)).toBe('budget');
-    const late = decisions?.filter((d) => d.result === 'budget') ?? [];
-    expect(late.length).toBeGreaterThan(0);
-    for (const d of late) {
-      expect(d).toMatchObject({ fixedAction: 'block', finalAction: 'block' });
-      expect(d).not.toHaveProperty('scriptAction');
-    }
+    expect(decisions).toHaveLength(64);
+    expect(metadata?.policyScriptsDropped).toBe(6);
+    expect(EventMetadataSchema.safeParse(metadata).success).toBe(true);
   });
-});
 
-afterAll(() => {
-  restore?.();
+  it('leaves the dropped count off a record that is whole', async () => {
+    const { metadata } = await capture(bundleWith([signedEntry(ALLOW)]));
+    expect(metadata).not.toHaveProperty('policyScriptsDropped');
+  });
 });

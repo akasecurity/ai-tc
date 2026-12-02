@@ -22,6 +22,7 @@ import {
   harnessFromTool,
   isActionAtLeast,
   isRepoShapedScopeKey,
+  POLICY_SCRIPT_LIMITS,
   strongerAction,
   strongerRedactFallback,
 } from '@akasecurity/schema';
@@ -56,6 +57,7 @@ import type { PolicyResolver } from './policy-resolver.ts';
 import { createPolicyResolver, lowerFabricatedBlock } from './policy-resolver.ts';
 import type { PolicyScriptOptions, PolicyScripts, ScriptAnswer } from './policy-scripts/index.ts';
 import { loadPolicyScripts } from './policy-scripts/index.ts';
+import { safeMaskedMatch } from './raw-egress.ts';
 import { registerBundledPacks } from './rule-packs.ts';
 import { filterUnsafeRules, ruleProbeKey } from './rule-quarantine.ts';
 import type { BlockedDetectionRef, CaptureInput, CaptureResult } from './types.ts';
@@ -970,7 +972,7 @@ export function createPluginRuntime(
     try {
       const harness = Harness.safeParse(harnessFromTool(call.sourceTool));
       if (!harness.success) return [];
-      const budget = { spentMs: 0 };
+      const budget = policyScripts.budget();
       const answered: { finding: MatchResult; answer: ScriptAnswer; fixed: ActionTaken }[] = [];
       for (const finding of findings) {
         if (!policyScripts.appliesTo(finding)) continue;
@@ -982,7 +984,7 @@ export function createPluginRuntime(
             category: finding.category,
             severity: finding.severity,
             confidence: finding.confidence,
-            maskedValue: maskMatch(finding.rawMatch),
+            maskedValue: safeMaskedMatch(finding.rawMatch),
             spanLength: finding.span.end - finding.span.start,
             detectionName: nameOf.get(finding.ruleId) ?? finding.ruleId,
           },
@@ -1082,7 +1084,13 @@ export function createPluginRuntime(
         finalAction: actionForFinding(finding, excepted, rewritable),
         clamped: false,
       }));
-      if (scriptDecisions.length > 0) decision.policyScripts = scriptDecisions;
+      if (scriptDecisions.length > 0) {
+        const kept = scriptDecisions.slice(0, POLICY_SCRIPT_LIMITS.decisionsPerCapture);
+        decision.policyScripts = kept;
+        if (kept.length < scriptDecisions.length) {
+          decision.policyScriptsDropped = scriptDecisions.length - kept.length;
+        }
+      }
       const ruleNames = ruleNamesOf(findings);
       if (ruleNames !== undefined) decision.ruleNames = ruleNames;
       const blockedReferences = await recordBlockedDetections(
@@ -1302,6 +1310,9 @@ export function createPluginRuntime(
               ...(contentTruncatedFrom !== undefined ? { contentTruncatedFrom } : {}),
               ...(decision.policyScripts !== undefined
                 ? { policyScripts: decision.policyScripts }
+                : {}),
+              ...(decision.policyScriptsDropped !== undefined
+                ? { policyScriptsDropped: decision.policyScriptsDropped }
                 : {}),
             }
           : input.metadata;

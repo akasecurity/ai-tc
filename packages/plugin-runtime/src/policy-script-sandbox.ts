@@ -10,6 +10,15 @@ import { POLICY_SCRIPT_LIMITS } from '@akasecurity/schema';
  */
 const SANDBOX_START_MS = 1_500;
 
+/**
+ * A run past its wall clock is a script's overrun only once its thread has spent the whole limit on
+ * a CPU, so a busy machine, which stretches an honest script's wall time and inflates what it is
+ * charged, does not read as a script that ran too long. A run that never gets that much CPU is
+ * given up on as the host's, after this many wall clocks.
+ */
+const BURNED_SHARE = 1;
+const STARVED_AFTER = 6;
+
 /** The function a policy script defines. */
 const ENTRY = 'run';
 
@@ -53,7 +62,7 @@ export interface PolicyScriptSandboxHandle extends PolicyScriptSandbox {
  * clock, since the call waits for it, and the sandbox's own instruction and memory budgets.
  */
 export function createPolicyScriptSandbox(
-  options: Pick<SandboxOptions, 'workerUrl' | 'wasmUrl'> & { sandbox?: Sandbox } = {},
+  options: Pick<SandboxOptions, 'workerUrl' | 'wasmUrl' | 'limits'> & { sandbox?: Sandbox } = {},
 ): PolicyScriptSandboxHandle {
   const bundled = bundledFiles();
   const workerUrl = options.workerUrl ?? bundled?.workerUrl;
@@ -64,8 +73,14 @@ export function createPolicyScriptSandbox(
       limits: {
         wallClockMs: POLICY_SCRIPT_LIMITS.runMs,
         sourceChars: POLICY_SCRIPT_LIMITS.sourceChars,
+        ...options.limits,
       },
-      pool: { maxConcurrency: 1, startupTimeoutMs: SANDBOX_START_MS },
+      pool: {
+        maxConcurrency: 1,
+        startupTimeoutMs: SANDBOX_START_MS,
+        burnedShare: BURNED_SHARE,
+        starvedAfter: STARVED_AFTER,
+      },
       ...(workerUrl === undefined ? {} : { workerUrl }),
       ...(wasmUrl === undefined ? {} : { wasmUrl }),
     });

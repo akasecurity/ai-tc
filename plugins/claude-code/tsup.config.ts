@@ -1,11 +1,11 @@
 import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 import { defineConfig } from 'tsup';
 
 import { pathGateScript } from './src/hooks/credential-name-hints.ts';
 import { hookClientScript } from './src/hooks/hook-server/client-script.ts';
+import { shipInterpreterFile } from './src/ship-interpreter.ts';
 
 // esbuild (on releases predating node:sqlite in its builtin list) externalizes
 // the import but strips the `node:` prefix, emitting a bare `sqlite` specifier —
@@ -136,12 +136,7 @@ export default defineConfig({
   onSuccess: async () => {
     normalizeSqliteSpecifier('scripts');
     // The interpreter's WebAssembly file, which script-worker.js reads from beside itself.
-    copyFileSync(
-      createRequire(new URL('../../packages/sandbox/package.json', import.meta.url)).resolve(
-        '@jitl/quickjs-wasmfile-release-sync/wasm',
-      ),
-      join('scripts', 'quickjs.wasm'),
-    );
+    shipInterpreterFile('scripts');
     // Ship the locked triage rubric next to apply-suppressions.js. runJudge's
     // default path is not in the package `files`, so the adapter reads
     // scripts/triage-rubric.md at runtime — copied here from the single source,

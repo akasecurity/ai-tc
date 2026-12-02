@@ -1317,6 +1317,65 @@ describe('a prompt read before it is masked', () => {
     ]);
   });
 
+  it('masks a value whose label is in the context and the value in the typed text', async () => {
+    seedSession();
+    const phone = ['555', '867', '5309'].join('-');
+    const content = `<system-reminder>shared a contact number below.\n</system-reminder>\n${phone} call me`;
+    seed({ id: 'p', type: 'prompt', at: 1, content });
+    const nearby = (text: string): string =>
+      text.replace(/(contact number[\s\S]{0,160}?)\d{3}-\d{3}-\d{4}/g, '$1[REDACTED:PII]');
+    const read = await repo.getTranscript('s', {}, nearby);
+    const opener = read?.turns.find((turn) => turn.id === 'p')?.opener;
+    expect(opener?.kind).toBe('user');
+    expect(opener?.parts.map((part) => [part.label, part.text])).toEqual([
+      ['context', '<system-reminder>shared a contact number below.\n</system-reminder>'],
+      [null, '[REDACTED:PII] call me'],
+    ]);
+    expect(JSON.stringify(read)).not.toContain(phone);
+    expect(JSON.stringify(await repo.getEventText('s', 'p', nearby))).not.toContain(phone);
+  });
+
+  it('shows the masked whole as one part when masking moves the split', async () => {
+    seedSession();
+    const content = '<system-reminder>a</system-reminder>\n<system-reminder>b</system-reminder>go';
+    seed({ id: 'p', type: 'prompt', at: 1, content });
+    const eatsFirstClose = (text: string): string =>
+      text.replace('a</system-reminder>', '[REDACTED:SECRET]');
+    const opener = (await repo.getTranscript('s', {}, eatsFirstClose))?.turns.find(
+      (turn) => turn.id === 'p',
+    )?.opener;
+    expect(opener?.kind).toBe('user');
+    expect(opener?.parts.map((part) => [part.label, part.text])).toEqual([
+      [null, eatsFirstClose(content)],
+    ]);
+  });
+
+  it('shows the masked whole as one part when masking adds a context block', async () => {
+    seedSession();
+    seed({ id: 'p', type: 'prompt', at: 1, content: 'typed' });
+    const adds = (text: string): string => `<system-reminder>x</system-reminder>${text}`;
+    const opener = (await repo.getTranscript('s', {}, adds))?.turns.find(
+      (turn) => turn.id === 'p',
+    )?.opener;
+    expect(opener?.parts.map((part) => [part.label, part.text])).toEqual([[null, adds('typed')]]);
+  });
+
+  it('masks a prompt once', async () => {
+    seedSession();
+    seed({
+      id: 'p',
+      type: 'prompt',
+      at: 1,
+      content: '<system-reminder>x</system-reminder>\ntyped',
+    });
+    const passed: string[] = [];
+    await repo.getTranscript('s', {}, (text) => {
+      passed.push(text);
+      return text;
+    });
+    expect(passed).toEqual(['<system-reminder>x</system-reminder>\ntyped']);
+  });
+
   it('masks and cuts each half on its own', async () => {
     seedSession();
     const typed = `${'y'.repeat(TRANSCRIPT_PART_MAX - 6)} val-000002 end`;

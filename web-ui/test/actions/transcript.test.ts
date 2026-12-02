@@ -139,6 +139,20 @@ describe('reading a transcript', () => {
     }
   });
 
+  it('masks a number labelled in the context and typed after it, on the card and whole', async () => {
+    const phone = ['(415)', ' 555-', '0132'].join('');
+    const reminder = '<system-reminder>I shared a contact number below.\n</system-reminder>';
+    capture('prompt', `${reminder}\n${phone} is mine`);
+    const page = await loadTranscriptPage({ sessionId });
+    const prompt = stepsOf(page).find((step) => step.kind === 'user');
+    expect(prompt?.parts.map((part) => part.label)).toEqual(['context', null]);
+    expect(JSON.stringify(page)).not.toContain(phone);
+    expect(prompt?.parts[1]?.text).toContain('[REDACTED:PII]');
+    const whole = await loadTranscriptText({ sessionId, eventId: prompt?.id ?? '' });
+    expect(whole?.text).toContain('[REDACTED:PII]');
+    expect(JSON.stringify(whole)).not.toContain(phone);
+  });
+
   it.each([
     ['tool_call', ['detail', 'target', 'tool_name', 'tool', 'file_path']],
     ['git_commit', ['commit', 'kind', 'tool_name']],

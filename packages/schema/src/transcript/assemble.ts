@@ -42,7 +42,7 @@ export interface TranscriptRow {
   expired: boolean;
   attributes: Record<string, unknown>;
   findings: (TranscriptFinding & { maskedMatch: string })[];
-  /** Who a prompt is from and its parts, read before its text was masked. */
+  /** Who a prompt is from and the parts it is shown as. */
   prompt?: PromptOrigin;
 }
 

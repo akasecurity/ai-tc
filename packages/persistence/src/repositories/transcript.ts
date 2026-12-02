@@ -290,24 +290,24 @@ function maskRow(row: TranscriptRow, mask: TranscriptMask): TranscriptRow {
     : { ...row, attributes, content: mask(content) };
 }
 
-// Who a prompt with no captured origin is from, read from its stored text, with
-// each part masked on its own.
-function maskedPrompt(
+// A prompt with no captured origin keeps the kind read from its stored text. Its
+// parts are those of the masked text when that reads the same way, else the
+// masked text is one part.
+function shownPrompt(
   row: TranscriptRow,
-  mask: TranscriptMask,
+  masked: TranscriptRow,
   sourceTool: SourceToolType | null,
 ): PromptOrigin | undefined {
-  const { content } = row;
-  if (row.eventType !== 'prompt' || content === null || content === '' || row.expired) {
+  if (row.eventType !== 'prompt' || row.expired || !row.content || masked.content === null) {
     return undefined;
   }
   if (CaptureOrigin.safeParse(row.attributes.origin).success) return undefined;
-  const read = promptOrigin(content, sourceTool);
-  return {
-    origin: read.origin,
-    contextText: read.contextText === null ? null : mask(read.contextText),
-    typedText: mask(read.typedText),
-  };
+  const stored = promptOrigin(row.content, sourceTool);
+  const shown = promptOrigin(masked.content, sourceTool);
+  const agrees =
+    shown.origin === stored.origin &&
+    (shown.contextText === null) === (stored.contextText === null);
+  return agrees ? shown : { origin: stored.origin, contextText: null, typedText: masked.content };
 }
 
 function showRow(
@@ -315,9 +315,9 @@ function showRow(
   mask: TranscriptMask,
   sourceTool: SourceToolType | null,
 ): TranscriptRow {
-  const shown = maskRow(row, mask);
-  const prompt = maskedPrompt(row, mask, sourceTool);
-  return prompt === undefined ? shown : { ...shown, prompt };
+  const masked = maskRow(row, mask);
+  const prompt = shownPrompt(row, masked, sourceTool);
+  return prompt === undefined ? masked : { ...masked, prompt };
 }
 
 interface StoredSession {

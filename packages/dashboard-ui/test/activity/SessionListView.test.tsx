@@ -159,6 +159,15 @@ describe('SessionListView draws each session activity it is handed', () => {
     expect(drawn).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|hsl\(/i);
   });
 
+  it.each(['toString', 'constructor', '__proto__'])(
+    'draws no sparkline for a session named %s that the activity does not hold',
+    (id) => {
+      const html = render({ sessions: [session({ id })], activity: {} });
+      expect(html).not.toContain('session-sparkline');
+      expect(html).toContain('Refactor auth');
+    },
+  );
+
   it('renders the list as before when the host passes no activity', () => {
     const html = render();
     expect(html).not.toContain('session-sparkline');

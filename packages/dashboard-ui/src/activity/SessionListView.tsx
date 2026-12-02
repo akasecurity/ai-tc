@@ -278,7 +278,11 @@ export function SessionListView({
                     <SessionRow
                       key={session.id}
                       session={session}
-                      activity={activity?.[session.id]}
+                      activity={
+                        activity && Object.hasOwn(activity, session.id)
+                          ? activity[session.id]
+                          : undefined
+                      }
                       renderedAt={renderedAt}
                       locale={locale}
                       selected={session.id === selectedId}

@@ -93,6 +93,16 @@ describe('the activity page reads each listed session activity once', () => {
     expect(collectProp(tree, 'sessionActivity')).toEqual([{ quiet: drawn }]);
   });
 
+  it('still renders the list when the read throws before it returns a promise', async () => {
+    sessionActivity.mockImplementation(() => {
+      throw new Error('store busy');
+    });
+    const tree = await render();
+    expect(collectProp(tree, 'sessionActivity')).toEqual([undefined]);
+    const sessions = collectProp(tree, 'sessions')[0] as ActivitySessionSummary[];
+    expect(sessions.map((s) => s.id)).toEqual(['quiet', 'flagged']);
+  });
+
   it('still renders the list when the read fails, without sparklines', async () => {
     sessionActivity.mockRejectedValue(new Error('store busy'));
     const tree = await render();

@@ -170,6 +170,22 @@ describe('summarise', () => {
     ]);
   });
 
+  it('counts tools and lists files named like properties every object inherits', () => {
+    const names = ['toString', 'constructor', '__proto__'];
+    const steps = names.flatMap((name, i) =>
+      Array.from({ length: i + 1 }, (_, n) =>
+        step({ id: `${name}-${String(n)}`, kind: 'edit', tool: name, filePath: name }),
+      ),
+    );
+    const summary = summarise([turn({ steps })]);
+    expect(summary.tools).toEqual([
+      { tool: '__proto__', count: 3 },
+      { tool: 'constructor', count: 2 },
+      { tool: 'toString', count: 1 },
+    ]);
+    expect(summary.files.map((file) => file.path)).toEqual(names);
+  });
+
   it('summarises no turns as empty', () => {
     expect(summarise([])).toEqual({
       findings: [],

@@ -1014,8 +1014,7 @@ export class SqliteActivityRepository implements ActivityReadPort {
         ),
       );
     }
-    const result: Record<string, ActivitySessionSparkline> = {};
-    if (ids.length === 0) return Promise.resolve(result);
+    if (ids.length === 0) return Promise.resolve({});
     const rows = allRows<{ id: string; bucket: number; n: number }>(
       this.db.prepare(
         `WITH span AS MATERIALIZED (
@@ -1035,13 +1034,17 @@ export class SqliteActivityRepository implements ActivityReadPort {
       ),
       [JSON.stringify(ids)],
     );
+    // A Map, so an id such as `constructor` never meets an inherited property.
+    const byId = new Map<string, ActivitySessionSparkline>();
     for (const row of rows) {
-      const entry = (result[row.id] ??= {
-        buckets: Array<number>(ACTIVITY_SPARKLINE_BUCKETS).fill(0),
-      });
+      let entry = byId.get(row.id);
+      if (entry === undefined) {
+        entry = { buckets: Array<number>(ACTIVITY_SPARKLINE_BUCKETS).fill(0) };
+        byId.set(row.id, entry);
+      }
       entry.buckets[row.bucket] = row.n;
     }
-    return Promise.resolve(result);
+    return Promise.resolve(Object.fromEntries(byId));
   }
 
   /**

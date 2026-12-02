@@ -1191,6 +1191,30 @@ describe('sessionActivity', () => {
     expect(Object.keys(result)).toEqual(['A']);
   });
 
+  it('reads sessions whose ids name properties every object inherits', async () => {
+    const ids = ['toString', 'constructor', '__proto__'];
+    for (const [i, id] of ids.entries()) {
+      insertSession({ id, startedAt: NOW });
+      for (let n = 0; n <= i; n += 1) {
+        insertEvent({
+          id: `${id}-${String(n)}`,
+          sessionId: id,
+          type: 'prompt',
+          startedAt: NOW + n,
+        });
+      }
+    }
+    const result = await activity().sessionActivity(ids);
+    expect(Object.keys(result).sort()).toEqual([...ids].sort());
+    for (const [i, id] of ids.entries()) {
+      expect(Object.hasOwn(result, id)).toBe(true);
+      const own = Object.getOwnPropertyDescriptor(result, id)?.value as
+        { buckets: number[] } | undefined;
+      expect(own?.buckets.reduce((sum, n) => sum + n, 0)).toBe(i + 1);
+    }
+    expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+  });
+
   it('counts a repeated id once', async () => {
     insertSession({ id: 'A', startedAt: NOW });
     insertEvent({ id: 'A1', sessionId: 'A', type: 'prompt', startedAt: NOW });

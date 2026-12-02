@@ -7,7 +7,11 @@ import {
   type SummaryStatItem,
   SummaryStripView,
 } from '@akasecurity/dashboard-ui';
-import { ACTIVITY_SPARKLINE_MAX_SESSIONS, aggregateTokenUsage } from '@akasecurity/schema';
+import {
+  ACTIVITY_SPARKLINE_MAX_SESSIONS,
+  type ActivitySessionSparkline,
+  aggregateTokenUsage,
+} from '@akasecurity/schema';
 
 import {
   BoltIcon,
@@ -36,6 +40,18 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export const metadata = { title: 'Activity' };
+
+// The sparkline is decoration: a read that throws or rejects draws the list
+// without it.
+async function readSparklines(
+  read: () => Promise<Record<string, ActivitySessionSparkline>>,
+): Promise<Record<string, ActivitySessionSparkline> | undefined> {
+  try {
+    return await read();
+  } catch {
+    return undefined;
+  }
+}
 
 // Reads the local store's reconstructed harness sessions — today stats + the
 // filtered session list — for the URL's search/harness/range, resolves the
@@ -88,12 +104,11 @@ export default async function ActivityPage({
   // With no ?id, default to the first row so the pane isn't empty needlessly.
   const selectedId = requestedId || (list.items[0]?.id ?? '');
   const [sessionActivity, [detail, sessionTokenReport]] = await Promise.all([
-    activity
-      .sessionActivity(
+    readSparklines(() =>
+      activity.sessionActivity(
         list.items.slice(0, ACTIVITY_SPARKLINE_MAX_SESSIONS).map((session) => session.id),
-      )
-      // The sparkline is decoration: a failed read draws the list without it.
-      .catch(() => undefined),
+      ),
+    ),
     selectedId
       ? Promise.all([activity.getSession(selectedId), activity.tokenReportForSession(selectedId)])
       : Promise.resolve([null, null] as const),

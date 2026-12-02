@@ -18,5 +18,48 @@
     "label": "public key",
     "text": "-----BEGIN PGP PUBLIC KEY BLOCK-----",
     "shouldMatch": false
+  },
+  {
+    "label": "armored block with an armor header, body, checksum and END line",
+    "text": "-----BEGIN PGP PRIVATE KEY BLOCK-----\nVersion: GnuPG v2\n\noAAAAAAAAAAAAAAAA4AAAAAAAAAAAAAAA4AAAAA4AAAAAAAAAAAAAAAA4AAAAAAA\nVAAAAAAA4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nCAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4AAAAAAA4AAAAAAAAAAAAAAAAAAAAAAAAA\n=0AAA\n-----END PGP PRIVATE KEY BLOCK-----\nkeep this line",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 0,
+        "end": 293
+      }
+    ]
+  },
+  {
+    "label": "block in a JSON string with escaped newlines",
+    "text": "{\"key\": \"-----BEGIN PGP PRIVATE KEY BLOCK-----\\n\\nqAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\\nXAAAAAAAAAA4gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4A4AAAAAAAAAAAAA\\nEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4AAAAA\\n=OAAA\\n-----END PGP PRIVATE KEY BLOCK-----\"}",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 9,
+        "end": 290
+      }
+    ]
+  },
+  {
+    "label": "body lines with no END line stop at the first prose line",
+    "text": "-----BEGIN PGP PRIVATE KEY BLOCK-----\nComment: exported\n\nsAAAAAAAAAAAAAAA5A4AAAAAAA4AAAAAAAAAAAAAAAAAAAAAAAAAAAAA4AAAAAA4\nZAA4AAAAAA4AAAAAAAAA4AAAAAAAAAAAAAAAAAAAAAA4AAAAAAAAAAAAAAAAAAAA\nGAAAAAAAAAAAAAAAAAAAAAAAAAAAAA5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nzAAAAAAAAAAAAAAAAAAAAAA5A4A4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n\nthe rest of this note is unrelated text",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 0,
+        "end": 316
+      }
+    ]
+  },
+  {
+    "label": "public key block with a body",
+    "text": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nugAAAAAAAAAAAAAAAAAA4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nbAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA5AAAAAAAAAAAAA4A4AAAAAAAAAA\nIggAAAAAAAAAA4RAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n-----END PGP PUBLIC KEY BLOCK-----",
+    "shouldMatch": false
+  },
+  {
+    "label": "signature block with a body",
+    "text": "-----BEGIN PGP SIGNATURE-----\n\nwAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4AAAAAAAAAAA4AAAAAAAAAAAAA4AAAAA4A\ndAAA4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4AAAAAAAAAAAA\n-----END PGP SIGNATURE-----",
+    "shouldMatch": false
   }
 ]

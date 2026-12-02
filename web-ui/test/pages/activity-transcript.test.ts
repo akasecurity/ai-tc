@@ -414,9 +414,7 @@ describe('the transcript handed to the views', () => {
   function useShown(detail: ActivitySession | null): Handed {
     const handed = useTranscript(detail, 0);
     const onShown = handed?.onShown;
-    useEffect(() => {
-      onShown?.();
-    }, [onShown]);
+    useEffect(() => onShown?.(), [onShown]);
     return handed;
   }
 
@@ -817,6 +815,47 @@ describe('a session that grows', () => {
     show(finished(), false, Date.parse(AT) + 5000);
     expect(calls).toHaveLength(1);
     show(finished(2), false, Date.parse(AT) + 9000);
+    expect(calls).toHaveLength(2);
+  });
+
+  function pick(label: string): void {
+    press(
+      [...container.querySelectorAll<HTMLElement>('[aria-label="Session view"] button')].find(
+        (el) => el.textContent === label,
+      ),
+    );
+  }
+
+  it.each(['Audit log', 'Raw'])(
+    'reads nothing while %s is shown, then once when Transcript is shown again',
+    async (other) => {
+      await loaded(page(['t1']));
+      pick(other);
+      show(session('a', 2));
+      show(session('a', 3), false, Date.parse(AT) + 5000);
+      show(session('a', 4), false, Date.parse(AT) + 9000);
+      expect(calls).toHaveLength(1);
+      pick('Transcript');
+      expect(calls).toHaveLength(2);
+      await call(1).answer(page(['t1', 't2']));
+      expect(turnIds()).toEqual(['t1', 't2']);
+      expect(calls).toHaveLength(2);
+    },
+  );
+
+  it('reads nothing on coming back to a transcript that did not change while hidden', async () => {
+    await loaded(page(['t1']));
+    pick('Audit log');
+    show(session('a'));
+    pick('Transcript');
+    expect(calls).toHaveLength(1);
+    expect(turnIds()).toEqual(['t1']);
+  });
+
+  it('keeps reading while the inspector shows the transcript', async () => {
+    await loaded(page(['t1']));
+    show(session('a'), true);
+    show(session('a', 2), true);
     expect(calls).toHaveLength(2);
   });
 

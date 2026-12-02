@@ -397,12 +397,17 @@ describe('SessionDetailView with a transcript', () => {
   });
 
   it('says the transcript is shown only while it is the chosen view', () => {
-    const onShown = vi.fn();
+    const hidden = vi.fn();
+    const onShown = vi.fn(() => hidden);
     store.set(KEY, 'audit');
     mount({ transcript: transcript({ onShown }) });
     pick('Raw');
     expect(onShown).not.toHaveBeenCalled();
     pick('Transcript');
+    expect(onShown).toHaveBeenCalledTimes(1);
+    expect(hidden).not.toHaveBeenCalled();
+    pick('Audit log');
+    expect(hidden).toHaveBeenCalledTimes(1);
     expect(onShown).toHaveBeenCalledTimes(1);
   });
 
@@ -413,7 +418,7 @@ describe('SessionDetailView with a transcript', () => {
   ])(
     'says the transcript is shown after hydrating only when %s is the stored view',
     (mode, times) => {
-      const onShown = vi.fn();
+      const onShown = vi.fn(() => () => undefined);
       store.set(KEY, mode);
       const element = view({ session: recorded, transcript: transcript({ onShown }) });
       const host = document.createElement('div');

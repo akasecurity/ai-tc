@@ -689,7 +689,7 @@ describe('states', () => {
   });
 
   it('says it is shown once when it mounts, and not while rendering', () => {
-    const onShown = vi.fn();
+    const onShown = vi.fn(() => () => undefined);
     renderToStaticMarkup(view({ onShown }));
     expect(onShown).not.toHaveBeenCalled();
     render({ onShown });

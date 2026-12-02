@@ -36,8 +36,8 @@ export interface SessionTranscriptViewProps {
   /** Reads one part's whole text. Null is a failed read. */
   readWhole: (target: WholeTextTarget) => Promise<WholeTextAnswer | null>;
   linkHref?: BuildActivityLinkHref;
-  /** Called when the view mounts. */
-  onShown?: (() => void) | undefined;
+  /** Called when the view mounts; what it returns is called when it unmounts. */
+  onShown?: (() => () => void) | undefined;
 }
 
 interface StepContext {
@@ -126,9 +126,7 @@ export function SessionTranscriptView({
   linkHref,
   onShown,
 }: SessionTranscriptViewProps) {
-  useEffect(() => {
-    onShown?.();
-  }, [onShown]);
+  useEffect(() => onShown?.(), [onShown]);
   const theme = themeFor(harness);
   const whole = useWholeText(readWhole);
   const onReadWhole = whole.open;

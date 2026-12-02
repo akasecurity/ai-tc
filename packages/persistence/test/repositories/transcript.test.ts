@@ -1547,8 +1547,15 @@ describe('the text of one event', () => {
     );
     const parts = allSteps(await allPages()).flatMap((step) => step.parts);
     expect(parts.length).toBeGreaterThan(12);
+    expect(parts.filter((part) => part.textIndex === -1)).toEqual([
+      expect.objectContaining({ eventId: 'call', role: 'output', text: null }),
+    ]);
     for (const part of parts) {
       const read = await repo.getEventText('s', part.eventId, asStored, part.textIndex);
+      if (part.textIndex === -1) {
+        expect(read).toBeNull();
+        continue;
+      }
       if (part.text === null) {
         expect(read).toEqual({ text: null, absence: part.absence });
         continue;

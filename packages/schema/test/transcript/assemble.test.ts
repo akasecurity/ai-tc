@@ -7,10 +7,11 @@ import {
   TRANSCRIPT_ROW_TYPES,
 } from '../../src/transcript/assemble.ts';
 import type { ActionTaken, Severity } from '../../src/zod/finding.ts';
-import type { TranscriptPart, TranscriptStep, TranscriptTurn } from '../../src/zod/transcript.ts';
+import type { TranscriptStep, TranscriptTurn } from '../../src/zod/transcript.ts';
 import {
   TranscriptPage,
   TranscriptPageQuery,
+  TranscriptPart,
   TranscriptTextQuery,
 } from '../../src/zod/transcript.ts';
 
@@ -314,7 +315,7 @@ describe('pairing', () => {
         truncatedFrom: null,
         label: null,
         format: 'text',
-        textIndex: 0,
+        textIndex: -1,
       },
     ]);
   });
@@ -766,6 +767,13 @@ describe('the place of a part among its row’s texts', () => {
     expect(indexes(onlyStep(row('hook', { expired: true, attributes: { detail: 'd' } })))).toEqual([
       0, 1,
     ]);
+  });
+
+  it('numbers the output no row holds -1, which no row text uses', () => {
+    const [input, output] = onlyStep(call('1', {}, { id: 'c' })).parts;
+    expect([input?.textIndex, output?.textIndex]).toEqual([1, -1]);
+    expect(TranscriptPart.safeParse(output).success).toBe(true);
+    expect(TranscriptPart.safeParse({ ...output, textIndex: -2 }).success).toBe(false);
   });
 
   it('numbers each output 0 among its own row’s texts', () => {

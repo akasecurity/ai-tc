@@ -330,7 +330,7 @@ function stepParts(
   // `not_recorded` means no stored row was paired with this call. An output
   // stored without an id can still be a step of its own.
   if (outputs.length === 0 && isCall && textAttribute(anchor, 'tool_use_id') !== null) {
-    outputs.push(absentPart(anchor.id, 'output', 'not_recorded'));
+    outputs.push(absentPart(anchor.id, 'output', 'not_recorded', -1));
   }
   return [...inputs, ...outputs];
 }

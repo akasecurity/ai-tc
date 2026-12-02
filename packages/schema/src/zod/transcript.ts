@@ -42,9 +42,9 @@ export const TranscriptPart = z.object({
    * The place of the part's text among the texts its row shows: a row's body is
    * 0 and its detail or target 1, a commit's id and kind and a refusal's model
    * and seam are 0 and 1, and a prompt split into context and typed text is 0
-   * and 1.
+   * and 1. An output no row holds is -1.
    */
-  textIndex: z.number().int().nonnegative(),
+  textIndex: z.number().int().min(-1),
 });
 export type TranscriptPart = z.infer<typeof TranscriptPart>;
 

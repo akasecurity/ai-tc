@@ -501,7 +501,7 @@ export class SqliteTranscriptRepository implements TranscriptReadPort {
     const root = getRow<StoredSession>(this.db.prepare(SESSION_SQL), { session: sessionId });
     const row = showRow(toRow(stored), mask, root === undefined ? null : sourceToolOf(root));
     const texts = partTexts(row);
-    if (textIndex >= texts.length) return null;
+    if (textIndex < 0 || textIndex >= texts.length) return null;
     const text = texts[textIndex] ?? null;
     if (text !== null) return { text, absence: null };
     const bodyExpired = textIndex === 0 && row.expired && !RECORD_TYPES.has(row.eventType);

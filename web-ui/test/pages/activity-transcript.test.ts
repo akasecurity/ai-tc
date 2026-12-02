@@ -162,6 +162,36 @@ interface Call {
   fail: () => Promise<void>;
 }
 
+function memoryStorage(): Storage {
+  const items = new Map<string, string>();
+  return {
+    get length() {
+      return items.size;
+    },
+    clear: () => {
+      items.clear();
+    },
+    getItem: (key) => items.get(key) ?? null,
+    key: (index) => [...items.keys()][index] ?? null,
+    removeItem: (key) => {
+      items.delete(key);
+    },
+    setItem: (key, value) => {
+      items.set(key, value);
+    },
+  };
+}
+
+// Newer Node defines a `localStorage` global of its own, which is undefined
+// without a storage file and shadows the test page's. A page with none gets one
+// held in memory.
+function pageStorage(): Storage {
+  const current = Reflect.get(window, 'localStorage') as Storage | undefined;
+  if (current !== undefined) return current;
+  vi.stubGlobal('localStorage', memoryStorage());
+  return window.localStorage;
+}
+
 let calls: Call[];
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -194,7 +224,7 @@ beforeEach(() => {
     });
     return promise;
   });
-  localStorage.clear();
+  pageStorage().clear();
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -286,7 +316,7 @@ describe('opening a session on its transcript', () => {
   ])(
     'reads nothing while the %s view is remembered, and reads once Transcript is chosen',
     async (mode) => {
-      localStorage.setItem('aka-activity-view', mode);
+      pageStorage().setItem('aka-activity-view', mode);
       show(session('a'), true);
       show(session('a', 2), true);
       expect(calls).toHaveLength(0);
@@ -390,7 +420,7 @@ describe('a page hydrated with a view remembered', () => {
     ['raw', 0],
     ['transcript', 1],
   ])('reads as the %s view shows after hydration: %i reads', async (mode, reads) => {
-    localStorage.setItem('aka-activity-view', mode);
+    pageStorage().setItem('aka-activity-view', mode);
     const host = document.createElement('div');
     host.innerHTML = renderToString(route(session('a')));
     document.body.append(host);

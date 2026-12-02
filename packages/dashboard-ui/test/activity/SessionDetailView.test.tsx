@@ -519,6 +519,7 @@ describe('SessionDetailView with a transcript', () => {
     ) as [(host: ParentNode) => Element | null, (host: ParentNode) => Element | null];
 
     it('heads the session in one line and its meta in a second', () => {
+      vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.resolve() } });
       const host = mount({
         session: busy,
         liveFindings: { count: 9, href: '/findings?session=x' },
@@ -570,18 +571,37 @@ describe('SessionDetailView with a transcript', () => {
       vi.stubGlobal('navigator', { clipboard: { writeText } });
       const host = mount({ session: busy });
       const id = buttonNamed(host, `Copy session id ${LONG_ID}`);
+      const status = host.querySelector('[role="status"]');
       expect(id.title).toBe(LONG_ID);
+      expect(status?.textContent).toBe('');
       await act(async () => {
         id.click();
         await Promise.resolve();
       });
       expect(writeText).toHaveBeenCalledWith(LONG_ID);
-      expect(id.getAttribute('aria-label')).toBe(`Session id ${LONG_ID} copied`);
+      expect(status?.textContent).toBe('Session id copied');
+      expect(id.getAttribute('aria-label')).toBe(`Copy session id ${LONG_ID}`);
+      act(() => {
+        id.focus();
+        id.blur();
+      });
+      expect(status?.textContent).toBe('');
     });
 
     it('keeps a short id whole', () => {
+      vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.resolve() } });
       const host = mount();
       expect(buttonNamed(host, 'Copy session id sess-1').textContent).toBe('sess-1');
+    });
+
+    it('shows the id as text, with no copy control, where there is no clipboard', () => {
+      vi.stubGlobal('navigator', {});
+      const host = mount({ session: busy });
+      expect(hasButton(host, `Copy session id ${LONG_ID}`)).toBe(false);
+      const id = host.querySelector(`[title="${LONG_ID}"]`);
+      expect(id?.tagName).toBe('SPAN');
+      expect(id?.textContent).toBe('4864a013…29cc91a');
+      expect(host.querySelector('[role="status"]')).toBeNull();
     });
 
     it('opens the full meta grid and token band in place, and remembers that', () => {

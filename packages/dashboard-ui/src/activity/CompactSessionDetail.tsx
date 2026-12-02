@@ -104,31 +104,59 @@ export function shortId(id: string): string {
   return id.length > 16 ? `${id.slice(0, 8)}…${id.slice(-7)}` : id;
 }
 
+const subscribeNothing = (): (() => void) => () => undefined;
+
+function clipboardOf(): Clipboard | undefined {
+  return (navigator as Partial<Navigator>).clipboard;
+}
+
+const ID = 'min-w-12 shrink-[2] font-mono text-xs text-text-3';
+
 function SessionId({ id }: { id: string }) {
   const [copied, setCopied] = useState(false);
+  const canCopy = useSyncExternalStore(
+    subscribeNothing,
+    () => clipboardOf() !== undefined,
+    () => false,
+  );
+  if (!canCopy) {
+    return (
+      <span title={id} className={cn(ID, 'truncate')}>
+        {shortId(id)}
+      </span>
+    );
+  }
   return (
-    <button
-      type="button"
-      title={id}
-      aria-label={copied ? `Session id ${id} copied` : `Copy session id ${id}`}
-      onClick={() => {
-        const { clipboard } = navigator as Partial<Navigator>;
-        if (clipboard === undefined) return;
-        void clipboard.writeText(id).then(
-          () => {
-            setCopied(true);
-          },
-          () => undefined,
-        );
-      }}
-      onBlur={() => {
-        setCopied(false);
-      }}
-      className="inline-flex min-w-12 shrink-[2] cursor-pointer items-center gap-1 rounded-sm font-mono text-xs text-text-3 hover:text-text focus-visible:outline-2 focus-visible:outline-primary"
-    >
-      <span className="truncate">{shortId(id)}</span>
-      {copied && <CheckIcon aria-hidden focusable={false} className="size-3 text-ok-ink" />}
-    </button>
+    <>
+      <button
+        type="button"
+        title={id}
+        aria-label={`Copy session id ${id}`}
+        onClick={() => {
+          void clipboardOf()
+            ?.writeText(id)
+            .then(
+              () => {
+                setCopied(true);
+              },
+              () => undefined,
+            );
+        }}
+        onBlur={() => {
+          setCopied(false);
+        }}
+        className={cn(
+          ID,
+          'inline-flex cursor-pointer items-center gap-1 rounded-sm hover:text-text focus-visible:outline-2 focus-visible:outline-primary',
+        )}
+      >
+        <span className="truncate">{shortId(id)}</span>
+        {copied && <CheckIcon aria-hidden focusable={false} className="size-3 text-ok-ink" />}
+      </button>
+      <span role="status" className="sr-only">
+        {copied ? 'Session id copied' : ''}
+      </span>
+    </>
   );
 }
 

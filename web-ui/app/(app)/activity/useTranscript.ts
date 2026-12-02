@@ -164,10 +164,17 @@ class TranscriptReader {
   }
 }
 
-/** The selected session's transcript, read in the browser. */
-export function useTranscript(session: ActivitySession | null): SessionTranscript | undefined {
+/**
+ * The selected session's transcript, read in the browser. `renderedAt` is the
+ * instant of the server render the session came from.
+ */
+export function useTranscript(
+  session: ActivitySession | null,
+  renderedAt: number,
+): SessionTranscript | undefined {
   const sessionId = session?.id ?? null;
   const eventCount = session?.events.length ?? 0;
+  const liveRender = session?.status === 'active' ? renderedAt : null;
   const [shown, setShown] = useState<{ sessionId: string; held: Held } | null>(null);
   const [viewedId, setViewedId] = useState<string | null>(null);
   const readerRef = useRef<TranscriptReader | null>(null);
@@ -197,10 +204,11 @@ export function useTranscript(session: ActivitySession | null): SessionTranscrip
     setViewedId(sessionId);
   }, [sessionId]);
 
-  // Runs again whenever the server sends this session with another event count.
+  // Runs again whenever the server sends this session with another event count,
+  // and on every new server render while the session is active.
   useEffect(() => {
     readerRef.current?.sawEvents();
-  }, [sessionId, eventCount]);
+  }, [sessionId, eventCount, liveRender]);
 
   const onLoadMore = useCallback(() => {
     readerRef.current?.loadMore();

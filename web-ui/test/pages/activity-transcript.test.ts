@@ -131,7 +131,7 @@ function session(id: string, eventCount = 1): ActivitySession {
   };
 }
 
-function route(detail: ActivitySession | null, expanded = false) {
+function route(detail: ActivitySession | null, expanded = false, renderedAt = Date.parse(AT)) {
   return createElement(
     NavigationTransitionProvider,
     null,
@@ -149,7 +149,7 @@ function route(detail: ActivitySession | null, expanded = false) {
       emptyCount: 0,
       showEmpty: false,
       expanded,
-      renderedAt: Date.parse(AT),
+      renderedAt,
       locale: 'en-US',
     }),
   );
@@ -213,9 +213,9 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-function show(detail: ActivitySession | null, expanded = false): void {
+function show(detail: ActivitySession | null, expanded = false, renderedAt?: number): void {
   act(() => {
-    root.render(route(detail, expanded));
+    root.render(route(detail, expanded, renderedAt));
   });
 }
 
@@ -386,7 +386,7 @@ describe('the transcript handed to the views', () => {
 
   // Stands in for a transcript view that is on screen.
   function useShown(detail: ActivitySession | null): Handed {
-    const handed = useTranscript(detail);
+    const handed = useTranscript(detail, 0);
     const onShown = handed?.onShown;
     useEffect(() => {
       onShown?.();
@@ -411,7 +411,7 @@ describe('the transcript handed to the views', () => {
   it('reads nothing until a view says it is shown, and reads once however often it says so', () => {
     const seen: Handed[] = [];
     function Hidden({ detail }: { detail: ActivitySession }) {
-      seen.push(useTranscript(detail));
+      seen.push(useTranscript(detail, 0));
       return null;
     }
     act(() => {
@@ -753,6 +753,45 @@ describe('a session that grows', () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
     press(controls('Load more')[0]);
     expect(queries()[5]).toEqual({ sessionId: 'a', cursor: 'c2' });
+  });
+
+  it('reads an active session again after each new render of the page', async () => {
+    await loaded(page(['t1']));
+    const later = Date.parse(AT) + 5000;
+    show(session('a'), false, later);
+    expect(queries()[1]).toEqual({ sessionId: 'a' });
+    await call(1).answer({
+      turns: [
+        turn('t1', { steps: [step('edit', { kind: 'edit' }), step('call', { kind: 'tool' })] }),
+      ],
+      nextCursor: null,
+    });
+    expect(stepIds()).toEqual(['t1', 'edit', 'call']);
+    show(session('a'), false, later);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('queues one read for renders that arrive during one', async () => {
+    await loaded(page(['t1']));
+    for (const offset of [1, 2, 3]) show(session('a'), false, Date.parse(AT) + offset);
+    expect(calls).toHaveLength(2);
+    await call(1).answer(page(['t1']));
+    expect(calls).toHaveLength(3);
+    await call(2).answer(page(['t1']));
+    expect(calls).toHaveLength(3);
+  });
+
+  it('reads a finished session again only when its events change', async () => {
+    const finished = (count = 1): ActivitySession => ({
+      ...session('a', count),
+      status: 'completed',
+    });
+    show(finished());
+    await call(0).answer(page(['t1']));
+    show(finished(), false, Date.parse(AT) + 5000);
+    expect(calls).toHaveLength(1);
+    show(finished(2), false, Date.parse(AT) + 9000);
+    expect(calls).toHaveLength(2);
   });
 
   it('leaves a failed first page to Retry', async () => {

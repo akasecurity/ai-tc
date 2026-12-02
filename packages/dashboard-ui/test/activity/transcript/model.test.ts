@@ -177,6 +177,28 @@ describe('appendTurns', () => {
     ).toHaveLength(1);
   });
 
+  it('keeps every turn the next page leaves alone', () => {
+    const held = [turn('t', ['a']), turn('u', ['b']), turn('v', ['c'], { continued: true })];
+    const out = appendTurns(held, [turn('w', ['d'])]);
+    expect(out).toHaveLength(4);
+    for (const [i, kept] of held.entries()) expect(out[i]).toBe(kept);
+  });
+
+  it('copies only the turns a step is replaced in or rejoined to', () => {
+    const held = [turn('t', ['a']), turn('u', ['b']), turn('v', ['c'], { continued: true })];
+    const out = appendTurns(held, [
+      turn('x', ['b'], { opener: null }, { status: 'error' }),
+      turn('y', ['d'], { continued: true, opener: null }),
+    ]);
+    expect(out).toHaveLength(3);
+    expect(out[0]).toBe(held[0]);
+    expect(out[1]).not.toBe(held[1]);
+    expect(out[1]?.steps[0]?.status).toBe('error');
+    expect(held[1]?.steps[0]?.status).toBe('ok');
+    expect(out[2]).not.toBe(held[2]);
+    expect(stepIds(out[2])).toEqual(['c', 'd']);
+  });
+
   it('does not change its inputs', () => {
     const held = [turn('t', ['a'], { continued: true })];
     const next = [turn('c', ['b'], { continued: true, opener: null })];

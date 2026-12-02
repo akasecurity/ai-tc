@@ -19,17 +19,25 @@ export function appendTurns(
   held: readonly TranscriptTurn[],
   next: readonly TranscriptTurn[],
 ): TranscriptTurn[] {
-  const out: TranscriptTurn[] = held.map((t) => ({ ...t, steps: [...t.steps] }));
+  const out: TranscriptTurn[] = [...held];
+  const copied = new Set<number>();
+  const copyOf = (index: number, turn: TranscriptTurn): TranscriptTurn => {
+    if (copied.has(index)) return turn;
+    const copy = { ...turn, steps: [...turn.steps] };
+    out[index] = copy;
+    copied.add(index);
+    return copy;
+  };
 
   const replaceHeld = (step: TranscriptStep): boolean => {
-    for (const turn of out) {
+    for (const [index, turn] of out.entries()) {
       if (turn.opener?.id === step.id) {
-        turn.opener = step;
+        copyOf(index, turn).opener = step;
         return true;
       }
       const at = turn.steps.findIndex((s) => s.id === step.id);
       if (at >= 0) {
-        turn.steps[at] = step;
+        copyOf(index, turn).steps[at] = step;
         return true;
       }
     }
@@ -77,7 +85,7 @@ export function appendTurns(
     });
   });
 
-  return out.map(recount);
+  return out.map((turn, index) => (copied.has(index) ? recount(turn) : turn));
 }
 
 export type StepGroup =

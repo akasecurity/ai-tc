@@ -46,8 +46,8 @@ interface Pass {
   backstop: boolean;
 }
 
-// The small pass keeps a rule under its match ceiling; the large pass keeps a
-// value that needs its head, and runs from that head, in one scan.
+// The small pass scans short chunks; the large pass scans windows of up to the
+// regex input limit.
 const SMALL_PASS: Pass = { chunk: CHUNK_LENGTH, whole: CHUNK_LENGTH, backstop: true };
 const LARGE_PASS: Pass = {
   chunk: MAX_REGEX_INPUT_LENGTH - CHUNK_OVERLAP,
@@ -91,16 +91,13 @@ function scanPass(text: string, rules: Rule[], pass: Pass, found: MatchResult[])
   };
   for (const [start, end] of chunkRanges(text, pass)) {
     if (!scanFrom(start, end)) return false;
-    // A hex run decodes in pairs from its first digit, so a chunk that opens
-    // inside one is read from both nibble alignments.
+    // A chunk that opens inside a hex run is also read from the next character.
     if (start > 0 && HEX_DIGIT.test(text.charAt(start)) && !scanFrom(start + 1, end)) return false;
   }
   return true;
 }
 
-// The ceiling backstop applies to the small pass only: the large pass sees up
-// to 200,000 characters at once and may legitimately hit it where the small
-// chunks do not.
+// The ceiling backstop applies to the small pass only.
 function scanChunked(text: string, rules: Rule[]): MatchResult[] | null {
   const found: MatchResult[] = [];
   if (!scanPass(text, rules, SMALL_PASS, found)) return null;
@@ -108,8 +105,7 @@ function scanChunked(text: string, rules: Rule[]): MatchResult[] | null {
   return found;
 }
 
-// A blank gap ends a value that runs into a pointer (a connection string's
-// password, a key line); filler of the same length keeps it one value.
+// Replaces each span with filler of the same length.
 function fillSpans(text: string, spans: ShieldedSpan[]): string {
   let out = '';
   let at = 0;

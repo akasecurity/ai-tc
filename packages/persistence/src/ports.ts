@@ -373,9 +373,9 @@ export type TranscriptMask = (text: string) => string;
  *
  * Stored text is redacted only where enforcement reached, so both reads take
  * the caller's `mask` and pass it every stored body and every attribute text
- * they return. A text is masked whole, before it is cut, because a value split
- * by the cut would match no rule. A caller that shows the text to anyone passes
- * a real masker.
+ * they return. A text is masked whole, before it is cut; a prompt's injected
+ * context and typed text are masked each on its own. A caller that shows the
+ * text to anyone passes a real masker.
  */
 export interface TranscriptReadPort {
   getTranscript(

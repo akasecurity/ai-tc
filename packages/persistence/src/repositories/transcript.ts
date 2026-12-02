@@ -40,8 +40,7 @@ const CAPTURE_TYPES: ReadonlySet<string> = new Set(EventKind.options);
 // Rows whose text is in their attributes alone.
 const RECORD_TYPES: ReadonlySet<string> = new Set(['git_commit', 'model_refusal']);
 
-// The attributes a step shows as text. Those that pair or place a row are not
-// among them and are read as stored.
+// The attributes a step shows as text.
 const SHOWN_ATTRIBUTES: readonly string[] = [
   'tool_name',
   'tool',

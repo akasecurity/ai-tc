@@ -32,8 +32,7 @@ function covers(turns: readonly TranscriptTurn[], held: readonly TranscriptTurn[
 
 /**
  * Reads one session's transcript, one request at a time. A request asked for
- * while another is in flight runs after it, so no answer is applied to turns it
- * was not asked about.
+ * while another is in flight runs after it.
  */
 class TranscriptReader {
   private held = UNREAD;
@@ -156,7 +155,7 @@ class TranscriptReader {
       turns = appendTurns(turns, page.turns);
       cursor = page.nextCursor ?? undefined;
     } while (cursor !== undefined && !covers(turns, this.held.turns));
-    // At the end there is no page left for Retry to read.
+    // At the end, Retry is withdrawn.
     const atEnd: Partial<Held> = cursor === undefined ? { state: 'ready' } : {};
     this.update({ turns, cursor: cursor ?? null, ...atEnd });
   }

@@ -303,6 +303,7 @@ const EXPECTED_WORKSPACE_PACKAGE_NAMES = [
   '@akasecurity/portability-gate',
   '@akasecurity/remote',
   '@akasecurity/required-checks-gate',
+  '@akasecurity/sandbox',
   '@akasecurity/scanner',
   '@akasecurity/schema',
   '@akasecurity/setup-wizard',

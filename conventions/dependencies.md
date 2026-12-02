@@ -84,6 +84,10 @@ Keep these package boundaries intact — a forbidden import across a package wal
                      the failure sentences both surfaces render; network ONLY via
                      package-manager shell-outs — no fetch)
 @akasecurity/detections    → @akasecurity/schema (pure rule engine; no I/O, no Node-API deps)
+@akasecurity/sandbox       → quickjs-emscripten-core, @jitl/quickjs-wasmfile-release-sync (no workspace
+                     dependencies; runs one JavaScript function over JSON arguments inside a QuickJS
+                     WebAssembly interpreter on a worker thread and returns JSON or a typed failure.
+                     No I/O, no clock, no network)
 @akasecurity/extract       → (no dependencies; pure CSV/tabular parsing — `extractCsv`.
                      Consumed by @akasecurity/detections' tabular suite as a
                      dev-only dependency, so it crosses no runtime package wall)

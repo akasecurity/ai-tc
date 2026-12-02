@@ -71,6 +71,7 @@ const WALLED_PACKAGES = [
   { name: '@akasecurity/ai-tc-cursor', dir: 'plugins/cursor', file: 'src/identity.ts' },
   { name: '@akasecurity/detections', dir: 'packages/detections', file: 'src/engine.ts' },
   { name: '@akasecurity/extract', dir: 'packages/extract', file: 'src/csv.ts' },
+  { name: '@akasecurity/sandbox', dir: 'packages/sandbox', file: 'src/index.ts' },
   { name: '@akasecurity/setup-wizard', dir: 'packages/setup-wizard', file: 'src/index.ts' },
   {
     name: '@akasecurity/plugin-browser-extension',

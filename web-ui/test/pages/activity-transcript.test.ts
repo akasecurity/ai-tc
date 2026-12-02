@@ -795,14 +795,116 @@ describe('a session that grows', () => {
     expect(calls).toHaveLength(2);
   });
 
-  it('queues one read for renders that arrive during one', async () => {
-    await loaded(page(['t1']));
-    for (const offset of [1, 2, 3]) show(session('a'), false, Date.parse(AT) + offset);
-    expect(calls).toHaveLength(2);
-    await call(1).answer(page(['t1']));
-    expect(calls).toHaveLength(3);
-    await call(2).answer(page(['t1']));
-    expect(calls).toHaveLength(3);
+  describe('with the clock held', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const wait = (ms: number) => {
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+    };
+    let renderedAt = Date.parse(AT);
+    const rerender = (count = 1) => {
+      renderedAt += 1;
+      show(session('a', count), false, renderedAt);
+    };
+    const threePages = () => loaded(page(['t1'], 'c1'), page(['t2'], 'c2'), page(['t3']));
+    async function rereadThree(from: number): Promise<void> {
+      await call(from).answer(page(['t1'], 'c1'));
+      await call(from + 1).answer(page(['t2'], 'c2'));
+      await call(from + 2).answer(page(['t3']));
+    }
+
+    it('re-reads an active session at most once per 15 s while the page renders', async () => {
+      await threePages();
+      rerender();
+      expect(calls).toHaveLength(4);
+      await rereadThree(3);
+      for (let i = 0; i < 40; i += 1) {
+        rerender();
+        wait(300);
+      }
+      expect(calls).toHaveLength(6);
+      wait(3000);
+      expect(calls).toHaveLength(7);
+      await rereadThree(6);
+      rerender();
+      wait(14_000);
+      expect(calls).toHaveLength(9);
+      wait(1000);
+      expect(calls).toHaveLength(10);
+      await rereadThree(9);
+      wait(60_000);
+      expect(calls).toHaveLength(12);
+    });
+
+    it('runs a render’s pending re-read only once the transcript is shown', async () => {
+      await threePages();
+      rerender();
+      await rereadThree(3);
+      rerender();
+      pick('Audit log');
+      wait(20_000);
+      expect(calls).toHaveLength(6);
+      pick('Transcript');
+      expect(calls).toHaveLength(7);
+    });
+
+    it('re-reads at once when the event count changes inside the window', async () => {
+      await threePages();
+      rerender();
+      await rereadThree(3);
+      rerender(2);
+      expect(calls).toHaveLength(7);
+    });
+
+    it('asks for nothing after the session is left with a re-read pending', async () => {
+      await threePages();
+      rerender();
+      await rereadThree(3);
+      rerender();
+      show(session('b'));
+      expect(vi.getTimerCount()).toBe(0);
+      wait(20_000);
+      expect(queries().slice(6)).toEqual([{ sessionId: 'b' }]);
+    });
+  });
+
+  it('keeps the turns it holds when a re-read finds them unchanged', async () => {
+    const seen: (ReturnType<typeof useTranscript> | undefined)[] = [];
+    function Probe({ detail }: { detail: ActivitySession }) {
+      const handed = useTranscript(detail, 0);
+      seen.push(handed);
+      const onShown = handed?.onShown;
+      useEffect(() => onShown?.(), [onShown]);
+      return null;
+    }
+    const render = (detail: ActivitySession) => {
+      act(() => {
+        root.render(createElement(Probe, { detail }));
+      });
+    };
+    render(session('a'));
+    await call(0).answer(page(['t1', 't2'], 'c1'));
+    const held = seen.at(-1)?.turns;
+    render(session('a', 2));
+    const renders = seen.length;
+    await call(1).answer(page(['t1', 't2'], 'c1'));
+    expect(seen).toHaveLength(renders);
+    expect(seen.at(-1)?.turns).toBe(held);
+    render(session('a', 3));
+    await call(2).answer({
+      turns: [turn('t1'), turn('t2', { steps: [step('s1')] })],
+      nextCursor: 'c1',
+    });
+    const changed = seen.at(-1)?.turns;
+    expect(changed?.[0]).toBe(held?.[0]);
+    expect(changed?.[1]).not.toBe(held?.[1]);
   });
 
   it('reads a finished session again only when its events change', async () => {

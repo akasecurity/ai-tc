@@ -30,6 +30,27 @@ function covers(turns: readonly TranscriptTurn[], held: readonly TranscriptTurn[
   return stepsOf(held).every((step) => rows.has(step.id));
 }
 
+/** The shortest time between two re-reads asked for by page renders alone. */
+const LIVE_REREAD_MS = 15_000;
+
+const sameTurn = (a: TranscriptTurn, b: TranscriptTurn): boolean =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+// The read turns, with each one equal to a held turn replaced by the held one,
+// or the held list itself when nothing differs.
+function keepUnchanged(
+  read: readonly TranscriptTurn[],
+  held: readonly TranscriptTurn[],
+): readonly TranscriptTurn[] {
+  const byId = new Map(held.map((turn) => [turn.id, turn]));
+  const kept = read.map((turn) => {
+    const same = byId.get(turn.id);
+    return same !== undefined && sameTurn(same, turn) ? same : turn;
+  });
+  const unchanged = kept.length === held.length && kept.every((turn, i) => turn === held[i]);
+  return unchanged ? held : kept;
+}
+
 /**
  * Reads one session's transcript, one request at a time. A request asked for
  * while another is in flight runs after it.
@@ -44,6 +65,9 @@ class TranscriptReader {
   private opened = false;
   private showing = false;
   private missedReread = false;
+  private rendersSeen = false;
+  private renderMissed = false;
+  private liveTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     private readonly sessionId: string,
@@ -71,6 +95,7 @@ class TranscriptReader {
 
   readonly close = (): void => {
     this.closed = true;
+    clearTimeout(this.liveTimer);
   };
 
   readonly loadMore = (): void => {
@@ -94,14 +119,40 @@ class TranscriptReader {
   readonly sawEvents = (): void => {
     const first = !this.eventsSeen;
     this.eventsSeen = true;
-    if (first || !this.opened) return;
+    if (!first) this.askReread();
+  };
+
+  /**
+   * As `sawEvents`, for a page render that may have changed nothing: at most one
+   * re-read per window, and a render inside the window runs one when it ends.
+   */
+  readonly sawRender = (): void => {
+    const first = !this.rendersSeen;
+    this.rendersSeen = true;
+    if (first) return;
+    if (this.liveTimer === undefined) this.liveReread();
+    else this.renderMissed = true;
+  };
+
+  private liveReread(): void {
+    this.askReread();
+    this.liveTimer = setTimeout(() => {
+      this.liveTimer = undefined;
+      if (!this.renderMissed) return;
+      this.renderMissed = false;
+      this.liveReread();
+    }, LIVE_REREAD_MS);
+  }
+
+  private askReread(): void {
+    if (!this.opened) return;
     if (!this.showing) {
       this.missedReread = true;
       return;
     }
     this.wantsReread = true;
     void this.run();
-  };
+  }
 
   private update(next: Partial<Held>): void {
     this.held = { ...this.held, ...next };
@@ -178,7 +229,11 @@ class TranscriptReader {
     } while (cursor !== undefined && !covers(turns, this.held.turns));
     // At the end, Retry is withdrawn.
     const atEnd: Partial<Held> = cursor === undefined ? { state: 'ready' } : {};
-    this.update({ turns, cursor: cursor ?? null, ...atEnd });
+    const kept = keepUnchanged(turns, this.held.turns);
+    const next = cursor ?? null;
+    const settled = atEnd.state === undefined || this.held.state === 'ready';
+    if (kept === this.held.turns && next === this.held.cursor && settled) return;
+    this.update({ turns: kept, cursor: next, ...atEnd });
   }
 }
 
@@ -231,11 +286,15 @@ export function useTranscript(
     };
   }, [sessionId]);
 
-  // Runs again whenever the server sends this session with another event count,
-  // and on every new server render while the session is active.
+  // Runs again whenever the server sends this session with another event count.
   useEffect(() => {
     readerRef.current?.sawEvents();
-  }, [sessionId, eventCount, liveRender]);
+  }, [sessionId, eventCount]);
+
+  // And on every new server render while the session is active.
+  useEffect(() => {
+    if (liveRender !== null) readerRef.current?.sawRender();
+  }, [sessionId, liveRender]);
 
   const onLoadMore = useCallback(() => {
     readerRef.current?.loadMore();

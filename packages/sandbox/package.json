@@ -1,0 +1,28 @@
+{
+  "name": "@akasecurity/sandbox",
+  "version": "0.8.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./worker": "./src/worker.ts"
+  },
+  "scripts": {
+    "lint": "eslint src test *.config.*",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "measure": "node --expose-gc test/measure/sandbox.measure.ts"
+  },
+  "dependencies": {
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
+    "quickjs-emscripten-core": "0.32.0"
+  },
+  "devDependencies": {
+    "@akasecurity/eslint-config": "workspace:*",
+    "@types/node": "^25.9.12",
+    "@vitest/coverage-v8": "^4.1.12",
+    "eslint": "^9.39.5",
+    "typescript": "^5.8.0",
+    "vitest": "^4.1.12"
+  }
+}

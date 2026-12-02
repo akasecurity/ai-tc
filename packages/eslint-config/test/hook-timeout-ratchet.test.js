@@ -42,6 +42,7 @@ const TIMEOUTS = {
   '@akasecurity/persistence': { testTimeout: 20_000, hookTimeout: 20_000 },
   '@akasecurity/plugin-runtime': { testTimeout: 20_000, hookTimeout: 20_000 },
   '@akasecurity/plugin-sdk': { testTimeout: 20_000, hookTimeout: 20_000 },
+  '@akasecurity/sandbox': { testTimeout: 20_000, hookTimeout: 20_000 },
   '@akasecurity/scanner': { testTimeout: 20_000, hookTimeout: 20_000 },
   '@akasecurity/ai-tc-antigravity': { testTimeout: 20_000, hookTimeout: 20_000 },
   '@akasecurity/plugin-browser-extension': { testTimeout: 20_000, hookTimeout: 20_000 },

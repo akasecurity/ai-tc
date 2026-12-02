@@ -77,6 +77,9 @@ export const COVERAGE_FLOORS: Readonly<Record<string, number>> = Object.freeze({
   //                                       floor   measured
   '@akasecurity/eslint-config': 99, //             100.00
   '@akasecurity/detections': 98, //                 99.14
+  // interpreter.ts and worker.ts run inside the worker thread, which coverage does not see; the
+  // escape and limits suites drive them through sandbox.ts.
+  '@akasecurity/sandbox': 62, //                    63.28
   '@akasecurity/scanner': 95, //                    96.80
   '@akasecurity/extract': 95, //                    96.61
   // 94, NOT 95: macOS reports 96.13 but WINDOWS reports 94.89, and the floor

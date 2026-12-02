@@ -222,6 +222,20 @@ describe('a body that is not the query', () => {
     expect(await loadTranscriptText(raw)).toBeNull();
     expect(read).not.toHaveBeenCalled();
   });
+
+  it('answers null for a body whose fields throw when read', async () => {
+    const throwing = (): unknown =>
+      new Proxy(
+        {},
+        {
+          get: () => {
+            throw new Error('unreadable');
+          },
+        },
+      );
+    expect(await loadTranscriptPage(throwing())).toBeNull();
+    expect(await loadTranscriptText(throwing())).toBeNull();
+  });
 });
 
 describe('a read that finds nothing', () => {

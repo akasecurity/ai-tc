@@ -15,10 +15,10 @@ import { db } from '../../lib/db';
 
 /** One page of a session's transcript, masked. */
 export async function loadTranscriptPage(raw: unknown): Promise<TranscriptPage | null> {
-  const parsed = TranscriptPageQuery.safeParse(raw);
-  if (!parsed.success) return null;
-  const { sessionId, cursor } = parsed.data;
   try {
+    const parsed = TranscriptPageQuery.safeParse(raw);
+    if (!parsed.success) return null;
+    const { sessionId, cursor } = parsed.data;
     return await db().transcripts.getTranscript(sessionId, { cursor }, transcriptMask);
   } catch {
     return null;
@@ -29,10 +29,10 @@ export async function loadTranscriptPage(raw: unknown): Promise<TranscriptPage |
 export async function loadTranscriptText(
   raw: unknown,
 ): Promise<{ text: string | null; absence: TranscriptAbsence | null } | null> {
-  const parsed = TranscriptTextQuery.safeParse(raw);
-  if (!parsed.success) return null;
-  const { sessionId, eventId } = parsed.data;
   try {
+    const parsed = TranscriptTextQuery.safeParse(raw);
+    if (!parsed.success) return null;
+    const { sessionId, eventId } = parsed.data;
     return await db().transcripts.getEventText(sessionId, eventId, transcriptMask);
   } catch {
     return null;

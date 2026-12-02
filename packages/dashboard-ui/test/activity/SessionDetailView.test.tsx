@@ -390,6 +390,16 @@ describe('SessionDetailView with a transcript', () => {
     expect(region(host)).not.toBe(before);
   });
 
+  it('says the transcript is shown only while it is the chosen view', () => {
+    const onShown = vi.fn();
+    store.set(KEY, 'audit');
+    mount({ transcript: transcript({ onShown }) });
+    pick('Raw');
+    expect(onShown).not.toHaveBeenCalled();
+    pick('Transcript');
+    expect(onShown).toHaveBeenCalledTimes(1);
+  });
+
   it('shares the choice between two views on one page', () => {
     renderRoot(
       mounted.root,

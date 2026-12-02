@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { ActivitySession, TranscriptPage, TranscriptTurn } from '@akasecurity/schema';
-import { act, createElement, StrictMode } from 'react';
+import { act, createElement, StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -193,6 +193,7 @@ beforeEach(() => {
     });
     return promise;
   });
+  localStorage.clear();
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -278,6 +279,44 @@ describe('opening a session on its transcript', () => {
     expect(turnIds()).toEqual(['a1']);
   });
 
+  it.each([
+    ['audit', 'Audit log'],
+    ['raw', 'Raw'],
+  ])(
+    'reads nothing while the %s view is remembered, and reads once Transcript is chosen',
+    async (mode) => {
+      localStorage.setItem('aka-activity-view', mode);
+      show(session('a'), true);
+      show(session('a', 2), true);
+      expect(calls).toHaveLength(0);
+      const view = (label: string) =>
+        [...container.querySelectorAll<HTMLElement>('[aria-label="Session view"] button')].find(
+          (el) => el.textContent === label,
+        );
+      press(view('Transcript'));
+      expect(queries()).toEqual([{ sessionId: 'a' }]);
+      await call(0).answer(page(['t1']));
+      const sheet = document.querySelector('[data-slot="sheet-content"]');
+      expect(turnIds()).toEqual(['t1']);
+      expect(sheet && turnIds(sheet)).toEqual(['t1']);
+      expect(calls).toHaveLength(1);
+    },
+  );
+
+  it('reads nothing for a session opened, or opened again, while the audit log is shown', async () => {
+    show(session('a'));
+    await call(0).answer(page(['a1']));
+    press(
+      [...container.querySelectorAll<HTMLElement>('[aria-label="Session view"] button')].find(
+        (el) => el.textContent === 'Audit log',
+      ),
+    );
+    show(session('b'));
+    show(session('a'));
+    show(session('a', 2));
+    expect(calls).toHaveLength(1);
+  });
+
   it('reads nothing when no session is selected', () => {
     show(null);
     expect(container.textContent).toContain('Select a session');
@@ -345,10 +384,20 @@ describe('opening a session on its transcript', () => {
 describe('the transcript handed to the views', () => {
   type Handed = ReturnType<typeof useTranscript>;
 
+  // Stands in for a transcript view that is on screen.
+  function useShown(detail: ActivitySession | null): Handed {
+    const handed = useTranscript(detail);
+    const onShown = handed?.onShown;
+    useEffect(() => {
+      onShown?.();
+    }, [onShown]);
+    return handed;
+  }
+
   function probe(): (detail: ActivitySession | null) => Handed {
     const seen: Handed[] = [];
     function Probe({ detail }: { detail: ActivitySession | null }) {
-      seen.push(useTranscript(detail));
+      seen.push(useShown(detail));
       return null;
     }
     return (detail) => {
@@ -359,10 +408,30 @@ describe('the transcript handed to the views', () => {
     };
   }
 
+  it('reads nothing until a view says it is shown, and reads once however often it says so', () => {
+    const seen: Handed[] = [];
+    function Hidden({ detail }: { detail: ActivitySession }) {
+      seen.push(useTranscript(detail));
+      return null;
+    }
+    act(() => {
+      root.render(createElement(Hidden, { detail: session('a') }));
+    });
+    act(() => {
+      root.render(createElement(Hidden, { detail: session('a', 2) }));
+    });
+    expect(calls).toHaveLength(0);
+    act(() => {
+      seen.at(-1)?.onShown?.();
+      seen.at(-1)?.onShown?.();
+    });
+    expect(queries()).toEqual([{ sessionId: 'a' }]);
+  });
+
   it('never hands one session’s turns to another, even for one render', async () => {
     const seen: Handed[] = [];
     function Probe({ detail }: { detail: ActivitySession }) {
-      seen.push(useTranscript(detail));
+      seen.push(useShown(detail));
       return null;
     }
     const render = (detail: ActivitySession) => {
@@ -431,16 +500,14 @@ describe('the transcript handed to the views', () => {
     expect(hand(session('b'))?.readWhole).not.toBe(first?.readWhole);
   });
 
-  it('shows the read of the mount that stayed when effects run twice', async () => {
+  it('reads once for the mount that stayed when effects run twice', async () => {
     act(() => {
       root.render(createElement(StrictMode, null, route(session('a'))));
     });
-    expect(calls).toHaveLength(2);
-    await call(0).answer(page(['gone']));
-    expect(turnIds()).toEqual([]);
-    await call(1).answer(page(['t1']));
+    expect(calls).toHaveLength(1);
+    await call(0).answer(page(['t1']));
     expect(turnIds()).toEqual(['t1']);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(1);
   });
 });
 

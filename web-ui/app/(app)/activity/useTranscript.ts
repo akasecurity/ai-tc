@@ -41,13 +41,16 @@ class TranscriptReader {
   private wantsPage = false;
   private wantsReread = false;
   private eventsSeen = false;
+  private opened = false;
 
   constructor(
     private readonly sessionId: string,
     private readonly show: (held: Held) => void,
   ) {}
 
+  /** Reads the first page. */
   readonly open = (): void => {
+    this.opened = true;
     this.wantsPage = true;
     void this.run();
   };
@@ -73,11 +76,11 @@ class TranscriptReader {
     void this.run();
   };
 
-  /** Reads the session again on every call after the first. */
+  /** Reads the session again on every call after the first, once it is open. */
   readonly sawEvents = (): void => {
-    const opened = !this.eventsSeen;
+    const first = !this.eventsSeen;
     this.eventsSeen = true;
-    if (opened) return;
+    if (first || !this.opened) return;
     this.wantsReread = true;
     void this.run();
   };
@@ -166,6 +169,7 @@ export function useTranscript(session: ActivitySession | null): SessionTranscrip
   const sessionId = session?.id ?? null;
   const eventCount = session?.events.length ?? 0;
   const [shown, setShown] = useState<{ sessionId: string; held: Held } | null>(null);
+  const [viewedId, setViewedId] = useState<string | null>(null);
   const readerRef = useRef<TranscriptReader | null>(null);
 
   useEffect(() => {
@@ -174,12 +178,23 @@ export function useTranscript(session: ActivitySession | null): SessionTranscrip
       setShown({ sessionId, held });
     });
     readerRef.current = reader;
-    reader.open();
     return () => {
       reader.close();
       readerRef.current = null;
       setShown(null);
+      setViewedId(null);
     };
+  }, [sessionId]);
+
+  // A view's effects run before this component's, so it marks the session as
+  // viewed and the read starts once the reader exists.
+  const viewed = sessionId !== null && viewedId === sessionId;
+  useEffect(() => {
+    if (viewed) readerRef.current?.open();
+  }, [sessionId, viewed]);
+
+  const onShown = useCallback(() => {
+    setViewedId(sessionId);
   }, [sessionId]);
 
   // Runs again whenever the server sends this session with another event count.
@@ -216,5 +231,6 @@ export function useTranscript(session: ActivitySession | null): SessionTranscrip
     onLoadMore,
     onRetry,
     readWhole,
+    onShown,
   };
 }

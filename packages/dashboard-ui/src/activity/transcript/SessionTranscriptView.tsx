@@ -1,7 +1,7 @@
 'use client';
 import type { Harness, TranscriptStep, TranscriptTurn } from '@akasecurity/schema';
 import { cn, Skeleton } from '@akasecurity/ui-kit';
-import { memo, useCallback, useMemo } from 'react';
+import { memo, useCallback, useEffect, useMemo } from 'react';
 
 import { formatNumber } from '../../lib/numberFormat.ts';
 import { WidgetEmpty } from '../../shared/widget-state.tsx';
@@ -35,6 +35,8 @@ export interface SessionTranscriptViewProps {
   /** Reads one row's whole text. Null is a failed read. */
   readWhole: (eventId: string) => Promise<WholeTextAnswer | null>;
   linkHref?: BuildActivityLinkHref;
+  /** Called when the view mounts. */
+  onShown?: (() => void) | undefined;
 }
 
 interface StepContext {
@@ -121,7 +123,11 @@ export function SessionTranscriptView({
   onRetry,
   readWhole,
   linkHref,
+  onShown,
 }: SessionTranscriptViewProps) {
+  useEffect(() => {
+    onShown?.();
+  }, [onShown]);
   const theme = themeFor(harness);
   const whole = useWholeText(readWhole);
   const onReadWhole = whole.open;

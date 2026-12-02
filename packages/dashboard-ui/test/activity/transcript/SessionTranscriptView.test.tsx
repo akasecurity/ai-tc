@@ -687,6 +687,15 @@ describe('states', () => {
     expect(readWhole).not.toHaveBeenCalled();
   });
 
+  it('says it is shown once when it mounts, and not while rendering', () => {
+    const onShown = vi.fn();
+    renderToStaticMarkup(view({ onShown }));
+    expect(onShown).not.toHaveBeenCalled();
+    render({ onShown });
+    render({ onShown, turns: [A] });
+    expect(onShown).toHaveBeenCalledTimes(1);
+  });
+
   it('has a theme for every source', () => {
     for (const harness of Object.values(HARNESS)) expect(themeFor(harness).id).toBe('neutral');
   });

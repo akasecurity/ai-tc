@@ -168,9 +168,14 @@ export interface Interpreter {
   refusedMemory: () => boolean;
 }
 
-export async function prepareInterpreter(limits: SandboxLimits): Promise<Interpreter> {
+export async function prepareInterpreter(
+  limits: SandboxLimits,
+  wasmUrl?: string,
+): Promise<Interpreter> {
   compiled ??= await WebAssembly.compile(
-    readFileSync(new URL(import.meta.resolve('@jitl/quickjs-wasmfile-release-sync/wasm'))),
+    readFileSync(
+      new URL(wasmUrl ?? import.meta.resolve('@jitl/quickjs-wasmfile-release-sync/wasm')),
+    ),
   );
   const memory = new WebAssembly.Memory({
     initial: WASM_INITIAL_PAGES,

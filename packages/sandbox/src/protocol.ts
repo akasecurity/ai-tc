@@ -64,4 +64,6 @@ export type SandboxWorkerMessage =
 
 export interface SandboxWorkerData {
   limits: SandboxLimits;
+  /** Where the interpreter's WebAssembly file is; beside its package when absent. */
+  wasmUrl?: string;
 }

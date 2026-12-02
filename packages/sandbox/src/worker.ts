@@ -6,7 +6,7 @@ import type { SandboxWorkerData, SandboxWorkerMessage, SandboxWorkerRequest } fr
 
 if (parentPort === null) throw new Error('sandbox/worker must run in a worker thread');
 const port = parentPort;
-const { limits } = workerData as SandboxWorkerData;
+const { limits, wasmUrl } = workerData as SandboxWorkerData;
 
 // Pins the realm's clock and time zone, so a script has no clock and the same input always gives
 // the same answer.
@@ -23,13 +23,13 @@ const ready = (): void => {
   post({ kind: 'ready', cpuMs: (user + system) / 1000 });
 };
 
-let next = await prepareInterpreter(limits);
+let next = await prepareInterpreter(limits, wasmUrl);
 ready();
 
 port.on('message', (request: SandboxWorkerRequest) => {
   post({ kind: 'reply', reply: execute(next, request, limits) });
   // Left uncaught: a rejection ends the thread, so the parent replaces it at once.
-  void prepareInterpreter(limits).then((interpreter) => {
+  void prepareInterpreter(limits, wasmUrl).then((interpreter) => {
     next = interpreter;
     ready();
   });

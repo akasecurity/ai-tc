@@ -67,6 +67,8 @@ export interface SandboxOptions {
   limits?: Partial<SandboxLimits>;
   pool?: Partial<SandboxPoolLimits>;
   workerUrl?: URL;
+  /** The interpreter's WebAssembly file, for a host that ships it beside its own scripts. */
+  wasmUrl?: URL;
 }
 
 /** Beside this module when run from source; a bundled host passes `workerUrl` instead. */
@@ -100,10 +102,13 @@ class SandboxWorker {
   private readonly limits: SandboxLimits;
   private readonly pool: SandboxPoolLimits;
 
-  constructor(url: URL, limits: SandboxLimits, pool: SandboxPoolLimits) {
+  constructor(url: URL, limits: SandboxLimits, pool: SandboxPoolLimits, wasmUrl?: URL) {
     this.limits = limits;
     this.pool = pool;
-    const data: SandboxWorkerData = { limits };
+    const data: SandboxWorkerData = {
+      limits,
+      ...(wasmUrl === undefined ? {} : { wasmUrl: wasmUrl.href }),
+    };
     this.worker = new Worker(url, {
       workerData: data,
       // Nothing the process was started with reaches the thread: not its environment, and not
@@ -288,7 +293,7 @@ export function createSandbox(options: SandboxOptions = {}): Sandbox {
       if (!worker.dead) return worker;
       all.delete(worker);
     }
-    const worker = new SandboxWorker(url, limits, pool);
+    const worker = new SandboxWorker(url, limits, pool, options.wasmUrl);
     all.add(worker);
     return worker;
   };

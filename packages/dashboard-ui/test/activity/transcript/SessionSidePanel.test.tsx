@@ -133,6 +133,27 @@ describe('summarise', () => {
     ]);
   });
 
+  it('shortens a commit hash to nine characters and marks a cut text', () => {
+    const sha = 'a1b2c3d4e5'.repeat(4);
+    const { commits } = summarise([
+      turn({
+        steps: [
+          step({
+            id: 'h',
+            kind: 'commit',
+            parts: [part({ text: sha }), part({ text: 'commit' })],
+          }),
+          step({
+            id: 'cut',
+            kind: 'commit',
+            parts: [part({ text: 'a long message', truncatedFrom: 4000 })],
+          }),
+        ],
+      }),
+    ]);
+    expect(commits.map((c) => c.text)).toEqual(['a1b2c3d4e · commit', 'a long message…']);
+  });
+
   it('places each exception in its turn', () => {
     expect(summarise(TURNS).exceptions).toEqual([
       { stepId: 'x1', turn: 1 },

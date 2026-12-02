@@ -1,4 +1,9 @@
-import type { TranscriptFinding, TranscriptStep, TranscriptTurn } from '@akasecurity/schema';
+import type {
+  TranscriptFinding,
+  TranscriptPart,
+  TranscriptStep,
+  TranscriptTurn,
+} from '@akasecurity/schema';
 
 import { byStrength } from './model.ts';
 
@@ -25,9 +30,19 @@ function* stepsIn(turns: readonly TranscriptTurn[]): Generator<[TranscriptStep, 
   }
 }
 
+const HASH = /^[0-9a-f]{10,}$/i;
+const SHORT_HASH = 9;
+
+function partText(part: TranscriptPart): string {
+  const text = part.text?.trim() ?? '';
+  if (text === '') return '';
+  if (HASH.test(text)) return text.slice(0, SHORT_HASH);
+  return part.truncatedFrom === null ? text : `${text}…`;
+}
+
 function commitText(step: TranscriptStep): string | null {
   const text = step.parts
-    .map((part) => part.text?.trim() ?? '')
+    .map(partText)
     .filter((part) => part !== '')
     .join(' · ');
   return text === '' ? null : text;

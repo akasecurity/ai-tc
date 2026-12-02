@@ -1,6 +1,6 @@
 'use client';
 
-import { SightingSharingView } from '@akasecurity/dashboard-ui';
+import { SettingsSection, SightingSharingView } from '@akasecurity/dashboard-ui';
 import type { SightingSharing } from '@akasecurity/schema';
 import { useState, useTransition } from 'react';
 
@@ -11,7 +11,7 @@ export function SightingSharingPanel({ state }: { state: SightingSharing }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, startTransition] = useTransition();
   return (
-    <div className="mt-7">
+    <SettingsSection id="sightings">
       <SightingSharingView
         state={state}
         busy={busy}
@@ -27,6 +27,6 @@ export function SightingSharingPanel({ state }: { state: SightingSharing }) {
           });
         }}
       />
-    </div>
+    </SettingsSection>
   );
 }

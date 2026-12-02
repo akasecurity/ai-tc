@@ -453,6 +453,22 @@ export {
 
 // Settings views — the web twin of the `/aka:setup` wizard's editable knobs.
 export {
+  ENROLLMENT_GOVERNED_NOTICE,
+  ENROLLMENT_LOCAL_NOTE,
+  ENROLLMENT_SECTION_DESCRIPTION,
+  ENROLLMENT_SECTION_LABEL,
+  ENROLLMENT_UNAVAILABLE_NOTICES,
+  EnrollmentView,
+  type EnrollmentViewProps,
+} from './settings/EnrollmentView.tsx';
+export {
+  DEFAULT_SETTINGS_SECTION,
+  SETTINGS_SECTIONS,
+  SettingsLayout,
+  SettingsSection,
+  type SettingsSectionId,
+} from './settings/SettingsSections.tsx';
+export {
   SIGHTING_SHARE_CHOICES,
   type SightingShareChoice,
   SightingSharingView,

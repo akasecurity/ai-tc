@@ -112,9 +112,10 @@ describe('the settings route', () => {
   it('reads the EFFECTIVE settings, not the user file alone', async () => {
     // The wiring assertion. A page reading readWorkspaceSettings and building
     // its own empty context passes every other case in this file, because an
-    // unmanaged machine makes the two readers agree.
+    // unmanaged machine makes the two readers agree. The Enrollment section's
+    // overview reads the effective settings too, so the count is not exactly one.
     await renderPage();
-    expect(managedSource.calls).toBe(1);
+    expect(managedSource.calls).toBeGreaterThanOrEqual(1);
   });
 
   // ─── The credential half ───────────────────────────────────────────────────

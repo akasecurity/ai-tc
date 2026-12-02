@@ -1,4 +1,11 @@
-import { PageHead } from '@akasecurity/dashboard-ui';
+import {
+  PageHead,
+  SETTINGS_SECTIONS,
+  SettingsLayout,
+  SettingsSection,
+  type SettingsSectionId,
+} from '@akasecurity/dashboard-ui';
+import { readEnrollmentOverview } from '@akasecurity/local-ops';
 import {
   codingScopeExtrasAt,
   dataDir,
@@ -14,6 +21,7 @@ import {
 
 import { renderLocale } from '../../lib/render-locale.ts';
 import { renderInstant } from '../../lib/rendered-at.ts';
+import { EnrollmentClient } from './EnrollmentClient';
 import { SettingsClient } from './SettingsClient';
 import { SightingSharingPanel } from './SightingSharingPanel';
 import { readSyncPanel } from './sync-panel-data.ts';
@@ -59,18 +67,24 @@ export default async function SettingsPage() {
     attachmentMode === 'scoped' ? codingScopeExtrasAt(settingsDir(), dataDir(), settings) : [];
   const sync = readSyncPanel(settings, credentialState, renderedAt, attachmentMode, extraEntries);
   const locale = await renderLocale();
+  // The enrollment list and the logins detected on this machine; no credential
+  // is among them.
+  const enrollment = readEnrollmentOverview();
+  // Every section but Sync, which exists only where there is a deployment to
+  // sync with.
+  const available: SettingsSectionId[] = SETTINGS_SECTIONS.map((section) => section.id).filter(
+    (id) => id !== 'sync' || sync !== null,
+  );
+  const enrolled = enrollment.available ? enrollment.entries.length : undefined;
   return (
-    // ONE width for the page: the heading, the form and the panel below it all
-    // sit in this container rather than each naming a width. A second copy is
-    // how the panel came to overhang the form it sits under.
-    //
-    // `box-content` is load-bearing: `max-w-3xl` otherwise caps the BORDER box,
-    // so the padding would come out of the column and the cards would measure
-    // 720px rather than 768px. It is what lets the width and the padding share
-    // one element, which keeps this page a flat list of children — the shape
-    // its route tests read.
-    <div className="box-content max-w-3xl p-6">
-      <PageHead title="Settings" sub="Workspace configuration for this machine." />
+    // The page's own children stay a flat list — the shape its route tests
+    // read. Each section's content says which section it belongs to, and the
+    // layout shows one section at a time beside a grouped sub-navigation.
+    <SettingsLayout
+      head={<PageHead title="Settings" sub="Workspace configuration for this machine." />}
+      available={available}
+      badges={enrolled === undefined ? {} : { enrollment: String(enrolled) }}
+    >
       {/* `settings` reaches the browser whole, its scope record included: the
           repositories this machine enrolled, and the organization and account
           name that record is bound to. They belong to this machine's own user,
@@ -84,15 +98,15 @@ export default async function SettingsPage() {
         machineOnly={machineOnly}
         webChatWithheld={webChatWithheld ?? undefined}
       />
+      <SettingsSection id="enrollment">
+        <EnrollmentClient overview={enrollment} />
+      </SettingsSection>
       <SightingSharingPanel state={sightingSharing} />
-      {/* BELOW the form, and the panel's own copy depends on it: a stale grant
-          reads "Review it above to resume", which names the control in the
-          section this sits under. */}
       {sync !== null && (
-        <div className="mt-7">
+        <SettingsSection id="sync">
           <SyncPanel sync={sync} renderedAt={renderedAt} locale={locale} />
-        </div>
+        </SettingsSection>
       )}
-    </div>
+    </SettingsLayout>
   );
 }

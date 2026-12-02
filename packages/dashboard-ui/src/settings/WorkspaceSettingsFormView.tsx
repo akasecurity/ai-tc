@@ -32,6 +32,8 @@ import { useState } from 'react';
 
 import type { Choice } from '../shared/ChoiceGroup.tsx';
 import { ChoiceGroup } from '../shared/ChoiceGroup.tsx';
+import type { SettingsSectionId } from './SettingsSections.tsx';
+import { SettingsSection } from './SettingsSections.tsx';
 
 // Enforcement is NOT configured here, and this section exists to say so rather
 // than to offer a control.
@@ -700,6 +702,15 @@ function SettingGroup({ title, children }: { title: string; children: ReactNode 
   );
 }
 
+/** The sections the form has rows in: its save bar belongs to each of them. */
+const FORM_SECTIONS: readonly SettingsSectionId[] = [
+  'data-access',
+  'web-chat',
+  'enforcement',
+  'vault',
+  'storage',
+];
+
 /** `1 setting` / `3 settings`, so the sentence below reads in either case. */
 const settings = (count: number): string =>
   count === 1 ? '1 setting' : `${String(count)} settings`;
@@ -1011,305 +1022,322 @@ export function WorkspaceSettingsFormView({
           {unrecognized}
         </p>
       )}
-      <SettingGroup title={CONNECTION_SECTION_LABEL}>
-        <ConnectionRow
-          settings={settings}
-          credentialState={credentialState}
-          managedLabel={
-            lockOn('runMode') ?? (connectionHeld === true ? managedByLabel(managed) : undefined)
-          }
-          attachmentMode={attachmentMode}
-          machineOnly={machineOnly}
-          onAttach={onAttach}
-          onDetach={onDetach}
-          busy={busy}
-        />
-      </SettingGroup>
+      <SettingsSection id="connection">
+        <SettingGroup title={CONNECTION_SECTION_LABEL}>
+          <ConnectionRow
+            settings={settings}
+            credentialState={credentialState}
+            managedLabel={
+              lockOn('runMode') ?? (connectionHeld === true ? managedByLabel(managed) : undefined)
+            }
+            attachmentMode={attachmentMode}
+            machineOnly={machineOnly}
+            onAttach={onAttach}
+            onDetach={onDetach}
+            busy={busy}
+          />
+        </SettingGroup>
+      </SettingsSection>
 
-      <SettingGroup title={HANDLING_SECTION_LABEL}>
-        <div className="flex items-start gap-3 px-4 py-3" data-slot="enforcement-pointer">
-          <span className="flex-1 text-xs text-text-3">{HANDLING_SECTION_DESCRIPTION}</span>
-          <a
-            href={detectionsHref}
-            className="shrink-0 text-xs font-medium text-primary hover:underline"
-          >
-            {HANDLING_SECTION_LINK_LABEL}
-          </a>
-        </div>
-        <SettingRow
-          label={REDACT_FALLBACK_SECTION_LABEL}
-          description={REDACT_FALLBACK_SECTION_DESCRIPTION}
-          name="redactFallback"
-          choices={REDACT_FALLBACK_CHOICES}
-          value={redactFallback}
-          onChange={setRedactFallback}
-          managed={lockOn('redactFallback')}
-        />
-      </SettingGroup>
-
-      <SettingGroup title="Data access">
-        <SettingRow
-          label={HISTORICAL_SECTION_LABEL}
-          description={HISTORICAL_SECTION_DESCRIPTION}
-          name="historicalAccess"
-          choices={HISTORICAL_CHOICES}
-          value={historicalAccess}
-          onChange={setHistoricalAccess}
-          managed={lockOn('historicalAccess')}
-        />
-        <SettingRow
-          label={MODEL_JUDGE_SECTION_LABEL}
-          // The one-line summary. The FULL disclosure is below, in the expanded
-          // body — it must stay complete (every field that crosses the wire is
-          // named in it, and a test drives that against the payload schema), so
-          // it is placed where it does not crowd the page rather than trimmed.
-          description="Whether the setup scan may send findings to the model API."
-          name="modelJudgeConsent"
-          choices={MODEL_JUDGE_CHOICES}
-          value={modelJudge}
-          onChange={answerModelJudge}
-          managed={lockOn('modelJudgeConsent')}
-          notice={
-            <p className="mb-3 text-xs text-text-3" data-slot="model-judge-disclosure">
-              {MODEL_JUDGE_SECTION_DESCRIPTION}
-            </p>
-          }
-        />
-        <SettingRow
-          label={WEB_CHAT_SECTION_LABEL}
-          // The one-line summary; the FULL disclosure is in the expanded body
-          // below, where it does not crowd the page.
-          description="Whether the browser extension may record what it sees on a web chat."
-          name="webChatCaptureConsent"
-          choices={WEB_CHAT_CHOICES}
-          value={webChat}
-          onChange={answerWebChat}
-          // NO `managed` prop, and that is a decision rather than an omission.
-          // An administrator pinning a consent key materialises a GRANT on the
-          // user's behalf when the pinned value is true, so making this lockable
-          // would let an organization consent to recording a person's web chats
-          // for them. This key is deliberately outside ManagedSettingKey.
-          alert={
-            webChatStale
-              ? WEB_CHAT_STALE_BADGE
-              : webChatInert
-                ? WEB_CHAT_WITHHELD_BADGES[webChatWithheld]
-                : undefined
-          }
-          defaultOpen={webChatStale || webChatInert}
-          notice={
-            <>
-              {webChatWithheld !== undefined && (
-                <p className="mb-3 text-xs text-text-2" data-slot="web-chat-withheld-notice">
-                  {WEB_CHAT_WITHHELD_NOTICES[webChatWithheld]}
-                </p>
-              )}
-              {webChatStale && (
-                <p className="mb-3 text-xs text-sev-high-ink" data-slot="web-chat-stale-notice">
-                  {WEB_CHAT_STALE_NOTICE}
-                </p>
-              )}
-              <p className="mb-3 text-xs text-text-3" data-slot="web-chat-disclosure">
-                {WEB_CHAT_SECTION_DESCRIPTION}
-              </p>
-            </>
-          }
-        />
-        {showWebChatAccount && (
+      <SettingsSection id="enforcement">
+        <SettingGroup title={HANDLING_SECTION_LABEL}>
+          <div className="flex items-start gap-3 px-4 py-3" data-slot="enforcement-pointer">
+            <span className="flex-1 text-xs text-text-3">{HANDLING_SECTION_DESCRIPTION}</span>
+            <a
+              href={detectionsHref}
+              className="shrink-0 text-xs font-medium text-primary hover:underline"
+            >
+              {HANDLING_SECTION_LINK_LABEL}
+            </a>
+          </div>
           <SettingRow
-            label={WEB_CHAT_ACCOUNT_SECTION_LABEL}
-            description="Whether the browser extension may record which claude.ai account each chat is in."
-            name="webChatAccountConsent"
-            choices={WEB_CHAT_ACCOUNT_CHOICES}
-            value={webChatAccount}
-            onChange={answerWebChatAccount}
-            // NO `managed` prop, for the reason the capture row gives: a pinned
-            // grant would be an organization consenting for the person.
+            label={REDACT_FALLBACK_SECTION_LABEL}
+            description={REDACT_FALLBACK_SECTION_DESCRIPTION}
+            name="redactFallback"
+            choices={REDACT_FALLBACK_CHOICES}
+            value={redactFallback}
+            onChange={setRedactFallback}
+            managed={lockOn('redactFallback')}
+          />
+        </SettingGroup>
+      </SettingsSection>
+
+      <SettingsSection id="data-access">
+        <SettingGroup title="Data access">
+          <SettingRow
+            label={HISTORICAL_SECTION_LABEL}
+            description={HISTORICAL_SECTION_DESCRIPTION}
+            name="historicalAccess"
+            choices={HISTORICAL_CHOICES}
+            value={historicalAccess}
+            onChange={setHistoricalAccess}
+            managed={lockOn('historicalAccess')}
+          />
+          <SettingRow
+            label={MODEL_JUDGE_SECTION_LABEL}
+            // The one-line summary. The FULL disclosure is below, in the expanded
+            // body — it must stay complete (every field that crosses the wire is
+            // named in it, and a test drives that against the payload schema), so
+            // it is placed where it does not crowd the page rather than trimmed.
+            description="Whether the setup scan may send findings to the model API."
+            name="modelJudgeConsent"
+            choices={MODEL_JUDGE_CHOICES}
+            value={modelJudge}
+            onChange={answerModelJudge}
+            managed={lockOn('modelJudgeConsent')}
             notice={
-              <p className="mb-3 text-xs text-text-3" data-slot="web-chat-account-disclosure">
-                {WEB_CHAT_ACCOUNT_SECTION_DESCRIPTION}
+              <p className="mb-3 text-xs text-text-3" data-slot="model-judge-disclosure">
+                {MODEL_JUDGE_SECTION_DESCRIPTION}
               </p>
             }
           />
-        )}
-        {isAttached(settings) && (
+          {isAttached(settings) && (
+            <SettingRow
+              label={HISTORY_SYNC_SECTION_LABEL}
+              description={
+                historyScoped ? HISTORY_SYNC_ROW_DESCRIPTION_SCOPED : HISTORY_SYNC_ROW_DESCRIPTION
+              }
+              name="historySyncConsent"
+              choices={historyScoped ? HISTORY_SYNC_CHOICES_SCOPED : HISTORY_SYNC_CHOICES}
+              value={historySync}
+              onChange={answerHistorySync}
+              alert={historySyncStale ? HISTORY_SYNC_STALE_BADGE : undefined}
+              defaultOpen={historySyncStale}
+              notice={
+                <>
+                  {historySyncStale && (
+                    <p
+                      className="mb-3 text-xs text-sev-high-ink"
+                      data-slot="history-sync-stale-notice"
+                    >
+                      {historySyncStaleNotice(
+                        historySyncChangesSince(
+                          settings.historySyncConsent?.payloadVersion ?? 0,
+                          historyScoped ? 'scoped' : 'machine',
+                        ),
+                        historyScoped,
+                      )}
+                    </p>
+                  )}
+                  <p className="mb-3 text-xs text-text-3" data-slot="history-sync-disclosure">
+                    {historyScoped
+                      ? HISTORY_SYNC_SECTION_DESCRIPTION_SCOPED
+                      : HISTORY_SYNC_SECTION_DESCRIPTION}
+                  </p>
+                </>
+              }
+            />
+          )}
+        </SettingGroup>
+      </SettingsSection>
+
+      <SettingsSection id="web-chat">
+        <SettingGroup title="Browser extension">
           <SettingRow
-            label={HISTORY_SYNC_SECTION_LABEL}
-            description={
-              historyScoped ? HISTORY_SYNC_ROW_DESCRIPTION_SCOPED : HISTORY_SYNC_ROW_DESCRIPTION
+            label={WEB_CHAT_SECTION_LABEL}
+            // The one-line summary; the FULL disclosure is in the expanded body
+            // below, where it does not crowd the page.
+            description="Whether the browser extension may record what it sees on a web chat."
+            name="webChatCaptureConsent"
+            choices={WEB_CHAT_CHOICES}
+            value={webChat}
+            onChange={answerWebChat}
+            // NO `managed` prop, and that is a decision rather than an omission.
+            // An administrator pinning a consent key materialises a GRANT on the
+            // user's behalf when the pinned value is true, so making this lockable
+            // would let an organization consent to recording a person's web chats
+            // for them. This key is deliberately outside ManagedSettingKey.
+            alert={
+              webChatStale
+                ? WEB_CHAT_STALE_BADGE
+                : webChatInert
+                  ? WEB_CHAT_WITHHELD_BADGES[webChatWithheld]
+                  : undefined
             }
-            name="historySyncConsent"
-            choices={historyScoped ? HISTORY_SYNC_CHOICES_SCOPED : HISTORY_SYNC_CHOICES}
-            value={historySync}
-            onChange={answerHistorySync}
-            alert={historySyncStale ? HISTORY_SYNC_STALE_BADGE : undefined}
-            defaultOpen={historySyncStale}
+            defaultOpen={webChatStale || webChatInert}
             notice={
               <>
-                {historySyncStale && (
-                  <p
-                    className="mb-3 text-xs text-sev-high-ink"
-                    data-slot="history-sync-stale-notice"
-                  >
-                    {historySyncStaleNotice(
-                      historySyncChangesSince(
-                        settings.historySyncConsent?.payloadVersion ?? 0,
-                        historyScoped ? 'scoped' : 'machine',
-                      ),
-                      historyScoped,
-                    )}
+                {webChatWithheld !== undefined && (
+                  <p className="mb-3 text-xs text-text-2" data-slot="web-chat-withheld-notice">
+                    {WEB_CHAT_WITHHELD_NOTICES[webChatWithheld]}
                   </p>
                 )}
-                <p className="mb-3 text-xs text-text-3" data-slot="history-sync-disclosure">
-                  {historyScoped
-                    ? HISTORY_SYNC_SECTION_DESCRIPTION_SCOPED
-                    : HISTORY_SYNC_SECTION_DESCRIPTION}
+                {webChatStale && (
+                  <p className="mb-3 text-xs text-sev-high-ink" data-slot="web-chat-stale-notice">
+                    {WEB_CHAT_STALE_NOTICE}
+                  </p>
+                )}
+                <p className="mb-3 text-xs text-text-3" data-slot="web-chat-disclosure">
+                  {WEB_CHAT_SECTION_DESCRIPTION}
                 </p>
               </>
             }
           />
-        )}
-        <SettingRow
-          label={VAULT_SECTION_LABEL}
-          description={VAULT_SECTION_DESCRIPTION}
-          name="vaultConsent"
-          choices={VAULT_CHOICES}
-          value={vaultConsent}
-          onChange={setVaultConsent}
-          managed={lockOn('vaultConsent')}
-          alert={vaultConsentStale(settings.vaultConsent) ? VAULT_STALE_BADGE : undefined}
-          defaultOpen={vaultConsentStale(settings.vaultConsent)}
-          notice={
-            vaultConsentStale(settings.vaultConsent) ? (
-              <p className="mb-3 text-xs text-sev-high-ink" data-slot="vault-stale-notice">
-                {VAULT_STALE_NOTICE}
-              </p>
-            ) : null
-          }
-        />
-      </SettingGroup>
+          {showWebChatAccount && (
+            <SettingRow
+              label={WEB_CHAT_ACCOUNT_SECTION_LABEL}
+              description="Whether the browser extension may record which claude.ai account each chat is in."
+              name="webChatAccountConsent"
+              choices={WEB_CHAT_ACCOUNT_CHOICES}
+              value={webChatAccount}
+              onChange={answerWebChatAccount}
+              // NO `managed` prop, for the reason the capture row gives: a pinned
+              // grant would be an organization consenting for the person.
+              notice={
+                <p className="mb-3 text-xs text-text-3" data-slot="web-chat-account-disclosure">
+                  {WEB_CHAT_ACCOUNT_SECTION_DESCRIPTION}
+                </p>
+              }
+            />
+          )}
+        </SettingGroup>
+      </SettingsSection>
 
-      <SettingGroup title="Display">
-        <SettingRow
-          label={INLINE_REVEAL_SECTION_LABEL}
-          description={INLINE_REVEAL_SECTION_DESCRIPTION}
-          name="vaultInlineReveal"
-          choices={INLINE_REVEAL_CHOICES}
-          value={inlineReveal}
-          onChange={setInlineReveal}
-          managed={lockOn('vaultInlineReveal')}
-        />
-      </SettingGroup>
+      <SettingsSection id="vault">
+        <SettingGroup title="Vault">
+          <SettingRow
+            label={VAULT_SECTION_LABEL}
+            description={VAULT_SECTION_DESCRIPTION}
+            name="vaultConsent"
+            choices={VAULT_CHOICES}
+            value={vaultConsent}
+            onChange={setVaultConsent}
+            managed={lockOn('vaultConsent')}
+            alert={vaultConsentStale(settings.vaultConsent) ? VAULT_STALE_BADGE : undefined}
+            defaultOpen={vaultConsentStale(settings.vaultConsent)}
+            notice={
+              vaultConsentStale(settings.vaultConsent) ? (
+                <p className="mb-3 text-xs text-sev-high-ink" data-slot="vault-stale-notice">
+                  {VAULT_STALE_NOTICE}
+                </p>
+              ) : null
+            }
+          />
+          <SettingRow
+            label={INLINE_REVEAL_SECTION_LABEL}
+            description={INLINE_REVEAL_SECTION_DESCRIPTION}
+            name="vaultInlineReveal"
+            choices={INLINE_REVEAL_CHOICES}
+            value={inlineReveal}
+            onChange={setInlineReveal}
+            managed={lockOn('vaultInlineReveal')}
+          />
+        </SettingGroup>
+      </SettingsSection>
 
-      <SettingGroup title="Storage">
-        <SettingRow
-          label={BODY_EXPIRY_LABEL}
-          description={BODY_EXPIRY_DESCRIPTION}
-          name="bodyRetention"
-          choices={BODY_EXPIRY_CHOICES}
-          value={bodyExpiry}
-          onChange={setBodyExpiry}
-          managed={lockOn('bodyRetention')}
-        >
-          {/* The horizon sits inside the row rather than beside it, and only
+      <SettingsSection id="storage">
+        <SettingGroup title="Storage">
+          <SettingRow
+            label={BODY_EXPIRY_LABEL}
+            description={BODY_EXPIRY_DESCRIPTION}
+            name="bodyRetention"
+            choices={BODY_EXPIRY_CHOICES}
+            value={bodyExpiry}
+            onChange={setBodyExpiry}
+            managed={lockOn('bodyRetention')}
+          >
+            {/* The horizon sits inside the row rather than beside it, and only
               once expiry is on: a day count offered next to "Keep everything"
               is a control with no effect, which reads as broken. */}
-          {bodyExpiry === 'on' && (
-            <div className="mt-3 flex items-center gap-2" data-slot="retain-days">
-              <label htmlFor="retainDays" className="text-xs text-text-2">
-                Keep bodies for
-              </label>
-              <input
-                id="retainDays"
-                name="retainDays"
-                type="number"
-                inputMode="numeric"
-                min={RETAIN_DAYS_MIN}
-                max={RETAIN_DAYS_MAX}
-                value={retainDaysText}
-                disabled={lockOn('bodyRetention') !== undefined}
-                onChange={(e) => {
-                  setRetainDaysText(e.target.value);
-                }}
-                className="w-20 rounded-md border border-border bg-surface px-2 py-1 text-sm text-text disabled:opacity-50"
-                aria-invalid={!retainDaysValid}
-                aria-describedby={retainDaysValid ? undefined : 'retainDays-error'}
-              />
-              <span className="text-xs text-text-2">days</span>
-              {!retainDaysValid && (
-                <span id="retainDays-error" className="text-xs text-sev-critical-ink">
-                  {RETAIN_DAYS_ERROR}
-                </span>
-              )}
-            </div>
-          )}
-        </SettingRow>
-      </SettingGroup>
+            {bodyExpiry === 'on' && (
+              <div className="mt-3 flex items-center gap-2" data-slot="retain-days">
+                <label htmlFor="retainDays" className="text-xs text-text-2">
+                  Keep bodies for
+                </label>
+                <input
+                  id="retainDays"
+                  name="retainDays"
+                  type="number"
+                  inputMode="numeric"
+                  min={RETAIN_DAYS_MIN}
+                  max={RETAIN_DAYS_MAX}
+                  value={retainDaysText}
+                  disabled={lockOn('bodyRetention') !== undefined}
+                  onChange={(e) => {
+                    setRetainDaysText(e.target.value);
+                  }}
+                  className="w-20 rounded-md border border-border bg-surface px-2 py-1 text-sm text-text disabled:opacity-50"
+                  aria-invalid={!retainDaysValid}
+                  aria-describedby={retainDaysValid ? undefined : 'retainDays-error'}
+                />
+                <span className="text-xs text-text-2">days</span>
+                {!retainDaysValid && (
+                  <span id="retainDays-error" className="text-xs text-sev-critical-ink">
+                    {RETAIN_DAYS_ERROR}
+                  </span>
+                )}
+              </div>
+            )}
+          </SettingRow>
+        </SettingGroup>
+      </SettingsSection>
 
-      <div className="flex items-center gap-3">
-        <Button
-          variant="solid"
-          tone="primary"
-          size="sm"
-          disabled={!dirty || busy === true || (bodyExpiry === 'on' && !retainDaysValid)}
-          onClick={() => {
-            onSave({
-              historicalAccess,
-              redactFallback,
-              // Just the answers — the server stamps the acknowledgement times
-              // and the versions the grants are recorded against.
-              // Same three answers as the history-sync row, and for the same
-              // reason. Left as an unconditional boolean this deletes the grant
-              // fleet-wide on everyone's next unrelated save the moment
-              // MODEL_JUDGE_PAYLOAD_VERSION is bumped — and today it rewrites
-              // acknowledgedAt on edits that had nothing to do with it.
-              modelJudgeConsent: modelJudgeTouched
-                ? modelJudge === 'granted'
-                  ? 'granted'
-                  : 'revoked'
-                : 'unchanged',
-              // UNTOUCHED means unchanged, not 'no'. The stale case is why: this
-              // form submits every field on every save, so asserting a boolean
-              // here made an unrelated edit either re-consent to a widened
-              // payload or delete the grant and the paused badge explaining it.
-              historySyncConsent: historySyncTouched
-                ? historySync === 'granted'
-                  ? 'granted'
-                  : 'revoked'
-                : 'unchanged',
-              vaultConsent,
-              // UNTOUCHED means unchanged, not 'no' — the same rule the two
-              // rows above follow. A boolean here would re-stamp this grant's
-              // acknowledgedAt on every unrelated save, and delete it outright
-              // on everyone's next save once its consent version is bumped.
-              webChatCaptureConsent: webChatTouched
-                ? webChat === 'granted'
-                  ? 'granted'
-                  : 'revoked'
-                : 'unchanged',
-              webChatAccountConsent: webChatAccountTouched
-                ? webChatAccount === 'granted'
-                  ? 'granted'
-                  : 'revoked'
-                : 'unchanged',
-              vaultInlineReveal: inlineReveal,
-              // The horizon is only sent as a number once it parses as one. An
-              // invalid field cannot reach here anyway — Save is disabled while
-              // it is — but falling back to the SAVED value rather than to a
-              // constant means a malformed entry can never quietly rewrite a
-              // horizon the user already chose.
-              bodyRetention: {
-                enabled: bodyExpiry === 'on',
-                retainDays: retainDaysValid ? retainDays : settings.bodyRetention.retainDays,
-              },
-            });
-          }}
-        >
-          {busy ? 'Saving…' : 'Save changes'}
-        </Button>
-        {saved && !dirty && <span className="text-xs text-ok-ink">Saved.</span>}
-        {error && <span className="text-xs text-sev-critical-ink">{error}</span>}
-      </div>
+      <SettingsSection id={FORM_SECTIONS}>
+        <div className="flex items-center gap-3">
+          <Button
+            variant="solid"
+            tone="primary"
+            size="sm"
+            disabled={!dirty || busy === true || (bodyExpiry === 'on' && !retainDaysValid)}
+            onClick={() => {
+              onSave({
+                historicalAccess,
+                redactFallback,
+                // Just the answers — the server stamps the acknowledgement times
+                // and the versions the grants are recorded against.
+                // Same three answers as the history-sync row, and for the same
+                // reason. Left as an unconditional boolean this deletes the grant
+                // fleet-wide on everyone's next unrelated save the moment
+                // MODEL_JUDGE_PAYLOAD_VERSION is bumped — and today it rewrites
+                // acknowledgedAt on edits that had nothing to do with it.
+                modelJudgeConsent: modelJudgeTouched
+                  ? modelJudge === 'granted'
+                    ? 'granted'
+                    : 'revoked'
+                  : 'unchanged',
+                // UNTOUCHED means unchanged, not 'no'. The stale case is why: this
+                // form submits every field on every save, so asserting a boolean
+                // here made an unrelated edit either re-consent to a widened
+                // payload or delete the grant and the paused badge explaining it.
+                historySyncConsent: historySyncTouched
+                  ? historySync === 'granted'
+                    ? 'granted'
+                    : 'revoked'
+                  : 'unchanged',
+                vaultConsent,
+                // UNTOUCHED means unchanged, not 'no' — the same rule the two
+                // rows above follow. A boolean here would re-stamp this grant's
+                // acknowledgedAt on every unrelated save, and delete it outright
+                // on everyone's next save once its consent version is bumped.
+                webChatCaptureConsent: webChatTouched
+                  ? webChat === 'granted'
+                    ? 'granted'
+                    : 'revoked'
+                  : 'unchanged',
+                webChatAccountConsent: webChatAccountTouched
+                  ? webChatAccount === 'granted'
+                    ? 'granted'
+                    : 'revoked'
+                  : 'unchanged',
+                vaultInlineReveal: inlineReveal,
+                // The horizon is only sent as a number once it parses as one. An
+                // invalid field cannot reach here anyway — Save is disabled while
+                // it is — but falling back to the SAVED value rather than to a
+                // constant means a malformed entry can never quietly rewrite a
+                // horizon the user already chose.
+                bodyRetention: {
+                  enabled: bodyExpiry === 'on',
+                  retainDays: retainDaysValid ? retainDays : settings.bodyRetention.retainDays,
+                },
+              });
+            }}
+          >
+            {busy ? 'Saving…' : 'Save changes'}
+          </Button>
+          {saved && !dirty && <span className="text-xs text-ok-ink">Saved.</span>}
+          {error && <span className="text-xs text-sev-critical-ink">{error}</span>}
+        </div>
+      </SettingsSection>
     </div>
   );
 }

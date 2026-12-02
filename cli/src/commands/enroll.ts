@@ -3,21 +3,29 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import {
+  ACCOUNT_ENTRY_LABELS,
+  CLAUDE_CODE_LOGIN_STATUS,
+  CLAUDE_CODE_LOGIN_TEXT,
+  CODEX_LOGIN_STATUS,
+  CODEX_LOGIN_TEXT,
+  defaultEnrollmentLabel,
+  editAttachmentScope,
+  enrollmentEntryOf,
+  holdsCodingAccount as holdsCodingAccountIn,
+  scopedAttachmentOf,
+} from '@akasecurity/local-ops';
+import {
   addAttachmentScopeEntries,
-  applyOnboarding,
   canonicalRepoUrl,
   dataDir as dataDirOf,
   DB_FILENAME,
   enrollableRepoKey,
   forgetWorkAccounts,
-  managedConnectionHold,
   managedScopedRefusal,
   markCodingAgentEntries,
-  overlayManagedSettings,
   readBoundAttachedIdentity,
   readControlPlaneCredentialFile,
   readDetectedWebAccounts,
-  readEffectiveSettings,
   readManagedSettings,
   removeAttachmentScopeEntries,
   respelledRepoKey,
@@ -25,14 +33,8 @@ import {
   settingsDir as settingsDirOf,
   turnWorkSubscriptionsOff,
   turnWorkSubscriptionsOn,
-  UnreadableAttachmentScopeError,
 } from '@akasecurity/persistence';
-import type {
-  ClaudeCodeLoginState,
-  ClaudeCodeLoginView,
-  CodexLoginState,
-  CodexLoginView,
-} from '@akasecurity/plugin-runtime';
+import type { ClaudeCodeLoginView, CodexLoginView } from '@akasecurity/plugin-runtime';
 import {
   attachmentScopeLines,
   claudeCodeLoginView,
@@ -45,6 +47,7 @@ import type { AccountPlanState, ClaudeLoginPaths } from '@akasecurity/plugin-sdk
 import { codexHomeDir } from '@akasecurity/plugin-sdk/account';
 import type {
   AttachedIdentity,
+  AttachmentScopeEntry,
   ControlPlaneConnection,
   CredentialUnusableReason,
   ManagedSettings,
@@ -54,9 +57,6 @@ import type {
 import {
   AGENT_KEY_PREFIX,
   ATTACHMENT_SCOPE_IDENTITY_MAX_LENGTH,
-  attachmentModeOf,
-  AttachmentScopeEntry,
-  isAttached,
   isAttachmentScopeValid,
   isHistorySyncConsentValid,
   isScopeKeyEnrolled,
@@ -235,7 +235,7 @@ async function enroll(argv: readonly string[], deps: Partial<EnrollDeps>): Promi
   // Checked here, before the settings lock is taken: the raw edit throws for an
   // entry the store would not read back, and a throw from inside the lock would
   // be reported as a failed write rather than as what was wrong with the entry.
-  const built = enrollmentOf(identity, (deps.now ?? (() => new Date()))());
+  const built = enrollmentEntryOf(identity, (deps.now ?? (() => new Date()))());
   if (built === undefined) {
     io.err(
       `aka enroll: could not record that ${NOUN[identity.kind]} (its key or the date was not valid),\n` +
@@ -266,7 +266,7 @@ async function enroll(argv: readonly string[], deps: Partial<EnrollDeps>): Promi
   // Set by the updater when the account was already stored without the
   // coding-agent marker and gained it in place rather than being added.
   const marking = { inPlace: false };
-  const edit = editScope(base, managed, connection.endpoint, (raw) => {
+  const edit = editAttachmentScope(base, managed, connection.endpoint, (raw) => {
     const { next, added } = addAttachmentScopeEntries(raw, connection.endpoint, [entry]);
     if (added.length > 0 || entry.kind !== 'account') return { next, changed: added };
     const marked = markCodingAgentEntries(next, connection.endpoint, [entry.identity]);
@@ -340,7 +340,7 @@ function unenroll(argv: readonly string[], deps: Partial<EnrollDeps>): number {
     );
     return fail(1);
   }
-  const edit = editScope(base, managed, connection.endpoint, (raw) => {
+  const edit = editAttachmentScope(base, managed, connection.endpoint, (raw) => {
     const { next, removed } = removeAttachmentScopeEntries(
       raw,
       connection.endpoint,
@@ -618,53 +618,6 @@ const PLAN_HINT: Record<AccountPlanState, string> = {
   other: 'personal plan',
 };
 
-/** Each state as `--list-detected` says it on a terminal. */
-const DETECTED_STATE_TEXT: Record<ClaudeCodeLoginState, string> = {
-  manual: 'enrolled',
-  remembered: 'validated automatically',
-  'would-validate': 'would validate',
-  off: 'would validate, but work subscriptions are off on this device',
-  'cap-reached':
-    'would validate, but this device already recognises as many work accounts as it keeps',
-  email: 'a different email than the AKA user who attached this device',
-  plan: 'not a Team or Enterprise plan',
-  'plan-unconfirmed': 'plan not shown — `aka enroll --account` enrolls it by hand',
-  'plan-stale': 'plan not confirmed for this organization',
-  'env-mismatch': "the desktop app names another login than Claude Code's login file",
-  veto: 'an API key or another provider is in use',
-  'attached-user-unknown': 'not checked until this device knows which AKA user attached it',
-  'signed-out': 'not signed in',
-  absent: 'login file not found',
-  unreadable: 'login file could not be read',
-};
-
-/**
- * Each state of a login that names an organization, as `--list-detected` says it
- * off a terminal: only whether the login counts, never why. A coding agent's own
- * terminal output is recorded, and a reason can tell its reader that the user
- * has a personal plan.
- */
-const DETECTED_STATE_WORD: Record<
-  ClaudeCodeLoginState,
-  'enrolled' | 'validated' | 'would-validate' | 'off' | 'not-recognised'
-> = {
-  manual: 'enrolled',
-  remembered: 'validated',
-  'would-validate': 'would-validate',
-  off: 'off',
-  'cap-reached': 'not-recognised',
-  email: 'not-recognised',
-  plan: 'not-recognised',
-  'plan-unconfirmed': 'not-recognised',
-  'plan-stale': 'not-recognised',
-  'env-mismatch': 'not-recognised',
-  veto: 'not-recognised',
-  'attached-user-unknown': 'not-recognised',
-  'signed-out': 'not-recognised',
-  absent: 'not-recognised',
-  unreadable: 'not-recognised',
-};
-
 const NO_LOGIN = 'none (no login file)';
 
 /**
@@ -679,12 +632,12 @@ function claudeCodeDetectedLines(view: ClaudeCodeLoginView, interactive: boolean
   const heading = 'Claude Code — signed in now:\n';
   if (view.key === undefined) {
     if (view.state === 'absent') return `${heading}  ${NO_LOGIN}\n`;
-    return `${heading}  none${interactive ? ` (${DETECTED_STATE_TEXT[view.state]})` : ''}\n`;
+    return `${heading}  none${interactive ? ` (${CLAUDE_CODE_LOGIN_TEXT[view.state]})` : ''}\n`;
   }
   const key = printableForTerminal(view.key, ATTACHMENT_SCOPE_IDENTITY_MAX_LENGTH);
   return interactive
-    ? `${heading}  ${key}  ${PLAN_HINT[view.planState ?? 'absent']}  ${DETECTED_STATE_TEXT[view.state]}\n`
-    : `${heading}  ${key}  ${DETECTED_STATE_WORD[view.state]}\n`;
+    ? `${heading}  ${key}  ${PLAN_HINT[view.planState ?? 'absent']}  ${CLAUDE_CODE_LOGIN_TEXT[view.state]}\n`
+    : `${heading}  ${key}  ${CLAUDE_CODE_LOGIN_STATUS[view.state]}\n`;
 }
 
 /** What a Claude Code session of an enrolled or recognised account still leaves to the repository rule. */
@@ -702,50 +655,6 @@ const SESSIONS_UNTIL_USER_KNOWN =
 function knowsAttachedUser(ready: Prepared): boolean {
   return heldIdentityOf(ready) !== undefined;
 }
-
-/**
- * Each Codex state as `--list-detected` says it on a terminal. `absent` covers a
- * Codex home that cannot be used as well as a missing login file. While a key, a
- * token or a gateway is set, a login file that is missing or is not a ChatGPT
- * login reads as `veto`.
- */
-const CODEX_STATE_TEXT: Record<CodexLoginState, string> = {
-  manual: 'enrolled',
-  remembered: 'validated automatically',
-  'would-validate': 'would validate',
-  off: 'would validate, but work subscriptions are off on this device',
-  'cap-reached': 'would validate, but this device already recognises the most it keeps',
-  email: 'a different email than the AKA user who attached this device',
-  plan: 'not a workspace plan',
-  'plan-unconfirmed': 'plan not shown — enroll it by hand if this is a work subscription',
-  veto: 'an API key or another provider is in use',
-  'attached-user-unknown': 'not checked until this machine syncs',
-  absent: 'no login file',
-  unreadable: 'not a ChatGPT login this device can read',
-};
-
-/**
- * Each Codex state of a login that names a workspace, as `--list-detected` says
- * it off a terminal: only whether the login counts, never why. A coding agent's
- * own terminal output is recorded, and a reason can say that a login is personal.
- */
-const CODEX_STATE_WORD: Record<
-  CodexLoginState,
-  'enrolled' | 'validated' | 'would-validate' | 'off' | 'not-recognised'
-> = {
-  manual: 'enrolled',
-  remembered: 'validated',
-  'would-validate': 'would-validate',
-  off: 'off',
-  'cap-reached': 'not-recognised',
-  email: 'not-recognised',
-  plan: 'not-recognised',
-  'plan-unconfirmed': 'not-recognised',
-  veto: 'not-recognised',
-  'attached-user-unknown': 'not-recognised',
-  absent: 'not-recognised',
-  unreadable: 'not-recognised',
-};
 
 /** A Codex login's plan, in a few words, for the user's own terminal. */
 const CODEX_PLAN_HINT: Record<AccountPlanState, string> = {
@@ -767,12 +676,12 @@ function codexDetectedLines(view: CodexLoginView, interactive: boolean): string 
   const heading = 'Codex — signed in now:\n';
   if (view.key === undefined) {
     if (view.state === 'absent') return `${heading}  ${NO_LOGIN}\n`;
-    return `${heading}  none${interactive ? ` (${CODEX_STATE_TEXT[view.state]})` : ''}\n`;
+    return `${heading}  none${interactive ? ` (${CODEX_LOGIN_TEXT[view.state]})` : ''}\n`;
   }
   const key = printableForTerminal(view.key, ATTACHMENT_SCOPE_IDENTITY_MAX_LENGTH);
   return interactive
-    ? `${heading}  ${key}  ${CODEX_PLAN_HINT[view.planState ?? 'absent']}  ${CODEX_STATE_TEXT[view.state]}\n`
-    : `${heading}  ${key}  ${CODEX_STATE_WORD[view.state]}\n`;
+    ? `${heading}  ${key}  ${CODEX_PLAN_HINT[view.planState ?? 'absent']}  ${CODEX_LOGIN_TEXT[view.state]}\n`
+    : `${heading}  ${key}  ${CODEX_LOGIN_STATUS[view.state]}\n`;
 }
 
 /** Whether enrolling `key` would enroll the Claude Code login signed in now, which is on a personal plan. */
@@ -909,7 +818,7 @@ function turnRecognitionOff(ready: Prepared): number {
     io.err(refusal);
     return fail(1);
   }
-  const edit = editScope(base, managed, connection.endpoint, (raw) => {
+  const edit = editAttachmentScope(base, managed, connection.endpoint, (raw) => {
     const { next, changed } = turnWorkSubscriptionsOff(raw, connection.endpoint);
     return { next, changed: changed ? [WORK_SUBSCRIPTIONS_SETTING] : [] };
   });
@@ -955,13 +864,7 @@ const LEARNED_BUSY =
  * Codex threads for a chatgpt key.
  */
 function holdsCodingAccount(ready: Prepared, key: string): boolean {
-  const { attachmentScope } = ready.settings;
-  if (!isAttachmentScopeValid(attachmentScope, ready.connection.endpoint)) return false;
-  return (
-    parseAttachmentScope(attachmentScope)?.entries.some(
-      (entry) => entry.kind === 'account' && entry.identity === key && entry.codingAgents === true,
-    ) ?? false
-  );
+  return holdsCodingAccountIn(ready.settings, ready.connection.endpoint, key);
 }
 
 /** Remove the opt-out. The identity record is not touched. */
@@ -972,7 +875,7 @@ function turnRecognitionOn(ready: Prepared): number {
     io.err(refusal);
     return fail(1);
   }
-  const edit = editScope(base, managed, connection.endpoint, (raw) => {
+  const edit = editAttachmentScope(base, managed, connection.endpoint, (raw) => {
     const { next, changed } = turnWorkSubscriptionsOn(raw, connection.endpoint);
     return { next, changed: changed ? [WORK_SUBSCRIPTIONS_SETTING] : [] };
   });
@@ -1146,17 +1049,17 @@ function reattachCommand(endpoint: string): string {
  * not keep.
  */
 function scopedAttachment(verb: Verb, base: string, managed: ManagedSettings | null): Target {
-  // Asked once, before any refusal is worded. An administrator who governs the
-  // connection keeps the machine machine-wide and `aka attach --scoped` is
-  // refused there, so where this is non-null no line below names that command:
-  // each prints the sentence that refusal prints instead.
-  const governed = managedScopedRefusal(base, managed);
-  const { settings } = readEffectiveSettings(base, managed);
-  if (!isAttached(settings) || settings.controlPlane === undefined) {
+  // An administrator who governs the connection keeps the machine machine-wide
+  // and `aka attach --scoped` is refused there, so where `governed` is non-null
+  // no line below names that command: each prints the sentence that refusal
+  // prints instead.
+  const target = scopedAttachmentOf(base, managed);
+  const { governed } = target;
+  if (target.kind === 'not-attached') {
     // A machine HELD standalone cannot be attached at all, so it is not told it
     // "attaches machine-wide": the hold's own sentence, the one `aka attach`
     // prints there, says why.
-    const hold = governed === null ? null : managedConnectionHold(base, managed);
+    const { hold } = target;
     return {
       kind: 'refused',
       line:
@@ -1166,22 +1069,21 @@ function scopedAttachment(verb: Verb, base: string, managed: ManagedSettings | n
           : refusalLine(hold?.reason === 'held-standalone' ? hold : governed)),
     };
   }
-  const connection = settings.controlPlane;
+  const { connection } = target;
   const name = deploymentNameForTerminal(connection);
   const reattach = reattachCommand(connection.endpoint);
-  const read = readControlPlaneCredentialFile(settingsDirOf(base), connection);
-  if (!read.usable) {
+  if (target.kind === 'credential-unusable') {
     return {
       kind: 'refused',
       line:
         `aka ${verb}: the stored credential for ${name} cannot be used ` +
-        `(${CREDENTIAL_REASONS[read.reason]}).\n` +
+        `(${CREDENTIAL_REASONS[target.reason]}).\n` +
         (governed === null
           ? `Re-attach with ${reattach}, then ${verb} again.`
           : refusalLine(governed)),
     };
   }
-  if (attachmentModeOf(read.credential) !== 'scoped') {
+  if (target.kind === 'machine-wide') {
     return {
       kind: 'refused',
       line:
@@ -1192,7 +1094,7 @@ function scopedAttachment(verb: Verb, base: string, managed: ManagedSettings | n
           : refusalLine(governed)),
     };
   }
-  return { kind: 'scoped', connection, settings };
+  return { kind: 'scoped', connection, settings: target.settings };
 }
 
 /**
@@ -1220,15 +1122,6 @@ function identityOf(verb: Verb, args: EnrollArgs, cwd: string): Identity {
   if (args.repo === undefined) return identityFromPath(verb, args.path, cwd);
   return verb === 'unenroll' ? storedIdentity(args.repo) : identityFromInput(args.repo, cwd);
 }
-
-/**
- * The label an account entry carries: the site it signs in to. Total over the
- * providers, so one added to the schema fails to compile here until it is named.
- */
-const ACCOUNT_LABELS: Record<WebAccountProvider, string> = {
-  [WEB_ACCOUNT_PROVIDER.Claude]: 'Claude account (Claude Code and claude.ai)',
-  [WEB_ACCOUNT_PROVIDER.ChatGpt]: 'ChatGPT workspace (Codex)',
-};
 
 /**
  * The account `--account` names: a Claude account, whose key the browser
@@ -1269,7 +1162,7 @@ function accountIdentity(verb: Verb, input: string): Identity {
   return {
     kind: 'account',
     key,
-    label: provider === undefined ? undefined : ACCOUNT_LABELS[provider],
+    label: provider === undefined ? undefined : ACCOUNT_ENTRY_LABELS[provider],
     matches: key === typed ? [key] : [typed, key],
   };
 }
@@ -1326,7 +1219,7 @@ function identityFromPath(verb: Verb, path: string | undefined, cwd: string): Id
   return {
     kind: 'repo',
     key: attribution.scopeKey,
-    label: defaultLabel(attribution.repo),
+    label: defaultEnrollmentLabel(attribution.repo),
     matches: [attribution.scopeKey],
   };
 }
@@ -1401,7 +1294,7 @@ function identityFromInput(input: string, cwd: string): Identity {
     return {
       kind: 'repo',
       key: accepted,
-      label: defaultLabel(accepted.slice(accepted.lastIndexOf('/') + 1)),
+      label: defaultEnrollmentLabel(accepted.slice(accepted.lastIndexOf('/') + 1)),
       matches: [accepted],
     };
   }
@@ -1451,50 +1344,6 @@ function namesTopOfHostRepository(typed: string): boolean {
   return !/^https?:\/\//i.test(typed) || /\.git\/?$/i.test(typed);
 }
 
-/**
- * The bound `AttachmentScopeEntry.label` carries (`printable(80)`), used only to
- * cut a slug to fit. The schema itself still decides: if its bound ever drops
- * below this, a cut label fails the check below and is omitted rather than
- * stored.
- */
-const LABEL_MAX_LENGTH = 80;
-
-/**
- * The label an enrollment gets when the user names none: the repository's slug,
- * cut by whole characters to the longest prefix the label bound allows, and
- * kept only when the schema's label rule accepts it.
- */
-export function defaultLabel(slug: string | undefined): string | undefined {
-  if (slug === undefined) return undefined;
-  let label = '';
-  for (const character of slug) {
-    if (label.length + character.length > LABEL_MAX_LENGTH) break;
-    label += character;
-  }
-  return label !== '' && AttachmentScopeEntry.shape.label.safeParse(label).success
-    ? label
-    : undefined;
-}
-
-/**
- * The entry an enrollment stores, as the schema reads it back, or `undefined`
- * when the schema would drop it (a key or label it refuses, or a time that is
- * not a date). `Date.prototype.toISOString` throws for an invalid date, so that
- * case is handed to the schema as an empty time instead.
- */
-function enrollmentOf(
-  identity: { kind: AttachmentScopeEntry['kind']; key: string; label: string | undefined },
-  when: Date,
-): AttachmentScopeEntry | undefined {
-  const parsed = AttachmentScopeEntry.safeParse({
-    kind: identity.kind,
-    identity: identity.key,
-    ...(identity.label === undefined ? {} : { label: identity.label }),
-    enrolledAt: Number.isNaN(when.getTime()) ? '' : when.toISOString(),
-  });
-  return parsed.success ? parsed.data : undefined;
-}
-
 function shown(identity: { key: string; label: string | undefined }): string {
   const text = printableForTerminal(identity.key, ATTACHMENT_SCOPE_IDENTITY_MAX_LENGTH);
   return identity.label === undefined ? text : `${text} (${printableForTerminal(identity.label)})`;
@@ -1504,15 +1353,6 @@ function shown(identity: { key: string; label: string | undefined }): string {
 function named(value: string | undefined): boolean {
   return value !== undefined && value !== '';
 }
-
-/** Thrown inside the settings lock when the endpoint in force moved; nothing is written. */
-class AttachmentMoved extends Error {}
-
-type ScopeEdit =
-  | { kind: 'saved'; changed: readonly string[]; committed: WorkspaceSettings }
-  | { kind: 'unreadable' }
-  | { kind: 'moved' }
-  | { kind: 'failed' };
 
 const EDIT_FAILURES: Record<'moved' | 'failed', (done: string) => string> = {
   moved: (done) =>
@@ -1546,59 +1386,6 @@ function unreadableListRefusal(
         'A newer version of aka may have written it. Enroll with that version, or start the ' +
         `list again with ${reattachCommand(endpoint)}, which leaves it empty.\n`
     : `${first}\n${refusalLine(governed)}\n`;
-}
-
-/**
- * One raw edit of the stored scope record, inside the settings lock.
- *
- * The updater is handed the user's OWN file, not the settings in force, so the
- * endpoint the record is bound to is re-derived there with the overlay the
- * pre-flight read applied. If it no longer matches the endpoint checked before
- * the write (a re-attach elsewhere landed in between), the updater throws and
- * nothing is written: the record must not be rebound to a deployment the
- * credential check never saw.
- *
- * The credential is read again there too, and must still be usable and scoped:
- * a machine-wide re-attach to the same endpoint changes nothing the endpoint
- * check can see.
- *
- * A list that names this endpoint but that this version cannot read is not
- * added to (see UnreadableAttachmentScopeError): the check is the updater's own,
- * inside the lock, because the record can change before the lock is taken.
- *
- * Returns the identities the edit changed and the settings as written, overlay
- * applied, or why nothing was written. Never throws.
- */
-function editScope(
-  base: string,
-  managed: ManagedSettings | null,
-  endpoint: string,
-  change: (raw: unknown) => { next: unknown; changed: readonly string[] },
-): ScopeEdit {
-  let changed: readonly string[] = [];
-  try {
-    const written = applyOnboarding(
-      (current) => {
-        const inForce = overlayManagedSettings(current, managed).controlPlane;
-        if (inForce?.endpoint !== endpoint) throw new AttachmentMoved();
-        // The same endpoint can have been re-attached machine-wide since the
-        // check, and a scope record must never be written onto that credential.
-        const read = readControlPlaneCredentialFile(settingsDirOf(base), inForce);
-        if (!read.usable || attachmentModeOf(read.credential) !== 'scoped') {
-          throw new AttachmentMoved();
-        }
-        const result = change(current.attachmentScope);
-        changed = result.changed;
-        return result.changed.length === 0 ? {} : { attachmentScope: result.next };
-      },
-      base,
-      managed,
-    );
-    return { kind: 'saved', changed, committed: overlayManagedSettings(written, managed) };
-  } catch (err) {
-    if (err instanceof UnreadableAttachmentScopeError) return { kind: 'unreadable' };
-    return { kind: err instanceof AttachmentMoved ? 'moved' : 'failed' };
-  }
 }
 
 /** The line that closes every queued-captures report: what a count leaves out. */
@@ -1761,3 +1548,6 @@ function detectedAccountLines(base: string, settings: WorkspaceSettings, name: s
   });
   return `Web chat accounts seen on this machine, for ${name}:\n${rows.join('')}`;
 }
+
+/** The label an enrollment gets when the user names none. */
+export const defaultLabel = defaultEnrollmentLabel;

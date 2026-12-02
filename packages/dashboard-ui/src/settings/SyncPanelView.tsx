@@ -282,7 +282,8 @@ export function SyncPanelView({
         )}
         {state.status === 'consent-stale' && (
           <p className="text-ui text-text-2">
-            Paused: your grant predates a change to what is sent. Review it above to resume.
+            Paused: your grant predates a change to what is sent. Review it under Data access to
+            resume.
           </p>
         )}
         {state.status === 'credential-unusable' && (

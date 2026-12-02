@@ -134,6 +134,13 @@ describe('SessionListView draws each session activity it is handed', () => {
     expect(drawn).toContain('height:50%');
   });
 
+  it('keeps a span with any activity at least 8% tall and an idle span flat', () => {
+    const quiet = [1000, 1, 0, ...Array<number>(21).fill(0)];
+    const drawn = sparkline(render({ activity: { 'sess-1': { buckets: quiet } } }));
+    const heights = [...drawn.matchAll(/height:([0-9.]+)%/g)].map((m) => Number(m[1]));
+    expect(heights.slice(0, 3)).toEqual([100, 8, 0]);
+  });
+
   it('draws counts only', () => {
     const drawn = sparkline(render({ activity: { 'sess-1': { buckets } } }));
     expect(drawn).not.toBe('');

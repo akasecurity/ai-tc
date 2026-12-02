@@ -31,6 +31,13 @@ const STARTED_AT_TITLE: Intl.DateTimeFormatOptions = {
   second: '2-digit',
 };
 
+const MIN_BAR_PCT = 8;
+
+function barHeight(count: number, peak: number): string {
+  if (peak <= 0 || count <= 0) return '0%';
+  return `${String(Math.max(MIN_BAR_PCT, Math.round((count / peak) * 100)))}%`;
+}
+
 function Sparkline({ activity }: { activity: ActivitySessionSparkline }) {
   const peak = Math.max(...activity.buckets);
   return (
@@ -44,7 +51,7 @@ function Sparkline({ activity }: { activity: ActivitySessionSparkline }) {
           key={i}
           data-slot="session-sparkline-bar"
           className="flex-1 rounded-[1px] bg-text-3"
-          style={{ height: peak > 0 ? `${String(Math.round((count / peak) * 100))}%` : '0%' }}
+          style={{ height: barHeight(count, peak) }}
         />
       ))}
     </span>

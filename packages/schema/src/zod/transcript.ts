@@ -38,6 +38,13 @@ export const TranscriptPart = z.object({
    */
   label: z.enum(['context', 'target']).nullable(),
   format: z.enum(['text', 'patch']),
+  /**
+   * The place of the part's text among the texts its row shows: a row's body is
+   * 0 and its detail or target 1, a commit's id and kind and a refusal's model
+   * and seam are 0 and 1, and a prompt split into context and typed text is 0
+   * and 1.
+   */
+  textIndex: z.number().int().nonnegative(),
 });
 export type TranscriptPart = z.infer<typeof TranscriptPart>;
 
@@ -100,5 +107,7 @@ export type TranscriptPageQuery = z.infer<typeof TranscriptPageQuery>;
 export const TranscriptTextQuery = z.object({
   sessionId: z.string().min(1).max(TRANSCRIPT_ID_MAX),
   eventId: z.string().min(1).max(TRANSCRIPT_ID_MAX),
+  /** The part's `textIndex`. Without it, the text that was cut, else the first. */
+  textIndex: z.number().int().nonnegative().optional(),
 });
 export type TranscriptTextQuery = z.infer<typeof TranscriptTextQuery>;

@@ -16,6 +16,7 @@ import {
   useWholeText,
   type WholeTextAnswer,
   WholeTextDialog,
+  type WholeTextTarget,
 } from './parts.tsx';
 import { themeFor } from './themes/index.ts';
 import type { TranscriptTheme } from './themes/types.ts';
@@ -32,8 +33,8 @@ export interface SessionTranscriptViewProps {
   locale: string;
   onLoadMore: () => void;
   onRetry: () => void;
-  /** Reads one row's whole text. Null is a failed read. */
-  readWhole: (eventId: string) => Promise<WholeTextAnswer | null>;
+  /** Reads one part's whole text. Null is a failed read. */
+  readWhole: (target: WholeTextTarget) => Promise<WholeTextAnswer | null>;
   linkHref?: BuildActivityLinkHref;
   /** Called when the view mounts. */
   onShown?: (() => void) | undefined;

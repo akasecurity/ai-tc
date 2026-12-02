@@ -304,6 +304,7 @@ describe('pairing', () => {
         truncatedFrom: null,
         label: 'target',
         format: 'text',
+        textIndex: 1,
       },
       {
         eventId: 'c',
@@ -313,6 +314,7 @@ describe('pairing', () => {
         truncatedFrom: null,
         label: null,
         format: 'text',
+        textIndex: 0,
       },
     ]);
   });
@@ -423,6 +425,10 @@ describe('query shapes', () => {
   it('bounds a text query', () => {
     const ok = (q: unknown): boolean => TranscriptTextQuery.safeParse(q).success;
     expect(ok({ sessionId: 'x'.repeat(4096), eventId: 'e'.repeat(4096) })).toBe(true);
+    expect(ok({ sessionId: 'x', eventId: 'e', textIndex: 1 })).toBe(true);
+    expect(ok({ sessionId: 'x', eventId: 'e', textIndex: -1 })).toBe(false);
+    expect(ok({ sessionId: 'x', eventId: 'e', textIndex: 0.5 })).toBe(false);
+    expect(ok({ sessionId: 'x', eventId: 'e', textIndex: '1' })).toBe(false);
     expect(ok({ sessionId: 'x' })).toBe(false);
     expect(ok({ sessionId: 'x', eventId: '' })).toBe(false);
     expect(ok({ sessionId: 'x', eventId: 'e'.repeat(4097) })).toBe(false);
@@ -732,6 +738,46 @@ describe('commits and refusals', () => {
     ).toEqual([
       [null, 'not_recorded'],
       [null, 'not_recorded'],
+    ]);
+  });
+});
+
+describe('the place of a part among its row’s texts', () => {
+  const indexes = (step: TranscriptStep) => step.parts.map((p) => p.textIndex);
+
+  it('numbers a prompt’s context and typed text 0 and 1, and an unsplit prompt 0', () => {
+    expect(indexes(onlyStep(prompt('<system-reminder>ctx</system-reminder>\ngo')))).toEqual([0, 1]);
+    expect(indexes(onlyStep(prompt('go')))).toEqual([0]);
+  });
+
+  it.each([
+    ['git_commit', { commit: 'abc', kind: 'merge' }],
+    ['model_refusal', { model: 'm', refusal_seam: 'r' }],
+    ['git_commit', {}],
+  ])('numbers the two places of a %s 0 and 1', (type, attributes) => {
+    expect(indexes(onlyStep(row(type, { attributes })))).toEqual([0, 1]);
+  });
+
+  it('numbers a row’s body 0 and its detail 1, whether or not the body is there', () => {
+    expect(indexes(onlyStep(row('hook', { content: 'b', attributes: { detail: 'd' } })))).toEqual([
+      0, 1,
+    ]);
+    expect(indexes(onlyStep(row('hook', { attributes: { detail: 'd' } })))).toEqual([1]);
+    expect(indexes(onlyStep(row('hook', { expired: true, attributes: { detail: 'd' } })))).toEqual([
+      0, 1,
+    ]);
+  });
+
+  it('numbers each output 0 among its own row’s texts', () => {
+    const step = onlyStep([
+      call('1', {}, { id: 'c' }),
+      result('1', 'one', { id: 'o1' }),
+      result('1', 'two', { id: 'o2' }),
+    ]);
+    expect(step.parts.map((p) => [p.eventId, p.textIndex])).toEqual([
+      ['c', 1],
+      ['o1', 0],
+      ['o2', 0],
     ]);
   });
 });

@@ -25,15 +25,15 @@ export async function loadTranscriptPage(raw: unknown): Promise<TranscriptPage |
   }
 }
 
-/** The whole text of one row of a session, masked. */
+/** The whole text of one part of a session, masked. */
 export async function loadTranscriptText(
   raw: unknown,
 ): Promise<{ text: string | null; absence: TranscriptAbsence | null } | null> {
   try {
     const parsed = TranscriptTextQuery.safeParse(raw);
     if (!parsed.success) return null;
-    const { sessionId, eventId } = parsed.data;
-    return await db().transcripts.getEventText(sessionId, eventId, transcriptMask);
+    const { sessionId, eventId, textIndex } = parsed.data;
+    return await db().transcripts.getEventText(sessionId, eventId, transcriptMask, textIndex);
   } catch {
     return null;
   }

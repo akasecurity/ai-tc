@@ -7,9 +7,11 @@ import {
   Fold,
   foldText,
   PartText,
+  type ReadWhole,
   useWholeText,
   type WholeTextAnswer,
   WholeTextDialog,
+  type WholeTextTarget,
 } from '../../../src/activity/transcript/parts.tsx';
 import {
   type MountedRoot,
@@ -38,10 +40,7 @@ function click(el: HTMLElement): void {
   });
 }
 
-function draw(
-  over: Partial<TranscriptPart>,
-  onReadWhole: (eventId: string) => void = () => undefined,
-): void {
+function draw(over: Partial<TranscriptPart>, onReadWhole: ReadWhole = () => undefined): void {
   renderRoot(mounted.root, <PartText part={part(over)} locale="en-US" onReadWhole={onReadWhole} />);
 }
 const shown = () => mounted.host.querySelector('pre')?.textContent ?? null;
@@ -96,14 +95,14 @@ describe('PartText', () => {
     expect(buttons(mounted.host)).toEqual([]);
   });
 
-  it('offers the whole of a cut text by its own event id, with its length in the locale', () => {
-    const asked: string[] = [];
-    draw({ eventId: 'row-9', text: 'start', truncatedFrom: 850_000 }, (id) => {
-      asked.push(id);
+  it('offers the whole of a cut text by its own event id and index, with its length in the locale', () => {
+    const asked: WholeTextTarget[] = [];
+    draw({ eventId: 'row-9', textIndex: 1, text: 'start', truncatedFrom: 850_000 }, (target) => {
+      asked.push(target);
       return undefined;
     });
     click(buttonNamed(mounted.host, 'Show whole text (850,000 characters)'));
-    expect(asked).toEqual(['row-9']);
+    expect(asked).toEqual([{ eventId: 'row-9', textIndex: 1 }]);
 
     renderRoot(
       mounted.root,
@@ -193,14 +192,15 @@ describe('Fold', () => {
 describe('the whole-text dialog', () => {
   interface Call {
     id: string;
+    textIndex: number;
     resolve: (answer: WholeTextAnswer | null) => void;
     reject: (error: Error) => void;
   }
   let calls: Call[];
 
-  const readWhole = vi.fn((id: string) => {
+  const readWhole = vi.fn(({ eventId: id, textIndex }: WholeTextTarget) => {
     return new Promise<WholeTextAnswer | null>((resolve, reject) => {
-      calls.push({ id, resolve, reject });
+      calls.push({ id, textIndex, resolve, reject });
     });
   });
 
@@ -210,14 +210,14 @@ describe('the whole-text dialog', () => {
       <>
         <button
           onClick={(event) => {
-            whole.open('row-a', event.currentTarget);
+            whole.open({ eventId: 'row-a', textIndex: 1 }, event.currentTarget);
           }}
         >
           a
         </button>
         <button
           onClick={(event) => {
-            whole.open('row-b', event.currentTarget);
+            whole.open({ eventId: 'row-b', textIndex: 0 }, event.currentTarget);
           }}
         >
           b
@@ -295,7 +295,10 @@ describe('the whole-text dialog', () => {
     await settle(1, (c) => {
       c.resolve({ text: 'second try', absence: null });
     });
-    expect(calls.map((c) => c.id)).toEqual(['row-a', 'row-a']);
+    expect(calls.map((c) => [c.id, c.textIndex])).toEqual([
+      ['row-a', 1],
+      ['row-a', 1],
+    ]);
     expect(openDialog().querySelector('pre')?.textContent).toBe('second try');
   });
 

@@ -217,10 +217,10 @@ export function useTranscript(
     readerRef.current?.retry();
   }, []);
   const readWhole = useCallback<SessionTranscript['readWhole']>(
-    async (eventId) => {
+    async ({ eventId, textIndex }) => {
       if (sessionId === null) return null;
       try {
-        return await loadTranscriptText({ sessionId, eventId });
+        return await loadTranscriptText({ sessionId, eventId, textIndex });
       } catch {
         return null;
       }

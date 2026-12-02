@@ -53,6 +53,7 @@ function step(id: string, over: Partial<Step> = {}): Step {
         truncatedFrom: null,
         label: null,
         format: 'text',
+        textIndex: 0,
       },
     ],
     findings: [],
@@ -367,7 +368,7 @@ describe('opening a session on its transcript', () => {
 
   it('reads one row of the session and answers a failed read with null', async () => {
     const cut = step('t1');
-    cut.parts = cut.parts.map((part) => ({ ...part, truncatedFrom: 9000 }));
+    cut.parts = cut.parts.map((part) => ({ ...part, truncatedFrom: 9000, textIndex: 1 }));
     loadTranscriptText.mockRejectedValue(new Error('unreachable'));
     show(session('a'));
     await call(0).answer({ turns: [turn('t1', { opener: cut })], nextCursor: null });
@@ -376,7 +377,9 @@ describe('opening a session on its transcript', () => {
       open?.click();
       await Promise.resolve();
     });
-    expect(loadTranscriptText.mock.calls).toEqual([[{ sessionId: 'a', eventId: 't1' }]]);
+    expect(loadTranscriptText.mock.calls).toEqual([
+      [{ sessionId: 'a', eventId: 't1', textIndex: 1 }],
+    ]);
     expect(document.body.textContent).toContain('Could not read');
   });
 });

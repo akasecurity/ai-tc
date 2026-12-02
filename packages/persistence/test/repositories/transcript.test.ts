@@ -1524,6 +1524,92 @@ describe('the text of one event', () => {
     });
   });
 
+  it('is exactly the text of the part asked for, whole', async () => {
+    seedSession('s', { content: 'A title', bag: { harness: 'claudecode' } });
+    const long = (letter: string): string => letter.repeat(TRANSCRIPT_PART_MAX + 1);
+    seed(
+      {
+        id: 'split',
+        type: 'prompt',
+        at: 1,
+        content: `<system-reminder>${long('c')}</system-reminder>\n${long('t')}`,
+      },
+      { id: 'both', type: 'hook', at: 2, content: long('b'), bag: { detail: long('d') } },
+      { id: 'detailOnly', type: 'hook', at: 3, bag: { detail: 'd' } },
+      { id: 'gone', type: 'hook', at: 4, content: 'x', expiredAt: T0, bag: { detail: 'd' } },
+      { id: 'commit', type: 'git_commit', at: 5, bag: { commit: 'abc', kind: long('k') } },
+      { id: 'noKind', type: 'git_commit', at: 6, bag: { commit: 'abc' } },
+      { id: 'refusal', type: 'model_refusal', at: 7, bag: { model: long('m'), refusal_seam: 'r' } },
+      call(8, { id: 'call' }),
+      { id: 'goneBare', type: 'hook', at: 10, content: 'x', expiredAt: T0 },
+      { id: 'goneCommit', type: 'git_commit', at: 11, content: 'x', expiredAt: T0, bag: {} },
+      { id: 'refused', type: 'tool_use', at: 9, content: '', bag: { scan_incomplete: 'x' } },
+    );
+    const parts = allSteps(await allPages()).flatMap((step) => step.parts);
+    expect(parts.length).toBeGreaterThan(12);
+    for (const part of parts) {
+      const read = await repo.getEventText('s', part.eventId, asStored, part.textIndex);
+      if (part.text === null) {
+        expect(read).toEqual({ text: null, absence: part.absence });
+        continue;
+      }
+      expect(read?.absence).toBeNull();
+      expect(read?.text?.slice(0, TRANSCRIPT_PART_MAX)).toBe(part.text);
+      expect(read?.text).toHaveLength(part.truncatedFrom ?? part.text.length);
+    }
+    const whole = async (id: string, index: number) =>
+      (await repo.getEventText('s', id, asStored, index))?.text;
+    expect(await whole('split', 0)).toBe(`<system-reminder>${long('c')}</system-reminder>`);
+    expect(await whole('split', 1)).toBe(long('t'));
+    expect(await whole('both', 0)).toBe(long('b'));
+    expect(await whole('both', 1)).toBe(long('d'));
+    expect(await whole('commit', 1)).toBe(long('k'));
+    expect(await whole('refusal', 0)).toBe(long('m'));
+    expect(await repo.getEventText('s', 'noKind', asStored, 1)).toEqual({
+      text: null,
+      absence: 'not_recorded',
+    });
+    expect(await repo.getEventText('s', 'gone', asStored, 0)).toEqual({
+      text: null,
+      absence: 'expired',
+    });
+    expect(await repo.getEventText('s', 'gone', asStored, 1)).toEqual({ text: 'd', absence: null });
+    expect(await repo.getEventText('s', 'goneBare', asStored, 1)).toEqual({
+      text: null,
+      absence: 'not_recorded',
+    });
+    expect(await repo.getEventText('s', 'both', asStored, 2)).toBeNull();
+    expect(await repo.getEventText('s', 'split', asStored, 2)).toBeNull();
+  });
+
+  it('splits a prompt’s masked whole the way its page does', async () => {
+    const mask = (text: string): string => text.replace(/\bval-\d{6}\b/g, '[REDACTED:SECRET]');
+    seedSession();
+    const content = '<system-reminder>ctx val-000001</system-reminder>\ntyped val-000002';
+    seed({ id: 'p', type: 'prompt', at: 1, content });
+    const read = async (index: number) => (await repo.getEventText('s', 'p', mask, index))?.text;
+    expect(await read(0)).toBe('<system-reminder>ctx [REDACTED:SECRET]</system-reminder>');
+    expect(await read(1)).toBe('typed [REDACTED:SECRET]');
+    expect((await repo.getEventText('s', 'p', mask))?.text).toBe(mask(content));
+  });
+
+  it('reads a prompt whose mask moves the split as one text', async () => {
+    seedSession();
+    const content = '<system-reminder>a</system-reminder>\n<system-reminder>b</system-reminder>go';
+    seed({ id: 'p', type: 'prompt', at: 1, content });
+    const eatsFirstClose = (text: string): string =>
+      text.replace('a</system-reminder>', '[REDACTED:SECRET]');
+    const shown = await repo.getTranscript('s', {}, eatsFirstClose);
+    const parts = (shown === null ? [] : pageSteps(shown)).flatMap((step) => step.parts);
+    expect(parts).toHaveLength(1);
+    const [part] = parts;
+    expect(part?.textIndex).toBe(0);
+    expect((await repo.getEventText('s', 'p', eatsFirstClose, 0))?.text).toBe(
+      eatsFirstClose(content),
+    );
+    expect(await repo.getEventText('s', 'p', eatsFirstClose, 1)).toBeNull();
+  });
+
   it('says why there is none', async () => {
     seedSession();
     seed(

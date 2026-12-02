@@ -302,7 +302,7 @@ describe('steps', () => {
     expect(at('Email address')).toBeLessThan(at('second'));
   });
 
-  it('reads the whole text by the part’s own event id', async () => {
+  it('reads the whole text by the part’s own event id and text index', async () => {
     const readWhole = vi.fn(() => Promise.resolve({ text: 'all of it', absence: null }));
     const host = render({
       readWhole,
@@ -315,6 +315,7 @@ describe('steps', () => {
             role: 'output',
             text: 'start',
             truncatedFrom: 9000,
+            textIndex: 1,
           }),
         ],
       }),
@@ -325,7 +326,7 @@ describe('steps', () => {
       await Promise.resolve();
     });
     expect(readWhole).toHaveBeenCalledTimes(1);
-    expect(readWhole).toHaveBeenCalledWith('row-of-second-part');
+    expect(readWhole).toHaveBeenCalledWith({ eventId: 'row-of-second-part', textIndex: 1 });
     expect(document.querySelector('[role="dialog"] pre')?.textContent).toBe('all of it');
     click(buttonNamed(document, 'Close'));
     await act(async () => {

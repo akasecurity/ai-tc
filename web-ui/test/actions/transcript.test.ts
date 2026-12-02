@@ -151,6 +151,15 @@ describe('reading a transcript', () => {
     const whole = await loadTranscriptText({ sessionId, eventId: prompt?.id ?? '' });
     expect(whole?.text).toContain('[REDACTED:PII]');
     expect(JSON.stringify(whole)).not.toContain(phone);
+    const [context, typed] = await Promise.all(
+      (prompt?.parts ?? []).map((part) =>
+        loadTranscriptText({ sessionId, eventId: part.eventId, textIndex: part.textIndex }),
+      ),
+    );
+    expect(context?.text).toBe(prompt?.parts[0]?.text);
+    expect(typed?.text).toBe(prompt?.parts[1]?.text);
+    expect(typed?.text).toContain('[REDACTED:PII]');
+    expect(JSON.stringify([context, typed])).not.toContain(phone);
   });
 
   it.each([
@@ -243,6 +252,8 @@ describe('a body that is not the query', () => {
     { sessionId: 'x', eventId: '' },
     { sessionId: 'x', eventId: 'x'.repeat(4097) },
     { sessionId: 'x', eventId: 1 },
+    { sessionId: 'x', eventId: 'x', textIndex: -1 },
+    { sessionId: 'x', eventId: 'x', textIndex: '0' },
   ])('answers null for a malformed text body %j', async (raw) => {
     const read = vi.spyOn(db().transcripts, 'getEventText');
     expect(await loadTranscriptText({ sessionId, eventId: sessionId })).not.toBeNull();

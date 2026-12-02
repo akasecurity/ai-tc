@@ -32,8 +32,11 @@ export const TEXT_BUTTON = cn(
   FOCUS,
 );
 
-/** Opens a row's whole text; focus returns to `opener` when it closes. */
-export type ReadWhole = (eventId: string, opener: HTMLElement) => void;
+/** The part whose whole text is asked for. */
+export type WholeTextTarget = Pick<TranscriptPart, 'eventId' | 'textIndex'>;
+
+/** Opens a part's whole text; focus returns to `opener` when it closes. */
+export type ReadWhole = (target: WholeTextTarget, opener: HTMLElement) => void;
 
 const ABSENCE_TEXT: Record<TranscriptAbsence, string | null> = {
   expired: 'Body expired',
@@ -129,7 +132,7 @@ export function PartText({
           type="button"
           className={TEXT_BUTTON}
           onClick={(event) => {
-            onReadWhole(part.eventId, event.currentTarget);
+            onReadWhole({ eventId: part.eventId, textIndex: part.textIndex }, event.currentTarget);
           }}
         >
           {`Show whole text (${formatNumber(part.truncatedFrom, locale)} characters)`}
@@ -245,7 +248,7 @@ type WholeTextState =
   | { status: 'absent'; absence: TranscriptAbsence };
 
 export interface WholeText {
-  current: { eventId: string; state: WholeTextState } | null;
+  current: { target: WholeTextTarget; state: WholeTextState } | null;
   open: ReadWhole;
   retry: () => void;
   close: () => void;
@@ -262,7 +265,7 @@ function stateOf(answer: WholeTextAnswer | null): WholeTextState {
 
 /** Reads one part's whole text at a time. An answer to an earlier read is ignored. */
 export function useWholeText(
-  readWhole: (eventId: string) => Promise<WholeTextAnswer | null>,
+  readWhole: (target: WholeTextTarget) => Promise<WholeTextAnswer | null>,
 ): WholeText {
   const [current, setCurrent] = useState<WholeText['current']>(null);
   const request = useRef(0);
@@ -276,19 +279,19 @@ export function useWholeText(
   );
 
   const read = useCallback(
-    (eventId: string) => {
+    (target: WholeTextTarget) => {
       request.current += 1;
       const mine = request.current;
-      setCurrent({ eventId, state: { status: 'loading' } });
+      setCurrent({ target, state: { status: 'loading' } });
       const answerOnce = async (): Promise<void> => {
         let answer: WholeTextAnswer | null;
         try {
-          answer = await readWhole(eventId);
+          answer = await readWhole(target);
         } catch {
           answer = null;
         }
         if (request.current !== mine) return;
-        setCurrent({ eventId, state: stateOf(answer) });
+        setCurrent({ target, state: stateOf(answer) });
       };
       void answerOnce();
     },
@@ -296,15 +299,15 @@ export function useWholeText(
   );
 
   const open = useCallback<ReadWhole>(
-    (eventId, from) => {
+    (target, from) => {
       opener.current = from;
-      read(eventId);
+      read(target);
     },
     [read],
   );
 
   const retry = () => {
-    if (current !== null) read(current.eventId);
+    if (current !== null) read(current.target);
   };
 
   const close = useCallback(() => {

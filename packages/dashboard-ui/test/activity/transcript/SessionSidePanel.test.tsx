@@ -435,7 +435,10 @@ describe('the summary beside a transcript', () => {
   const panel = (host: ParentNode) => host.querySelector('[data-slot="summary-panel"]');
   const column = (host: ParentNode) => host.querySelector('[data-slot="summary-column"]');
 
-  function Toggled(props: Partial<SessionTranscriptViewProps>) {
+  function Toggled({
+    place,
+    ...props
+  }: Partial<SessionTranscriptViewProps> & { place: 'beside' | 'above' }) {
     const [open, setOpen] = useState(true);
     return (
       <SessionTranscriptView
@@ -448,7 +451,7 @@ describe('the summary beside a transcript', () => {
         onLoadMore={NOTHING}
         onRetry={NOTHING}
         readWhole={READ_NOTHING}
-        summary={open ? 'beside' : undefined}
+        summary={open ? place : undefined}
         onSummaryClose={() => {
           setOpen(false);
         }}
@@ -463,31 +466,32 @@ describe('the summary beside a transcript', () => {
     expect(host.querySelector('[aria-label="Session summary"]')).toBeNull();
   });
 
-  it('draws the summary as a panel above the transcript where narrow and a column where wide', () => {
-    const host = transcript({ summary: 'beside' });
-    const body = host.querySelector('[aria-label="Session transcript"]');
-    expect(panel(host)?.getAttribute('aria-label')).toBe('Session summary');
-    expect(panel(host)?.className).toContain('@min-[1180px]:hidden');
-    expect(panel(host)?.compareDocumentPosition(body as Node)).toBe(
+  it('draws one summary: a column beside the transcript, or a panel above it', () => {
+    const beside = transcript({ summary: 'beside', summaryId: 'the-summary' });
+    expect(panel(beside)).toBeNull();
+    expect(column(beside)?.getAttribute('aria-label')).toBe('Session summary');
+    expect(column(beside)?.id).toBe('the-summary');
+    expect(column(beside)?.className).toContain('w-75');
+    expect(beside.querySelectorAll('[aria-label="Session summary"]')).toHaveLength(1);
+
+    const above = transcript({ summary: 'above', summaryId: 'the-summary' });
+    expect(column(above)).toBeNull();
+    expect(panel(above)?.id).toBe('the-summary');
+    const body = above.querySelector('[aria-label="Session transcript"]');
+    expect(panel(above)?.compareDocumentPosition(body as Node)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
-    expect(column(host)?.getAttribute('aria-label')).toBe('Session summary');
-    expect(column(host)?.className).toContain('hidden');
-    expect(column(host)?.className).toContain('@min-[1180px]:flex');
-    expect(column(host)?.className).toContain('w-75');
-    expect(host.firstElementChild?.className).toContain('@container');
-    expect(hasButton(panel(host) ?? host, 'Card number')).toBe(true);
-    expect(hasButton(column(host) ?? host, 'Card number')).toBe(true);
+    expect(above.querySelectorAll('[aria-label="Session summary"]')).toHaveLength(1);
+    expect(hasButton(panel(above) ?? above, 'Card number')).toBe(true);
   });
 
-  it('closes the narrow panel on a selection, then brings the step into view in the page', () => {
-    renderRoot(mounted.root, <Toggled />);
+  it('closes the panel above on a selection, then brings the step into view in the page', () => {
+    renderRoot(mounted.root, <Toggled place="above" />);
     const host = mounted.host;
     act(() => {
       buttonNamed(panel(host) ?? host, 'Card number').click();
     });
     expect(panel(host)).toBeNull();
-    expect(column(host)).toBeNull();
     expect(document.activeElement?.getAttribute('data-step-id')).toBe('b4');
     expect(scrolled).toEqual([
       { label: 'Session transcript', options: { top: 600, behavior: 'smooth' } },
@@ -495,8 +499,8 @@ describe('the summary beside a transcript', () => {
     ]);
   });
 
-  it('keeps the summary open on a selection in the column', () => {
-    renderRoot(mounted.root, <Toggled />);
+  it('keeps the column open on a selection', () => {
+    renderRoot(mounted.root, <Toggled place="beside" />);
     const host = mounted.host;
     act(() => {
       buttonNamed(column(host) ?? host, 'Card number').click();

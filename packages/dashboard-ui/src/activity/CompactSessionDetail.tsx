@@ -9,7 +9,14 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from '@akasecurity/ui-kit';
-import { Fragment, type ReactNode, useId, useState } from 'react';
+import {
+  Fragment,
+  type ReactNode,
+  useCallback,
+  useId,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import { formatNumber } from '../lib/numberFormat.ts';
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon } from '../shared/icons.tsx';
@@ -63,6 +70,34 @@ const VIEW_LABEL: Record<ActivityViewMode, string> = {
 };
 
 const TOP_TOOLS = 3;
+
+/** The narrowest transcript area that holds the summary as a column beside it. */
+const SUMMARY_COLUMN_MIN = 1180;
+
+/**
+ * Whether the element given to the returned ref is at least `min` px wide, kept
+ * current as it resizes. Null until there is an element to measure.
+ */
+function useWideEnough(min: number): [(el: HTMLElement | null) => void, boolean | null] {
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      if (element === null || typeof ResizeObserver === 'undefined') return () => undefined;
+      const observer = new ResizeObserver(onChange);
+      observer.observe(element);
+      return () => {
+        observer.disconnect();
+      };
+    },
+    [element],
+  );
+  const wide = useSyncExternalStore(
+    subscribe,
+    () => (element === null ? null : element.clientWidth >= min),
+    () => null,
+  );
+  return [setElement, wide];
+}
 
 /** The first 8 and last 7 characters of a long id. */
 export function shortId(id: string): string {
@@ -353,7 +388,10 @@ export function CompactSessionDetail({
   const harness = PROVIDERS[session.harness];
   const source = `${harness.label} · ${HARNESS_KIND[session.harness]}`;
   const [detailsOpen, setDetailsOpen] = useActivityDetailsOpen();
-  const [summaryOpen, setSummaryOpen] = useActivitySummaryOpen(inspector);
+  const [storedSummary, setStoredSummary] = useActivitySummaryOpen(inspector);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [measure, wide] = useWideEnough(SUMMARY_COLUMN_MIN);
+  const summaryOpen = wide === true ? storedSummary : panelOpen;
   const [mode, setMode] = useActivityViewMode();
   const settled = useActivityViewModeSettled();
   const [stripSlot, setStripSlot] = useState<HTMLDivElement | null>(null);
@@ -443,7 +481,8 @@ export function CompactSessionDetail({
               open={summaryOpen}
               controls={summaryId}
               onToggle={() => {
-                setSummaryOpen(!summaryOpen);
+                if (wide === true) setStoredSummary(!summaryOpen);
+                else setPanelOpen(!summaryOpen);
               }}
             >
               Summary
@@ -456,16 +495,17 @@ export function CompactSessionDetail({
         )}
       </Toolbar>
       {mode === 'transcript' ? (
-        <div id={summaryId} className="min-h-0 flex-1">
+        <div ref={measure} className="min-h-0 flex-1">
           <SessionTranscriptView
             key={session.id}
             {...transcript}
             onShown={settled ? transcript.onShown : undefined}
             harness={session.harness}
             locale={locale}
-            summary={summaryOpen ? 'beside' : undefined}
+            summary={summaryOpen ? (wide === true ? 'beside' : 'above') : undefined}
+            summaryId={summaryId}
             onSummaryClose={() => {
-              setSummaryOpen(false);
+              setPanelOpen(false);
             }}
             stripSlot={stripSlot}
             {...(linkHref ? { linkHref } : {})}

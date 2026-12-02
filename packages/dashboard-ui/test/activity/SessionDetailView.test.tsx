@@ -159,11 +159,17 @@ describe('SessionDetailView with a transcript', () => {
   let mounted: MountedRoot;
   let store: Map<string, string>;
   let blocked: boolean;
+  let paneWidth: number;
 
   beforeEach(() => {
     mounted = mountRoot();
     store = new Map();
     blocked = false;
+    paneWidth = 800;
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get: () => paneWidth,
+    });
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => {
         if (blocked) throw new Error('blocked');
@@ -179,6 +185,7 @@ describe('SessionDetailView with a transcript', () => {
   afterEach(() => {
     unmountMountedRoot(mounted);
     vi.unstubAllGlobals();
+    Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
     // Drops a choice held in memory by a case whose storage threw.
     const listener = mountRoot();
     renderRoot(listener.root, view({ transcript: transcript() }));
@@ -410,6 +417,7 @@ describe('SessionDetailView with a transcript', () => {
   });
 
   it('opens the summary by default in the inspector only, and keeps the two choices apart', () => {
+    paneWidth = 1300;
     const summary = (host: ParentNode) => host.querySelector('[data-slot="summary-column"]');
     const pane = mount();
     expect(summary(pane)).toBeNull();
@@ -633,18 +641,85 @@ describe('SessionDetailView with a transcript', () => {
       expect(toolbar(host)?.querySelector('[role="group"][aria-label="Turns"]')).toBeNull();
     });
 
-    it('shows the summary beside or above the transcript while its toggle is on', () => {
+    it('shows the summary as a column where it fits, and remembers the toggle', () => {
+      paneWidth = 1180;
       const host = mount();
       const summary = buttonNamed(host, 'Summary');
       expect(host.querySelector('[aria-label="Session summary"]')).toBeNull();
       pick('Summary');
       expect(summary.getAttribute('aria-expanded')).toBe('true');
       const controlled = document.getElementById(summary.getAttribute('aria-controls') ?? '');
-      expect(controlled?.querySelector('[data-slot="summary-column"]')).not.toBeNull();
-      expect(controlled?.querySelector('[data-slot="summary-panel"]')).not.toBeNull();
+      expect(controlled?.getAttribute('data-slot')).toBe('summary-column');
+      expect(host.querySelectorAll('[aria-label="Session summary"]')).toHaveLength(1);
       expect(store.get('aka-activity-summary-pane')).toBe('shown');
       pick('Summary');
       expect(host.querySelector('[aria-label="Session summary"]')).toBeNull();
+      expect(store.get('aka-activity-summary-pane')).toBe('hidden');
+    });
+
+    it('opens no panel over the transcript unasked where the column does not fit', () => {
+      paneWidth = 1179;
+      store.set('aka-activity-summary-pane', 'shown');
+      const pane = mount();
+      expect(pane.querySelector('[aria-label="Session summary"]')).toBeNull();
+      expect(buttonNamed(pane, 'Summary').getAttribute('aria-expanded')).toBe('false');
+      unmountMountedRoot(mounted);
+      mounted = mountRoot();
+      const inspector = mount({ inspector: true });
+      expect(inspector.querySelector('[aria-label="Session summary"]')).toBeNull();
+      expect(buttonNamed(inspector, 'Summary').getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('opens the panel above the transcript on request, and leaves the stored choice alone', () => {
+      paneWidth = 900;
+      vi.stubGlobal('matchMedia', () => ({ matches: false }));
+      Element.prototype.scrollTo = () => undefined;
+      Element.prototype.scrollIntoView = () => undefined;
+      const host = mount({ inspector: true });
+      const summary = buttonNamed(host, 'Summary');
+      pick('Summary');
+      const controlled = document.getElementById(summary.getAttribute('aria-controls') ?? '');
+      expect(controlled?.getAttribute('data-slot')).toBe('summary-panel');
+      expect(host.querySelectorAll('[aria-label="Session summary"]')).toHaveLength(1);
+      act(() => {
+        buttonNamed(controlled ?? host, 'Email address').click();
+      });
+      expect(host.querySelector('[aria-label="Session summary"]')).toBeNull();
+      expect(summary.getAttribute('aria-expanded')).toBe('false');
+      expect(store.size).toBe(0);
+      Reflect.deleteProperty(Element.prototype, 'scrollTo');
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+
+    it('moves the summary between column and panel as the pane is resized', () => {
+      let resized: () => void = () => undefined;
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(private readonly onChange: () => void) {}
+          observe(): void {
+            resized = this.onChange;
+          }
+          disconnect(): void {
+            return undefined;
+          }
+        },
+      );
+      const resize = (width: number) => {
+        paneWidth = width;
+        act(() => {
+          resized();
+        });
+      };
+      paneWidth = 1400;
+      const host = mount({ inspector: true });
+      const slot = () =>
+        host.querySelector('[aria-label="Session summary"]')?.getAttribute('data-slot');
+      expect(slot()).toBe('summary-column');
+      resize(1000);
+      expect(slot()).toBeUndefined();
+      resize(1400);
+      expect(slot()).toBe('summary-column');
     });
   });
 });

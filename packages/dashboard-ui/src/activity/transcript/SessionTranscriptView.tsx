@@ -38,12 +38,11 @@ export interface SessionTranscriptViewProps {
   /** Reads one part's whole text. Null is a failed read. */
   readWhole: (target: WholeTextTarget) => Promise<WholeTextAnswer | null>;
   linkHref?: BuildActivityLinkHref;
-  /**
-   * Draws the session summary: a column beside the transcript where the view is
-   * at least 1180 px wide, and a panel above it where narrower.
-   */
-  summary?: 'beside' | undefined;
-  /** Called when a step is chosen in the narrow summary panel, which then closes. */
+  /** Draws the session summary as a column beside the transcript, or as a panel above it. */
+  summary?: 'beside' | 'above' | undefined;
+  /** The id of the summary's element, for a control that shows and hides it. */
+  summaryId?: string | undefined;
+  /** Called when a step is chosen in the summary panel above the transcript. */
   onSummaryClose?: (() => void) | undefined;
   /**
    * Where the turn strip is drawn, inline, when the host's toolbar holds it. Null
@@ -147,6 +146,7 @@ export function SessionTranscriptView({
   readWhole,
   linkHref,
   summary,
+  summaryId,
   onSummaryClose,
   stripSlot,
   onShown,
@@ -230,13 +230,14 @@ export function SessionTranscriptView({
   );
 
   return (
-    <div className="@container flex h-full min-h-0 min-w-0">
+    <div className="flex h-full min-h-0 min-w-0">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {summary !== undefined && (
+        {summary === 'above' && (
           <aside
+            id={summaryId}
             aria-label="Session summary"
             data-slot="summary-panel"
-            className="max-h-80 shrink-0 overflow-y-auto border-b border-border px-5 py-3 @min-[1180px]:hidden"
+            className="max-h-80 shrink-0 overflow-y-auto border-b border-border px-5 py-3"
           >
             <SessionSidePanel {...panelProps} onSelectStep={selectFromPanel} />
           </aside>
@@ -324,11 +325,12 @@ export function SessionTranscriptView({
           )}
         </div>
       </div>
-      {summary !== undefined && (
+      {summary === 'beside' && (
         <aside
+          id={summaryId}
           aria-label="Session summary"
           data-slot="summary-column"
-          className="hidden w-75 shrink-0 flex-col overflow-y-auto border-l border-border px-4 py-3 @min-[1180px]:flex"
+          className="flex w-75 shrink-0 flex-col overflow-y-auto border-l border-border px-4 py-3"
         >
           <SessionSidePanel {...panelProps} onSelectStep={selectStep} />
         </aside>

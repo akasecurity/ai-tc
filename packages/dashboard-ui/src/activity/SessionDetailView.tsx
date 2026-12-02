@@ -187,7 +187,8 @@ export function SessionDetailView({
    * transcript with a switch to the audit log and the raw events. */
   transcript?: SessionTranscript;
   /** This view is the host's full-width inspector: the transcript's summary
-   * opens by default, and its choice is kept apart from the docked pane's. */
+   * column opens by default, and its choice is kept apart from the docked
+   * pane's. Without `transcript` it changes nothing. */
   inspector?: boolean;
   /**
    * The instant this render is measured against, in epoch milliseconds. The host

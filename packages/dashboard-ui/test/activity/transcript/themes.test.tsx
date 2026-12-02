@@ -375,6 +375,17 @@ describe('source looks', () => {
     }
   });
 
+  it('caps the neutral theme’s turns at a reading width, from the left, and draws the source themes full width', () => {
+    const neutral = themeFor('cursor');
+    expect(neutral.turn).toMatch(/(^|\s)max-w-\[100ch\](\s|$)/);
+    for (const theme of [neutral, themeFor('claudecode'), themeFor('codex')]) {
+      expect(`${theme.shell} ${theme.turn}`).not.toMatch(/mx-auto/);
+    }
+    for (const harness of ['claudecode', 'codex'] as const) {
+      expect(`${themeFor(harness).shell} ${themeFor(harness).turn}`).not.toMatch(/max-w-/);
+    }
+  });
+
   it('draws both source themes in monospace on their own colours', () => {
     expect(themeFor('claudecode').shell).toMatch(/\bfont-mono\b/);
     expect(themeFor('claudecode').shell).toMatch(/\bbg-src-claudecode-bg\b/);

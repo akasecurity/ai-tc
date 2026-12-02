@@ -162,7 +162,7 @@ function Step(props: StepProps) {
 export const NEUTRAL: TranscriptTheme = {
   id: 'neutral',
   shell: 'bg-surface px-4 py-3 font-ui text-ui text-text max-sm:px-3',
-  turn: 'flex flex-col gap-3 pb-7',
+  turn: 'flex max-w-[100ch] flex-col gap-3 pb-7',
   run: 'text-xs text-text-2',
   Step,
 };

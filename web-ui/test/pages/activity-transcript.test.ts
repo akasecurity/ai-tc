@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { ActivitySession, TranscriptPage, TranscriptTurn } from '@akasecurity/schema';
 import { act, createElement, StrictMode, useEffect } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createRoot, hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -381,6 +381,29 @@ describe('opening a session on its transcript', () => {
       [{ sessionId: 'a', eventId: 't1', textIndex: 1 }],
     ]);
     expect(document.body.textContent).toContain('Could not read');
+  });
+});
+
+describe('a page hydrated with a view remembered', () => {
+  it.each([
+    ['audit', 0],
+    ['raw', 0],
+    ['transcript', 1],
+  ])('reads as the %s view shows after hydration: %i reads', async (mode, reads) => {
+    localStorage.setItem('aka-activity-view', mode);
+    const host = document.createElement('div');
+    host.innerHTML = renderToString(route(session('a')));
+    document.body.append(host);
+    let hydrated: ReturnType<typeof hydrateRoot> | undefined;
+    await act(async () => {
+      hydrated = hydrateRoot(host, route(session('a')));
+      await Promise.resolve();
+    });
+    expect(calls).toHaveLength(reads);
+    expect(host.querySelector('[aria-label="Session transcript"]') !== null).toBe(reads === 1);
+    act(() => {
+      hydrated?.unmount();
+    });
   });
 });
 

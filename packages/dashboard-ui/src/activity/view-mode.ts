@@ -55,6 +55,20 @@ function subscribe(onChange: () => void): () => void {
   };
 }
 
+const subscribeNothing = (): (() => void) => () => undefined;
+
+/**
+ * False while hydrating, when the mode is the server's default rather than the
+ * stored choice, and true once the mode is the browser's own.
+ */
+export function useActivityViewModeSettled(): boolean {
+  return useSyncExternalStore(
+    subscribeNothing,
+    () => true,
+    () => false,
+  );
+}
+
 /** The chosen session view, shared by every view on the page and across tabs. */
 export function useActivityViewMode(): [ActivityViewMode, (mode: ActivityViewMode) => void] {
   return [useSyncExternalStore(subscribe, readMode, serverMode), storeMode];

@@ -93,11 +93,12 @@ const TurnSection = memo(function TurnSection({
         if (group.kind === 'step') {
           return <StepItem key={group.step.id} step={group.step} context={context} />;
         }
-        return (
+        const key = `run ${group.steps[0]?.id ?? ''}`;
+        const fold = (
           <Fold
-            key={`run ${group.steps[0]?.id ?? ''}`}
+            key={key}
             label={`${formatNumber(group.steps.length, locale)} ${group.tool} calls`}
-            className="text-xs text-text-2"
+            className={theme.run}
           >
             <div className="flex flex-col gap-2">
               {group.steps.map((step) => (
@@ -105,6 +106,13 @@ const TurnSection = memo(function TurnSection({
               ))}
             </div>
           </Fold>
+        );
+        if (theme.RunHead === undefined) return fold;
+        return (
+          <div key={key} className="flex min-w-0 items-start gap-x-2">
+            <theme.RunHead tool={group.tool} />
+            <div className="min-w-0 flex-1">{fold}</div>
+          </div>
         );
       })}
       {continues && <p className="text-xs text-text-3">This turn continues on the next page.</p>}

@@ -18,6 +18,10 @@ export interface TranscriptTheme {
   shell: string;
   /** Class names of one turn. */
   turn: string;
+  /** Class names of the line that folds a run of calls. */
+  run: string;
+  /** Drawn before a run's fold, hidden from assistive technology. */
+  RunHead?: (props: { tool: string }) => ReactNode;
   /** Renders a step of any kind. */
   Step: (props: StepProps) => ReactNode;
 }

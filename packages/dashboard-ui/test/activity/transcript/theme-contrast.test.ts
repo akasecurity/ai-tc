@@ -44,6 +44,14 @@ const AA_NORMAL_TEXT = 4.5;
 const ON_BG = ['text', 'muted', 'accent', 'ok', 'err'] as const;
 const ON_USER = ['text', 'muted'] as const;
 const ON_DIFF = ['add', 'del'] as const;
+const ON_SOURCE_BG = [
+  '--color-text-2',
+  '--color-text-3',
+  '--color-primary',
+  '--color-ok-ink',
+  '--color-sev-critical-ink',
+] as const;
+const FOCUS_OUTLINE = 3;
 
 describe('the source themes keep their text legible', () => {
   it('splits theme.css into two real blocks', () => {
@@ -75,6 +83,21 @@ describe('the source themes keep their text legible', () => {
           AA_NORMAL_TEXT,
         );
       }
+    },
+  );
+
+  it.each(HARNESSES.flatMap((h) => THEMES.map((t) => [h, t] as const)))(
+    'keeps the app colours drawn on the %s body legible in the %s theme',
+    (harness, theme) => {
+      const block = BLOCKS[theme];
+      const bg = hexOf(block, `--color-src-${harness}-bg`);
+      // Notes, the capture note, links and Show more keep the app's own colours.
+      for (const token of ON_SOURCE_BG) {
+        expect(contrast(hexOf(block, token), bg), token).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
+      }
+      expect(contrast(hexOf(block, '--color-primary'), bg), 'focus outline').toBeGreaterThanOrEqual(
+        FOCUS_OUTLINE,
+      );
     },
   );
 

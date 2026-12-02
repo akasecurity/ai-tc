@@ -698,6 +698,7 @@ describe('states', () => {
   });
 
   it('has a theme for every source', () => {
-    for (const harness of Object.values(HARNESS)) expect(themeFor(harness).id).toBe('neutral');
+    for (const harness of Object.values(HARNESS))
+      expect(themeFor(harness).Step).toBeTypeOf('function');
   });
 });

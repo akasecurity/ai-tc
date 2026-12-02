@@ -188,8 +188,8 @@ export async function reconcileSessionToolCalls(
     const attributes: ToolCallAttributes = { tool_name: tc.toolName, tool_use_id: tc.toolUseId };
     let inspections: ToolCallInspectionInput[] = [];
     if (tc.target !== undefined) {
-      // Mask the FULL raw target, THEN size-cap the masked value — see the
-      // Claude Code reconciler's identical comment for why order matters.
+      // Mask the first TARGET_SCAN_MAX_CHARS of the target, THEN size-cap the
+      // masked value — see the Claude Code reconciler's comment.
       const { masked, findings } = scanText(tc.target, undefined, {
         locate: true,
         features: {},

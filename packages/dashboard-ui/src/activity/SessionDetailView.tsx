@@ -42,6 +42,7 @@ import {
   type ActivityViewMode,
   isActivityViewMode,
   useActivityViewMode,
+  useActivityViewModeSettled,
 } from './view-mode.ts';
 
 type SessionTranscript = Omit<SessionTranscriptViewProps, 'harness' | 'locale' | 'linkHref'>;
@@ -163,6 +164,7 @@ function SwitchedRecord({
 }: RecordProps & { transcript: SessionTranscript; summaryBeside: boolean }) {
   const { session, locale, linkHref } = props;
   const [mode, setMode] = useActivityViewMode();
+  const settled = useActivityViewModeSettled();
   return (
     <>
       <div className="flex shrink-0 border-b border-border px-5 py-2.5">
@@ -185,6 +187,7 @@ function SwitchedRecord({
           <SessionTranscriptView
             key={session.id}
             {...transcript}
+            onShown={settled ? transcript.onShown : undefined}
             harness={session.harness}
             locale={locale}
             summary={summaryBeside ? 'beside' : 'collapsed'}

@@ -18,6 +18,7 @@ export function part(over: Partial<TranscriptPart> = {}): TranscriptPart {
     truncatedFrom: null,
     label: null,
     format: 'text',
+    textIndex: 0,
     ...over,
   };
 }

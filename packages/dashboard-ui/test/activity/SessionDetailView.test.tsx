@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import type { ActivitySession } from '@akasecurity/schema';
 import { act } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { hydrateRoot } from 'react-dom/client';
+import { renderToStaticMarkup, renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuditTimelineView } from '../../src/activity/AuditTimelineView.tsx';
@@ -131,6 +132,11 @@ describe('SessionDetailView measures its Started day label against the instant i
 
 describe('SessionDetailView with a transcript', () => {
   const KEY = 'aka-activity-view';
+  const VIEW_NAMES: Record<string, string> = {
+    audit: 'Audit log',
+    raw: 'Raw',
+    transcript: 'Transcript',
+  };
   const SOURCE = 'Source: ~/.claude/audit.log';
   const EVENTS: ActivitySession['events'] = [
     {
@@ -410,6 +416,47 @@ describe('SessionDetailView with a transcript', () => {
     mount({ session: session({ id: 'sess-2' }) });
     expect(region(host)).not.toBe(before);
   });
+
+  it('says the transcript is shown only while it is the chosen view', () => {
+    const hidden = vi.fn();
+    const onShown = vi.fn(() => hidden);
+    store.set(KEY, 'audit');
+    mount({ transcript: transcript({ onShown }) });
+    pick('Raw');
+    expect(onShown).not.toHaveBeenCalled();
+    pick('Transcript');
+    expect(onShown).toHaveBeenCalledTimes(1);
+    expect(hidden).not.toHaveBeenCalled();
+    pick('Audit log');
+    expect(hidden).toHaveBeenCalledTimes(1);
+    expect(onShown).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['audit', 0],
+    ['raw', 0],
+    ['transcript', 1],
+  ])(
+    'says the transcript is shown after hydrating only when %s is the stored view',
+    (mode, times) => {
+      const onShown = vi.fn(() => () => undefined);
+      store.set(KEY, mode);
+      const element = view({ session: recorded, transcript: transcript({ onShown }) });
+      const host = document.createElement('div');
+      host.innerHTML = renderToString(element);
+      document.body.append(host);
+      let hydrated: ReturnType<typeof hydrateRoot> | undefined;
+      act(() => {
+        hydrated = hydrateRoot(host, element);
+      });
+      expect(onShown).toHaveBeenCalledTimes(times);
+      expect(chosen(host)).toEqual([VIEW_NAMES[mode]]);
+      act(() => {
+        hydrated?.unmount();
+      });
+      host.remove();
+    },
+  );
 
   it('shares the choice between two views on one page', () => {
     renderRoot(

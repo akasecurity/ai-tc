@@ -167,7 +167,7 @@ export function ActivityClient({
     [buildUrl, onNavigate, pushUrl, replaceUrl, query, harness, range, selectedId, showEmpty],
   );
 
-  const transcript = useTranscript(detail);
+  const transcript = useTranscript(detail, renderedAt);
 
   // Shared by the docked pane and the inspector — one session, two frames, so
   // the deep links and figures must not drift between them.

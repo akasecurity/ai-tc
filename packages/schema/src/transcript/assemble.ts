@@ -148,15 +148,25 @@ function absentPart(
   eventId: string,
   role: TranscriptPart['role'],
   absence: TranscriptAbsence,
+  textIndex = 0,
 ): TranscriptPart {
-  return { eventId, role, text: null, absence, truncatedFrom: null, label: null, format: 'text' };
+  return {
+    eventId,
+    role,
+    text: null,
+    absence,
+    truncatedFrom: null,
+    label: null,
+    format: 'text',
+    textIndex,
+  };
 }
 
 function textPart(
   eventId: string,
   role: TranscriptPart['role'],
   text: string,
-  over: Partial<Pick<TranscriptPart, 'label' | 'format'>> = {},
+  over: Partial<Pick<TranscriptPart, 'label' | 'format' | 'textIndex'>> = {},
 ): TranscriptPart {
   return {
     eventId,
@@ -166,14 +176,15 @@ function textPart(
     truncatedFrom: text.length > TRANSCRIPT_PART_MAX ? text.length : null,
     label: null,
     format: 'text',
+    textIndex: 0,
     ...over,
   };
 }
 
-function valuePart(eventId: string, value: string | null): TranscriptPart {
+function valuePart(eventId: string, value: string | null, textIndex: number): TranscriptPart {
   return value === null
-    ? absentPart(eventId, 'input', 'not_recorded')
-    : textPart(eventId, 'input', value);
+    ? absentPart(eventId, 'input', 'not_recorded', textIndex)
+    : textPart(eventId, 'input', value, { textIndex });
 }
 
 // Why a capture has no text to show, or null when it has. A refused scan stores '' for a text
@@ -200,7 +211,7 @@ function promptParts(
     if (origin === 'user' && contextText !== null) {
       return [
         textPart(row.id, 'input', contextText, { label: 'context' }),
-        textPart(row.id, 'input', typedText),
+        textPart(row.id, 'input', typedText, { textIndex: 1 }),
       ];
     }
   }
@@ -225,14 +236,14 @@ function captureParts(
 function recordParts(row: TranscriptRow): TranscriptPart[] {
   if (row.eventType === 'git_commit') {
     return [
-      valuePart(row.id, textAttribute(row, 'commit')),
-      valuePart(row.id, textAttribute(row, 'kind')),
+      valuePart(row.id, textAttribute(row, 'commit'), 0),
+      valuePart(row.id, textAttribute(row, 'kind'), 1),
     ];
   }
   if (row.eventType === 'model_refusal') {
     return [
-      valuePart(row.id, textAttribute(row, 'model')),
-      valuePart(row.id, textAttribute(row, 'refusal_seam')),
+      valuePart(row.id, textAttribute(row, 'model'), 0),
+      valuePart(row.id, textAttribute(row, 'refusal_seam'), 1),
     ];
   }
   const parts: TranscriptPart[] = [];
@@ -241,7 +252,10 @@ function recordParts(row: TranscriptRow): TranscriptPart[] {
   const detail = textAttribute(row, 'detail', 'target');
   if (detail !== null) {
     parts.push(
-      textPart(row.id, 'input', detail, { label: row.eventType === 'tool_call' ? 'target' : null }),
+      textPart(row.id, 'input', detail, {
+        label: row.eventType === 'tool_call' ? 'target' : null,
+        textIndex: 1,
+      }),
     );
   }
   return parts;
@@ -316,7 +330,7 @@ function stepParts(
   // `not_recorded` means no stored row was paired with this call. An output
   // stored without an id can still be a step of its own.
   if (outputs.length === 0 && isCall && textAttribute(anchor, 'tool_use_id') !== null) {
-    outputs.push(absentPart(anchor.id, 'output', 'not_recorded'));
+    outputs.push(absentPart(anchor.id, 'output', 'not_recorded', -1));
   }
   return [...inputs, ...outputs];
 }

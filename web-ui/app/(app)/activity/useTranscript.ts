@@ -41,14 +41,31 @@ class TranscriptReader {
   private wantsPage = false;
   private wantsReread = false;
   private eventsSeen = false;
+  private opened = false;
+  private showing = false;
+  private missedReread = false;
 
   constructor(
     private readonly sessionId: string,
     private readonly show: (held: Held) => void,
   ) {}
 
-  readonly open = (): void => {
-    this.wantsPage = true;
+  /**
+   * Whether a view shows the transcript. The first time it does, the first page
+   * is read; after that, a re-read asked for while none did runs once it does.
+   */
+  readonly setShowing = (showing: boolean): void => {
+    this.showing = showing;
+    if (!showing) return;
+    if (!this.opened) {
+      this.opened = true;
+      this.wantsPage = true;
+    } else if (this.missedReread) {
+      this.missedReread = false;
+      this.wantsReread = true;
+    } else {
+      return;
+    }
     void this.run();
   };
 
@@ -73,11 +90,15 @@ class TranscriptReader {
     void this.run();
   };
 
-  /** Reads the session again on every call after the first. */
+  /** Reads the session again on every call after the first, once it is open and shown. */
   readonly sawEvents = (): void => {
-    const opened = !this.eventsSeen;
+    const first = !this.eventsSeen;
     this.eventsSeen = true;
-    if (opened) return;
+    if (first || !this.opened) return;
+    if (!this.showing) {
+      this.missedReread = true;
+      return;
+    }
     this.wantsReread = true;
     void this.run();
   };
@@ -161,11 +182,19 @@ class TranscriptReader {
   }
 }
 
-/** The selected session's transcript, read in the browser. */
-export function useTranscript(session: ActivitySession | null): SessionTranscript | undefined {
+/**
+ * The selected session's transcript, read in the browser. `renderedAt` is the
+ * instant of the server render the session came from.
+ */
+export function useTranscript(
+  session: ActivitySession | null,
+  renderedAt: number,
+): SessionTranscript | undefined {
   const sessionId = session?.id ?? null;
   const eventCount = session?.events.length ?? 0;
+  const liveRender = session?.status === 'active' ? renderedAt : null;
   const [shown, setShown] = useState<{ sessionId: string; held: Held } | null>(null);
+  const [viewers, setViewers] = useState<{ sessionId: string; count: number } | null>(null);
   const readerRef = useRef<TranscriptReader | null>(null);
 
   useEffect(() => {
@@ -174,7 +203,6 @@ export function useTranscript(session: ActivitySession | null): SessionTranscrip
       setShown({ sessionId, held });
     });
     readerRef.current = reader;
-    reader.open();
     return () => {
       reader.close();
       readerRef.current = null;
@@ -182,10 +210,32 @@ export function useTranscript(session: ActivitySession | null): SessionTranscrip
     };
   }, [sessionId]);
 
-  // Runs again whenever the server sends this session with another event count.
+  // A view's effects run before this component's, so views are counted in state
+  // and the reader hears of them once it exists.
+  const showing = sessionId !== null && viewers?.sessionId === sessionId && viewers.count > 0;
+  useEffect(() => {
+    readerRef.current?.setShowing(showing);
+  }, [sessionId, showing]);
+
+  const onShown = useCallback(() => {
+    const count = (by: number) => {
+      setViewers((held) =>
+        sessionId === null
+          ? held
+          : { sessionId, count: (held?.sessionId === sessionId ? held.count : 0) + by },
+      );
+    };
+    count(1);
+    return () => {
+      count(-1);
+    };
+  }, [sessionId]);
+
+  // Runs again whenever the server sends this session with another event count,
+  // and on every new server render while the session is active.
   useEffect(() => {
     readerRef.current?.sawEvents();
-  }, [sessionId, eventCount]);
+  }, [sessionId, eventCount, liveRender]);
 
   const onLoadMore = useCallback(() => {
     readerRef.current?.loadMore();
@@ -194,10 +244,10 @@ export function useTranscript(session: ActivitySession | null): SessionTranscrip
     readerRef.current?.retry();
   }, []);
   const readWhole = useCallback<SessionTranscript['readWhole']>(
-    async (eventId) => {
+    async ({ eventId, textIndex }) => {
       if (sessionId === null) return null;
       try {
-        return await loadTranscriptText({ sessionId, eventId });
+        return await loadTranscriptText({ sessionId, eventId, textIndex });
       } catch {
         return null;
       }
@@ -216,5 +266,6 @@ export function useTranscript(session: ActivitySession | null): SessionTranscrip
     onLoadMore,
     onRetry,
     readWhole,
+    onShown,
   };
 }

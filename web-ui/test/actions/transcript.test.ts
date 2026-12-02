@@ -151,6 +151,15 @@ describe('reading a transcript', () => {
     const whole = await loadTranscriptText({ sessionId, eventId: prompt?.id ?? '' });
     expect(whole?.text).toContain('[REDACTED:PII]');
     expect(JSON.stringify(whole)).not.toContain(phone);
+    const [context, typed] = await Promise.all(
+      (prompt?.parts ?? []).map((part) =>
+        loadTranscriptText({ sessionId, eventId: part.eventId, textIndex: part.textIndex }),
+      ),
+    );
+    expect(context?.text).toBe(prompt?.parts[0]?.text);
+    expect(typed?.text).toBe(prompt?.parts[1]?.text);
+    expect(typed?.text).toContain('[REDACTED:PII]');
+    expect(JSON.stringify([context, typed])).not.toContain(phone);
   });
 
   it.each([
@@ -192,6 +201,20 @@ describe('reading a transcript', () => {
     });
   });
 
+  it('reads a session whose id is 300 characters long, page by page and whole', async () => {
+    sessionId = 's'.repeat(300);
+    for (let i = 0; i < 20; i += 1) capture('prompt', `turn ${String(i)}`);
+    capture('prompt', LONG);
+    const first = await loadTranscriptPage({ sessionId });
+    expect(first?.nextCursor).toEqual(expect.any(String));
+    const page = await loadTranscriptPage({ sessionId, cursor: first?.nextCursor });
+    const [part] = stepsOf(page).flatMap((step) => step.parts);
+    expect(part?.truncatedFrom).toBeGreaterThan(TRANSCRIPT_PART_MAX);
+    const whole = await loadTranscriptText({ sessionId, eventId: part?.eventId });
+    expect(whole?.text?.length).toBeGreaterThan(TRANSCRIPT_PART_MAX);
+    expectNothingPlanted(whole);
+  });
+
   it('reads the next page from a cursor and takes no page size from the body', async () => {
     for (let i = 0; i < 25; i += 1) capture('prompt', `turn ${String(i)}`);
     const first = await loadTranscriptPage({ sessionId, limit: 1 });
@@ -205,13 +228,13 @@ describe('reading a transcript', () => {
 });
 
 describe('a body that is not the query', () => {
-  const malformed = [undefined, null, 42, {}, { sessionId: '' }, { sessionId: 'x'.repeat(201) }];
+  const malformed = [undefined, null, 42, {}, { sessionId: '' }, { sessionId: 'x'.repeat(4097) }];
 
   beforeEach(() => {
     capture('prompt', 'go');
   });
 
-  it.each([...malformed, { sessionId: 1 }, { sessionId: 'x', cursor: 'c'.repeat(2001) }])(
+  it.each([...malformed, { sessionId: 1 }, { sessionId: 'x', cursor: 'c'.repeat(8193) }])(
     'answers null for a malformed page body %j',
     async (raw) => {
       const read = vi.spyOn(db().transcripts, 'getTranscript');
@@ -227,8 +250,10 @@ describe('a body that is not the query', () => {
     { sessionId: 'x' },
     { eventId: 'x' },
     { sessionId: 'x', eventId: '' },
-    { sessionId: 'x', eventId: 'x'.repeat(201) },
+    { sessionId: 'x', eventId: 'x'.repeat(4097) },
     { sessionId: 'x', eventId: 1 },
+    { sessionId: 'x', eventId: 'x', textIndex: -1 },
+    { sessionId: 'x', eventId: 'x', textIndex: '0' },
   ])('answers null for a malformed text body %j', async (raw) => {
     const read = vi.spyOn(db().transcripts, 'getEventText');
     expect(await loadTranscriptText({ sessionId, eventId: sessionId })).not.toBeNull();

@@ -1,7 +1,16 @@
 'use client';
 import type { Harness, TranscriptStep, TranscriptTurn } from '@akasecurity/schema';
 import { cn, Skeleton } from '@akasecurity/ui-kit';
-import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { formatNumber } from '../../lib/numberFormat.ts';
 import { ChevronRightIcon } from '../../shared/icons.tsx';
@@ -17,6 +26,7 @@ import {
   useWholeText,
   type WholeTextAnswer,
   WholeTextDialog,
+  type WholeTextTarget,
 } from './parts.tsx';
 import { SessionSidePanel, type SessionSidePanelProps } from './SessionSidePanel.tsx';
 import { themeFor } from './themes/index.ts';
@@ -34,8 +44,8 @@ export interface SessionTranscriptViewProps {
   locale: string;
   onLoadMore: () => void;
   onRetry: () => void;
-  /** Reads one row's whole text. Null is a failed read. */
-  readWhole: (eventId: string) => Promise<WholeTextAnswer | null>;
+  /** Reads one part's whole text. Null is a failed read. */
+  readWhole: (target: WholeTextTarget) => Promise<WholeTextAnswer | null>;
   linkHref?: BuildActivityLinkHref;
   /**
    * Draws a session summary. `collapsed` is a closed disclosure at every width;
@@ -43,6 +53,8 @@ export interface SessionTranscriptViewProps {
    * transcript from 1180 px.
    */
   summary?: 'collapsed' | 'beside' | undefined;
+  /** Called when the view mounts; what it returns is called when it unmounts. */
+  onShown?: (() => () => void) | undefined;
 }
 
 interface StepContext {
@@ -130,7 +142,9 @@ export function SessionTranscriptView({
   readWhole,
   linkHref,
   summary,
+  onShown,
 }: SessionTranscriptViewProps) {
+  useEffect(() => onShown?.(), [onShown]);
   const theme = themeFor(harness);
   const whole = useWholeText(readWhole);
   const onReadWhole = whole.open;

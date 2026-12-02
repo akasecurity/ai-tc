@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { ActivitySession, TranscriptPage, TranscriptTurn } from '@akasecurity/schema';
-import { act, createElement, StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
+import { act, createElement, StrictMode, useEffect } from 'react';
+import { createRoot, hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -53,6 +53,7 @@ function step(id: string, over: Partial<Step> = {}): Step {
         truncatedFrom: null,
         label: null,
         format: 'text',
+        textIndex: 0,
       },
     ],
     findings: [],
@@ -131,7 +132,7 @@ function session(id: string, eventCount = 1): ActivitySession {
   };
 }
 
-function route(detail: ActivitySession | null, expanded = false) {
+function route(detail: ActivitySession | null, expanded = false, renderedAt = Date.parse(AT)) {
   return createElement(
     NavigationTransitionProvider,
     null,
@@ -149,7 +150,7 @@ function route(detail: ActivitySession | null, expanded = false) {
       emptyCount: 0,
       showEmpty: false,
       expanded,
-      renderedAt: Date.parse(AT),
+      renderedAt,
       locale: 'en-US',
     }),
   );
@@ -193,6 +194,7 @@ beforeEach(() => {
     });
     return promise;
   });
+  localStorage.clear();
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -212,9 +214,9 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-function show(detail: ActivitySession | null, expanded = false): void {
+function show(detail: ActivitySession | null, expanded = false, renderedAt?: number): void {
   act(() => {
-    root.render(route(detail, expanded));
+    root.render(route(detail, expanded, renderedAt));
   });
 }
 
@@ -278,6 +280,44 @@ describe('opening a session on its transcript', () => {
     expect(turnIds()).toEqual(['a1']);
   });
 
+  it.each([
+    ['audit', 'Audit log'],
+    ['raw', 'Raw'],
+  ])(
+    'reads nothing while the %s view is remembered, and reads once Transcript is chosen',
+    async (mode) => {
+      localStorage.setItem('aka-activity-view', mode);
+      show(session('a'), true);
+      show(session('a', 2), true);
+      expect(calls).toHaveLength(0);
+      const view = (label: string) =>
+        [...container.querySelectorAll<HTMLElement>('[aria-label="Session view"] button')].find(
+          (el) => el.textContent === label,
+        );
+      press(view('Transcript'));
+      expect(queries()).toEqual([{ sessionId: 'a' }]);
+      await call(0).answer(page(['t1']));
+      const sheet = document.querySelector('[data-slot="sheet-content"]');
+      expect(turnIds()).toEqual(['t1']);
+      expect(sheet && turnIds(sheet)).toEqual(['t1']);
+      expect(calls).toHaveLength(1);
+    },
+  );
+
+  it('reads nothing for a session opened, or opened again, while the audit log is shown', async () => {
+    show(session('a'));
+    await call(0).answer(page(['a1']));
+    press(
+      [...container.querySelectorAll<HTMLElement>('[aria-label="Session view"] button')].find(
+        (el) => el.textContent === 'Audit log',
+      ),
+    );
+    show(session('b'));
+    show(session('a'));
+    show(session('a', 2));
+    expect(calls).toHaveLength(1);
+  });
+
   it('reads nothing when no session is selected', () => {
     show(null);
     expect(container.textContent).toContain('Select a session');
@@ -328,7 +368,7 @@ describe('opening a session on its transcript', () => {
 
   it('reads one row of the session and answers a failed read with null', async () => {
     const cut = step('t1');
-    cut.parts = cut.parts.map((part) => ({ ...part, truncatedFrom: 9000 }));
+    cut.parts = cut.parts.map((part) => ({ ...part, truncatedFrom: 9000, textIndex: 1 }));
     loadTranscriptText.mockRejectedValue(new Error('unreachable'));
     show(session('a'));
     await call(0).answer({ turns: [turn('t1', { opener: cut })], nextCursor: null });
@@ -337,18 +377,51 @@ describe('opening a session on its transcript', () => {
       open?.click();
       await Promise.resolve();
     });
-    expect(loadTranscriptText.mock.calls).toEqual([[{ sessionId: 'a', eventId: 't1' }]]);
+    expect(loadTranscriptText.mock.calls).toEqual([
+      [{ sessionId: 'a', eventId: 't1', textIndex: 1 }],
+    ]);
     expect(document.body.textContent).toContain('Could not read');
+  });
+});
+
+describe('a page hydrated with a view remembered', () => {
+  it.each([
+    ['audit', 0],
+    ['raw', 0],
+    ['transcript', 1],
+  ])('reads as the %s view shows after hydration: %i reads', async (mode, reads) => {
+    localStorage.setItem('aka-activity-view', mode);
+    const host = document.createElement('div');
+    host.innerHTML = renderToString(route(session('a')));
+    document.body.append(host);
+    let hydrated: ReturnType<typeof hydrateRoot> | undefined;
+    await act(async () => {
+      hydrated = hydrateRoot(host, route(session('a')));
+      await Promise.resolve();
+    });
+    expect(calls).toHaveLength(reads);
+    expect(host.querySelector('[aria-label="Session transcript"]') !== null).toBe(reads === 1);
+    act(() => {
+      hydrated?.unmount();
+    });
   });
 });
 
 describe('the transcript handed to the views', () => {
   type Handed = ReturnType<typeof useTranscript>;
 
+  // Stands in for a transcript view that is on screen.
+  function useShown(detail: ActivitySession | null): Handed {
+    const handed = useTranscript(detail, 0);
+    const onShown = handed?.onShown;
+    useEffect(() => onShown?.(), [onShown]);
+    return handed;
+  }
+
   function probe(): (detail: ActivitySession | null) => Handed {
     const seen: Handed[] = [];
     function Probe({ detail }: { detail: ActivitySession | null }) {
-      seen.push(useTranscript(detail));
+      seen.push(useShown(detail));
       return null;
     }
     return (detail) => {
@@ -359,10 +432,30 @@ describe('the transcript handed to the views', () => {
     };
   }
 
+  it('reads nothing until a view says it is shown, and reads once however often it says so', () => {
+    const seen: Handed[] = [];
+    function Hidden({ detail }: { detail: ActivitySession }) {
+      seen.push(useTranscript(detail, 0));
+      return null;
+    }
+    act(() => {
+      root.render(createElement(Hidden, { detail: session('a') }));
+    });
+    act(() => {
+      root.render(createElement(Hidden, { detail: session('a', 2) }));
+    });
+    expect(calls).toHaveLength(0);
+    act(() => {
+      seen.at(-1)?.onShown?.();
+      seen.at(-1)?.onShown?.();
+    });
+    expect(queries()).toEqual([{ sessionId: 'a' }]);
+  });
+
   it('never hands one session’s turns to another, even for one render', async () => {
     const seen: Handed[] = [];
     function Probe({ detail }: { detail: ActivitySession }) {
-      seen.push(useTranscript(detail));
+      seen.push(useShown(detail));
       return null;
     }
     const render = (detail: ActivitySession) => {
@@ -431,16 +524,14 @@ describe('the transcript handed to the views', () => {
     expect(hand(session('b'))?.readWhole).not.toBe(first?.readWhole);
   });
 
-  it('shows the read of the mount that stayed when effects run twice', async () => {
+  it('reads once for the mount that stayed when effects run twice', async () => {
     act(() => {
       root.render(createElement(StrictMode, null, route(session('a'))));
     });
-    expect(calls).toHaveLength(2);
-    await call(0).answer(page(['gone']));
-    expect(turnIds()).toEqual([]);
-    await call(1).answer(page(['t1']));
+    expect(calls).toHaveLength(1);
+    await call(0).answer(page(['t1']));
     expect(turnIds()).toEqual(['t1']);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(1);
   });
 });
 
@@ -686,6 +777,86 @@ describe('a session that grows', () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
     press(controls('Load more')[0]);
     expect(queries()[5]).toEqual({ sessionId: 'a', cursor: 'c2' });
+  });
+
+  it('reads an active session again after each new render of the page', async () => {
+    await loaded(page(['t1']));
+    const later = Date.parse(AT) + 5000;
+    show(session('a'), false, later);
+    expect(queries()[1]).toEqual({ sessionId: 'a' });
+    await call(1).answer({
+      turns: [
+        turn('t1', { steps: [step('edit', { kind: 'edit' }), step('call', { kind: 'tool' })] }),
+      ],
+      nextCursor: null,
+    });
+    expect(stepIds()).toEqual(['t1', 'edit', 'call']);
+    show(session('a'), false, later);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('queues one read for renders that arrive during one', async () => {
+    await loaded(page(['t1']));
+    for (const offset of [1, 2, 3]) show(session('a'), false, Date.parse(AT) + offset);
+    expect(calls).toHaveLength(2);
+    await call(1).answer(page(['t1']));
+    expect(calls).toHaveLength(3);
+    await call(2).answer(page(['t1']));
+    expect(calls).toHaveLength(3);
+  });
+
+  it('reads a finished session again only when its events change', async () => {
+    const finished = (count = 1): ActivitySession => ({
+      ...session('a', count),
+      status: 'completed',
+    });
+    show(finished());
+    await call(0).answer(page(['t1']));
+    show(finished(), false, Date.parse(AT) + 5000);
+    expect(calls).toHaveLength(1);
+    show(finished(2), false, Date.parse(AT) + 9000);
+    expect(calls).toHaveLength(2);
+  });
+
+  function pick(label: string): void {
+    press(
+      [...container.querySelectorAll<HTMLElement>('[aria-label="Session view"] button')].find(
+        (el) => el.textContent === label,
+      ),
+    );
+  }
+
+  it.each(['Audit log', 'Raw'])(
+    'reads nothing while %s is shown, then once when Transcript is shown again',
+    async (other) => {
+      await loaded(page(['t1']));
+      pick(other);
+      show(session('a', 2));
+      show(session('a', 3), false, Date.parse(AT) + 5000);
+      show(session('a', 4), false, Date.parse(AT) + 9000);
+      expect(calls).toHaveLength(1);
+      pick('Transcript');
+      expect(calls).toHaveLength(2);
+      await call(1).answer(page(['t1', 't2']));
+      expect(turnIds()).toEqual(['t1', 't2']);
+      expect(calls).toHaveLength(2);
+    },
+  );
+
+  it('reads nothing on coming back to a transcript that did not change while hidden', async () => {
+    await loaded(page(['t1']));
+    pick('Audit log');
+    show(session('a'));
+    pick('Transcript');
+    expect(calls).toHaveLength(1);
+    expect(turnIds()).toEqual(['t1']);
+  });
+
+  it('keeps reading while the inspector shows the transcript', async () => {
+    await loaded(page(['t1']));
+    show(session('a'), true);
+    show(session('a', 2), true);
+    expect(calls).toHaveLength(2);
   });
 
   it('leaves a failed first page to Retry', async () => {

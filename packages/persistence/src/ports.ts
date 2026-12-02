@@ -385,10 +385,15 @@ export interface TranscriptReadPort {
     q: { cursor?: string | undefined; limit?: number | undefined },
     mask: TranscriptMask,
   ): Promise<TranscriptPage | null>;
-  /** One row's whole text, masked, or null when the session has no such row. */
+  /**
+   * One row's whole text, masked, or null when the session has no such row. With
+   * `textIndex`, the text of the part with that index, and null when the row
+   * shows no such text.
+   */
   getEventText(
     sessionId: string,
     eventId: string,
     mask: TranscriptMask,
+    textIndex?: number,
   ): Promise<{ text: string | null; absence: TranscriptPart['absence'] } | null>;
 }

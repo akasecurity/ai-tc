@@ -9,6 +9,7 @@ import type {
   EventMetadata,
   ExceptedHit,
   ExceptionBundleEntry,
+  PolicyScriptContext,
   Rule,
   SourceTool,
   Span,
@@ -17,6 +18,8 @@ import type {
 import {
   builtinPolicyToAction,
   CANONICAL_GRANT_RULES,
+  Harness,
+  harnessFromTool,
   isActionAtLeast,
   isRepoShapedScopeKey,
   strongerAction,
@@ -51,6 +54,8 @@ import { bundledMaskingRules } from './mask.ts';
 import { dropShieldedFindings, shieldPointers } from './pointer-shield.ts';
 import type { PolicyResolver } from './policy-resolver.ts';
 import { createPolicyResolver, lowerFabricatedBlock } from './policy-resolver.ts';
+import type { PolicyScriptOptions, PolicyScripts, ScriptAnswer } from './policy-scripts/index.ts';
+import { loadPolicyScripts } from './policy-scripts/index.ts';
 import { registerBundledPacks } from './rule-packs.ts';
 import { filterUnsafeRules, ruleProbeKey } from './rule-quarantine.ts';
 import type { BlockedDetectionRef, CaptureInput, CaptureResult } from './types.ts';
@@ -244,6 +249,9 @@ export interface PluginRuntimeOptions {
   // newline, in place of stderr. Omitted, the lines go to stderr. The lines of
   // the scanner `createSecretSpanScanner` builds still go to stderr.
   diagnostics?: DiagnosticSink | undefined;
+  // Signed policy scripts: the keys their signatures are checked against, and the sandbox that runs
+  // them. Omitted, a bundle's scripts are ignored and nothing is recorded for them.
+  policyScripts?: PolicyScriptOptions | undefined;
 }
 
 // The remaining time a bounded scan may spend, or undefined for no caller limit.
@@ -381,6 +389,7 @@ export function createPluginRuntime(
   let scanner: GuardedScanner | undefined;
   let bundleExceptions: ExceptionBundleEntry[] = [];
   let bundleAllowRules: AllowRuleBundleEntry[] = [];
+  let policyScripts: PolicyScripts | undefined;
   let initialized = false;
   // The bundle's enforcement decisions, read through the one shared resolver
   // (see policy-resolver.ts) and rebuilt wholesale in ensureInitialized, so a
@@ -518,6 +527,8 @@ export function createPluginRuntime(
     scanner = await scannerFor(verified, unverified);
     bundleExceptions = bundle.exceptions ?? [];
     bundleAllowRules = bundle.allowRules ?? [];
+    policyScripts =
+      opts?.policyScripts === undefined ? undefined : loadPolicyScripts(bundle, opts.policyScripts);
     // Raise-only, over the one enforcement ladder: an organization can tighten
     // what happens where masking is impossible and can never loosen it. Absent
     // on the bundle leaves the device's own setting in force.
@@ -947,6 +958,58 @@ export function createPluginRuntime(
     return references;
   }
 
+  // What each script attached to a finding answers for it, with the fixed policy's action it was
+  // told. Scripts only observe here: the answer never reaches the action. A failure anywhere in
+  // this step leaves the capture as the fixed policy decides it.
+  async function answerPolicyScripts(
+    findings: readonly MatchResult[],
+    call: ScriptCall | undefined,
+    rewritable: boolean,
+  ): Promise<{ finding: MatchResult; answer: ScriptAnswer; fixed: ActionTaken }[]> {
+    if (policyScripts === undefined || call === undefined) return [];
+    try {
+      const harness = Harness.safeParse(harnessFromTool(call.sourceTool));
+      if (!harness.success) return [];
+      const budget = { spentMs: 0 };
+      const answered: { finding: MatchResult; answer: ScriptAnswer; fixed: ActionTaken }[] = [];
+      for (const finding of findings) {
+        if (!policyScripts.appliesTo(finding)) continue;
+        const fixed = policyActionFor(finding);
+        const others = findings.filter((other) => other !== finding);
+        const context: PolicyScriptContext = {
+          finding: {
+            ruleId: finding.ruleId,
+            category: finding.category,
+            severity: finding.severity,
+            confidence: finding.confidence,
+            maskedValue: maskMatch(finding.rawMatch),
+            spanLength: finding.span.end - finding.span.start,
+            detectionName: nameOf.get(finding.ruleId) ?? finding.ruleId,
+          },
+          call: {
+            captureKind: call.kind,
+            toolName: call.toolName ?? null,
+            model: call.model ?? null,
+            harness: harness.data,
+            rewritable,
+          },
+          findings: others.map(({ ruleId, category, severity }) => ({
+            ruleId,
+            category,
+            severity,
+          })),
+          fixed,
+        };
+        for (const answer of await policyScripts.answer(finding, context, budget)) {
+          answered.push({ finding, answer, fixed });
+        }
+      }
+      return answered;
+    } catch {
+      return [];
+    }
+  }
+
   // The shared scan → exception match → decide → ledger pipeline behind both
   // processText and capture. `variableNames` is set only where the findings
   // are recorded, so a decision-only caller never pays for name extraction.
@@ -956,6 +1019,7 @@ export function createPluginRuntime(
     ctx: ExceptionEvalContext,
     rewritable = true,
     variableNames = false,
+    scriptCall?: ScriptCall,
   ): Promise<{
     decision: CaptureResult;
     excepted: Map<MatchResult, string>;
@@ -1002,6 +1066,7 @@ export function createPluginRuntime(
       }
       const unshielded = dropShieldedFindings(matched, shielded.spans);
       const findings = variableNames ? withVariableNames(unshielded, shielded.text) : unshielded;
+      const scriptAnswers = await answerPolicyScripts(findings, scriptCall, rewritable);
       const fpCache = new Map<MatchResult, string>();
       const { excepted, exceptionIds } = await applyExceptions(
         findings,
@@ -1010,6 +1075,14 @@ export function createPluginRuntime(
         shielded.text,
       );
       const decision = decide(findings, text, excepted, rewritable);
+      const scriptDecisions = scriptAnswers.map(({ finding, answer, fixed }) => ({
+        ...answer,
+        mode: 'shadow' as const,
+        fixedAction: fixed,
+        finalAction: actionForFinding(finding, excepted, rewritable),
+        clamped: false,
+      }));
+      if (scriptDecisions.length > 0) decision.policyScripts = scriptDecisions;
       const ruleNames = ruleNamesOf(findings);
       if (ruleNames !== undefined) decision.ruleNames = ruleNames;
       const blockedReferences = await recordBlockedDetections(
@@ -1098,6 +1171,12 @@ export function createPluginRuntime(
       },
       opts.rewritable,
       true,
+      {
+        kind: input.kind,
+        sourceTool: input.sourceTool,
+        toolName: input.metadata?.toolName,
+        model: input.metadata?.model,
+      },
     );
     return { decision, excepted, exceptionIds, timingStartedAt };
   }
@@ -1212,7 +1291,8 @@ export function createPluginRuntime(
         inspectionMs !== undefined ||
         redactDegradedTo !== undefined ||
         scanIncomplete !== undefined ||
-        contentTruncatedFrom !== undefined
+        contentTruncatedFrom !== undefined ||
+        decision.policyScripts !== undefined
           ? {
               ...input.metadata,
               ...(exceptionIds.length > 0 ? { exceptionIds } : {}),
@@ -1220,6 +1300,9 @@ export function createPluginRuntime(
               ...(redactDegradedTo !== undefined ? { redactDegradedTo } : {}),
               ...(scanIncomplete !== undefined ? { scanIncomplete } : {}),
               ...(contentTruncatedFrom !== undefined ? { contentTruncatedFrom } : {}),
+              ...(decision.policyScripts !== undefined
+                ? { policyScripts: decision.policyScripts }
+                : {}),
             }
           : input.metadata;
       const event = buildIngestEvent({
@@ -1532,6 +1615,14 @@ export interface CaptureOptions extends DecisionOptions {
   // without the mark. `truncatedFrom` is the length of the text a caller cut
   // `text` from before handing it here.
   forward?: { maxChars: number; truncatedFrom?: number };
+}
+
+// What a policy script is told about the call a capture came from.
+interface ScriptCall {
+  kind: CaptureInput['kind'];
+  sourceTool: SourceTool;
+  toolName: string | undefined;
+  model: string | undefined;
 }
 
 // What `captureDeferred` hands back: the decision, and the write held back.

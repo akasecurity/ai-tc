@@ -344,6 +344,9 @@ importers:
       '@akasecurity/remote':
         specifier: workspace:*
         version: link:../remote
+      '@akasecurity/sandbox':
+        specifier: workspace:*
+        version: link:../sandbox
       '@akasecurity/schema':
         specifier: workspace:*
         version: link:../schema
@@ -721,6 +724,9 @@ importers:
       '@akasecurity/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@akasecurity/sandbox':
+        specifier: workspace:*
+        version: link:../../packages/sandbox
       '@akasecurity/scanner':
         specifier: workspace:*
         version: link:../../packages/scanner
@@ -769,6 +775,9 @@ importers:
       '@akasecurity/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@akasecurity/sandbox':
+        specifier: workspace:*
+        version: link:../../packages/sandbox
       '@akasecurity/scanner':
         specifier: workspace:*
         version: link:../../packages/scanner

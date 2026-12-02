@@ -1,4 +1,5 @@
 import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 import { defineConfig } from 'tsup';
@@ -93,6 +94,8 @@ export default defineConfig({
     // SDK starts it by path from whichever hook is running, and every hook
     // script lands in this same directory. See src/scan-worker.ts.
     'scan-worker': 'src/scan-worker.ts',
+    // The thread a policy script runs in. The runtime starts it by path, like the scan worker.
+    'script-worker': '../../packages/sandbox/src/worker.ts',
     // Detached token-usage reconcile worker, spawned by the Stop hook (off the hot path)
     reconcile: 'src/reconcile.ts',
     // The detached policy-sync child, spawned by SessionStart when a machine is
@@ -129,9 +132,16 @@ export default defineConfig({
   outDir: 'scripts',
   splitting: false,
   // Hook scripts must be self-contained: the user's machine has no node_modules
-  noExternal: [/^@akasecurity\//, 'zod'],
+  noExternal: [/^@akasecurity\//, 'zod', 'quickjs-emscripten-core', /^@jitl\/quickjs-/],
   onSuccess: async () => {
     normalizeSqliteSpecifier('scripts');
+    // The interpreter's WebAssembly file, which script-worker.js reads from beside itself.
+    copyFileSync(
+      createRequire(new URL('../../packages/sandbox/package.json', import.meta.url)).resolve(
+        '@jitl/quickjs-wasmfile-release-sync/wasm',
+      ),
+      join('scripts', 'quickjs.wasm'),
+    );
     // Ship the locked triage rubric next to apply-suppressions.js. runJudge's
     // default path is not in the package `files`, so the adapter reads
     // scripts/triage-rubric.md at runtime — copied here from the single source,

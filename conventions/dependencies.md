@@ -138,7 +138,7 @@ plugins/browser-extension → @akasecurity/plugin-runtime, plugin-sdk (the nativ
                      those globals through its `win` parameter and a structural type — so
                      an audit of what touches `fetch` has to include it by name.
                      `test/tap-bundle.test.ts` holds the built bundle to that shape.
-@akasecurity/plugin-runtime → @akasecurity/plugin-sdk, persistence, schema, remote
+@akasecurity/plugin-runtime → @akasecurity/plugin-sdk, persistence, schema, remote, sandbox
                      (the attached-mode gateway under src/attached/ — inert on a
                      machine that has not attached, which is why `remote` is a
                      runtime edge here and still costs a standalone machine

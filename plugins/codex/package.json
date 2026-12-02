@@ -33,6 +33,7 @@
     "@akasecurity/persistence": "workspace:*",
     "@akasecurity/plugin-runtime": "workspace:*",
     "@akasecurity/plugin-sdk": "workspace:*",
+    "@akasecurity/sandbox": "workspace:*",
     "@akasecurity/scanner": "workspace:*",
     "@akasecurity/schema": "workspace:*",
     "@akasecurity/setup-wizard": "workspace:*",

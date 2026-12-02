@@ -464,10 +464,9 @@ export {
 export {
   DEFAULT_SETTINGS_SECTION,
   SETTINGS_SECTIONS,
-  SettingsLayout,
-  SettingsSection,
   type SettingsSectionId,
-} from './settings/SettingsSections.tsx';
+} from './settings/settings-sections.ts';
+export { SettingsLayout, SettingsSection } from './settings/SettingsSections.tsx';
 export {
   SIGHTING_SHARE_CHOICES,
   type SightingShareChoice,

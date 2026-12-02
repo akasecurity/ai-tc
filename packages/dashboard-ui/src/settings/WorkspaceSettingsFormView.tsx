@@ -32,7 +32,7 @@ import { useState } from 'react';
 
 import type { Choice } from '../shared/ChoiceGroup.tsx';
 import { ChoiceGroup } from '../shared/ChoiceGroup.tsx';
-import type { SettingsSectionId } from './SettingsSections.tsx';
+import type { SettingsSectionId } from './settings-sections.ts';
 import { SettingsSection } from './SettingsSections.tsx';
 
 // Enforcement is NOT configured here, and this section exists to say so rather

@@ -359,7 +359,12 @@ export type {
   PolicyScriptSandbox,
   ScriptAnswer,
 } from './policy-scripts/index.ts';
-export { canonicalJson, loadPolicyScripts, verifyScriptEntry } from './policy-scripts/index.ts';
+export {
+  canonicalJson,
+  loadPolicyScripts,
+  POLICY_SCRIPT_START_ALLOWANCE_MS,
+  verifyScriptEntry,
+} from './policy-scripts/index.ts';
 export type {
   DayActivity,
   FindingView,

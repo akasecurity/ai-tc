@@ -43,7 +43,7 @@ export interface PolicyScriptOptions {
  * What the step may wait on a sandbox that has to start its worker first, beyond the script time a
  * capture is allowed. Past the sum, no further script runs for that capture.
  */
-export const POLICY_SCRIPT_START_ALLOWANCE_MS = 1_500;
+export const POLICY_SCRIPT_START_ALLOWANCE_MS = 500;
 
 interface Loaded {
   entry: PolicyScriptEntry;
@@ -149,8 +149,10 @@ export function loadPolicyScripts(
           answers.push({ ...base, result: 'budget' });
           continue;
         }
+        const before = now();
         const run = await options.sandbox.run(script.entry.source, context);
-        budget.spentMs += run.durationMs;
+        // A run that failed may report no time at all, so it is charged what the clock saw.
+        budget.spentMs += run.ok ? run.durationMs : Math.max(run.durationMs, now() - before);
         if (!run.ok) {
           if (run.reason === 'sandbox_unavailable') budget.unavailable = true;
           answers.push({ ...base, result: run.reason });

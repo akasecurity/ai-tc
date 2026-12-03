@@ -61,6 +61,7 @@ async function capture(
   options: {
     keys?: PolicyScriptKeySet | null;
     sandbox?: PolicyScriptSandbox;
+    now?: () => number;
     text?: string;
   } = {},
 ): Promise<Outcome> {
@@ -70,7 +71,13 @@ async function capture(
     dataDir: dir,
     ...(keys === null
       ? {}
-      : { policyScripts: { keys, sandbox: options.sandbox ?? inProcessSandbox() } }),
+      : {
+          policyScripts: {
+            keys,
+            sandbox: options.sandbox ?? inProcessSandbox(),
+            ...(options.now === undefined ? {} : { now: options.now }),
+          },
+        }),
   });
   try {
     const result = await runtime.capture({
@@ -338,20 +345,25 @@ describe('what a capture spends on scripts', () => {
     }
   });
 
-  it('charges a run that failed for the time it took', async () => {
+  it('charges a run that failed for the time the clock saw, whatever the sandbox reported', async () => {
+    let now = 0;
     const sandbox = inProcessSandbox({
-      answer: () => ({ ok: false, reason: 'timeout', durationMs: 50 }),
+      answer: () => {
+        now += 60;
+        return { ok: false, reason: 'memory', durationMs: 0 };
+      },
     });
     const { decisions } = await capture(bundleWith([signedEntry(ALLOW)]), {
       sandbox,
+      now: () => now,
       text: MANY(8),
     });
     expect(sandbox.calls).toHaveLength(4);
     expect(decisions?.map((d) => d.result)).toEqual([
-      'timeout',
-      'timeout',
-      'timeout',
-      'timeout',
+      'memory',
+      'memory',
+      'memory',
+      'memory',
       'budget',
       'budget',
       'budget',
@@ -380,7 +392,7 @@ describe('what a capture spends on scripts', () => {
     const clock = () => now;
     const slow: PolicyScriptSandbox = {
       run: () => {
-        now += 900;
+        now += 450;
         return Promise.resolve({ ok: true, value: { action: 'allow' }, durationMs: 1 });
       },
     };
@@ -396,6 +408,7 @@ describe('what a capture spends on scripts', () => {
     }
     const stored = gateway.records[0]?.event.metadata;
     const decisions = stored?.policyScripts ?? [];
+    // 700 ms: the 200 ms of script time and the 500 ms a worker may take to start.
     expect(decisions.map((d) => d.result)).toEqual([
       'decided',
       'decided',

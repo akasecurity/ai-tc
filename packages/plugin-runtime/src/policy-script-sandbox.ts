@@ -1,14 +1,17 @@
 import type { PolicyScriptRun, PolicyScriptSandbox } from '@akasecurity/plugin-sdk';
+import { POLICY_SCRIPT_START_ALLOWANCE_MS } from '@akasecurity/plugin-sdk';
 import type { Sandbox, SandboxFailure, SandboxOptions } from '@akasecurity/sandbox';
 import { createSandbox } from '@akasecurity/sandbox';
 import { POLICY_SCRIPT_LIMITS } from '@akasecurity/schema';
 
 /**
  * How long the worker has to start and prepare its interpreter. Measured at about 80 ms, and about
- * 280 ms with a CPU shared three ways; a hook that cannot get one in this time decides without
- * scripts rather than wait.
+ * 330 ms at the slowest with a CPU shared three ways; a hook that cannot get one in this time
+ * decides without scripts rather than wait. It is also what the whole step may spend beyond a
+ * capture's script time, so a capture's answer is never later than this, the 200 ms of script time
+ * and one run's own wall clock and wait.
  */
-const SANDBOX_START_MS = 1_500;
+const SANDBOX_START_MS = POLICY_SCRIPT_START_ALLOWANCE_MS;
 
 /**
  * A run past its wall clock is a script's overrun only once its thread has spent the whole limit on
@@ -62,7 +65,9 @@ export interface PolicyScriptSandboxHandle extends PolicyScriptSandbox {
  * clock, since the call waits for it, and the sandbox's own instruction and memory budgets.
  */
 export function createPolicyScriptSandbox(
-  options: Pick<SandboxOptions, 'workerUrl' | 'wasmUrl' | 'limits'> & { sandbox?: Sandbox } = {},
+  options: Pick<SandboxOptions, 'workerUrl' | 'wasmUrl' | 'limits' | 'pool'> & {
+    sandbox?: Sandbox;
+  } = {},
 ): PolicyScriptSandboxHandle {
   const bundled = bundledFiles();
   const workerUrl = options.workerUrl ?? bundled?.workerUrl;
@@ -80,6 +85,7 @@ export function createPolicyScriptSandbox(
         startupTimeoutMs: SANDBOX_START_MS,
         burnedShare: BURNED_SHARE,
         starvedAfter: STARVED_AFTER,
+        ...options.pool,
       },
       ...(workerUrl === undefined ? {} : { workerUrl }),
       ...(wasmUrl === undefined ? {} : { wasmUrl }),

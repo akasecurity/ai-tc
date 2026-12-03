@@ -25,6 +25,9 @@ afterEach(() => {
 // The sandbox's real worker, with a wall clock far past what any script here needs, so a busy
 // machine cannot turn an answer into a timeout. The wall clock has its own case below.
 const PATIENT = { wallClockMs: 30_000 } as const;
+// From source the worker is type-stripped and its interpreter compiled on first use, which takes
+// far longer than the start a built plugin needs, so the start has the time it takes here.
+const SLOW_START = { startupTimeoutMs: 60_000 } as const;
 
 async function capture(
   entries: PolicyScriptEntry[],
@@ -70,7 +73,7 @@ describe('policy scripts in the real sandbox', () => {
           'function run(ctx) { return { action: ctx.fixed === "block" ? "warn" : "log" }; }',
         ),
       ],
-      createPolicyScriptSandbox({ limits: PATIENT }),
+      createPolicyScriptSandbox({ limits: PATIENT, pool: SLOW_START }),
     );
     expect(action).toBe('block');
     expect(decisions).toMatchObject([{ result: 'decided', scriptAction: 'warn' }]);
@@ -88,7 +91,7 @@ describe('policy scripts in the real sandbox', () => {
   ])('applies the fixed policy for %s, and records %s', async (_name, source, reason) => {
     const { action, decisions } = await capture(
       [signedEntry(source)],
-      createPolicyScriptSandbox({ limits: PATIENT }),
+      createPolicyScriptSandbox({ limits: PATIENT, pool: SLOW_START }),
     );
     expect(action).toBe('block');
     expect(decisions).toMatchObject([{ result: reason, finalAction: 'block' }]);
@@ -98,11 +101,26 @@ describe('policy scripts in the real sandbox', () => {
   it('ends a script the interpreter cannot interrupt, at its wall clock', async () => {
     const { action, decisions, elapsedMs } = await capture(
       [signedEntry('function run() { const a = new Uint8Array(2e7); for (;;) a.fill(1); }')],
-      createPolicyScriptSandbox({ limits: { wallClockMs: 300 } }),
+      createPolicyScriptSandbox({ limits: { wallClockMs: 300 }, pool: SLOW_START }),
     );
     expect(action).toBe('block');
     expect(decisions).toMatchObject([{ result: 'timeout', finalAction: 'block' }]);
     expect(elapsedMs).toBeLessThan(10_000);
+  });
+
+  it('answers within the smallest hook deadline when a worker starts and never reports ready', async () => {
+    const stuck = createPolicyScriptSandbox({
+      workerUrl: new URL(
+        `data:text/javascript,${encodeURIComponent('setInterval(() => {}, 1000);')}`,
+      ),
+    });
+    const text = Array.from({ length: 40 }, () => 'PS_SECRET_MARKER').join(' ');
+    const { action, decisions, elapsedMs } = await capture([signedEntry(ALLOW)], stuck, text);
+
+    expect(action).toBe('block');
+    expect(decisions).toHaveLength(40);
+    expect(decisions?.every((d) => d.result === 'sandbox_unavailable')).toBe(true);
+    expect(elapsedMs).toBeLessThan(2_000);
   });
 
   it('applies the fixed policy when no worker can start, and tries once for the whole capture', async () => {
@@ -115,7 +133,7 @@ describe('policy scripts in the real sandbox', () => {
     expect(action).toBe('block');
     expect(decisions).toHaveLength(10);
     expect(decisions?.every((d) => d.result === 'sandbox_unavailable')).toBe(true);
-    expect(elapsedMs).toBeLessThan(4_000);
+    expect(elapsedMs).toBeLessThan(2_000);
   });
 
   it('applies the fixed policy when the interpreter file is missing, and tries once', async () => {
@@ -127,6 +145,6 @@ describe('policy scripts in the real sandbox', () => {
 
     expect(action).toBe('block');
     expect(decisions?.every((d) => d.result === 'sandbox_unavailable')).toBe(true);
-    expect(elapsedMs).toBeLessThan(4_000);
+    expect(elapsedMs).toBeLessThan(2_000);
   });
 });

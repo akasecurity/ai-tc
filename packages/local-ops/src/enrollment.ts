@@ -1,4 +1,3 @@
-import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 
@@ -621,14 +620,6 @@ function finishEnroll(
   };
 }
 
-function isDirectory(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Whether `typed` is a clone URL for a repository kept at the top of its host:
  * one path segment after the host, as in `git@git.example.com:payments.git`.
@@ -680,19 +671,9 @@ function repositoryOf(
       error: `${typed} is a folder, not a repository key. Enroll it as a local folder instead.`,
     };
   }
-  // A folder here is refused unless it is the checkout of the repository the
-  // text names: a relative path can read as a key.
-  const directory = resolve(workingDir(deps), typed);
+  // A bare key must have a dot in its host: a relative path can read as a key
+  // whose host has none. Typed text is never looked up on disk.
   const accepted = typedRepoKey(typed);
-  if (
-    isDirectory(directory) &&
-    (accepted === undefined ||
-      resolveRepoAttribution(directory, { cache: false }).scopeKey !== accepted)
-  ) {
-    return {
-      error: `${typed} is a folder on this machine, not a repository key. Enroll it as a local folder instead.`,
-    };
-  }
   if (accepted !== undefined) {
     return {
       key: accepted,

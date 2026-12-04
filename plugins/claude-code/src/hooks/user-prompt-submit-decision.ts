@@ -19,7 +19,7 @@
 //     Blocking is the only outcome that is at least as strong as the policy.
 //     True in-place redaction happens in pre-tool-use via updatedInput.
 import type { CaptureResult } from '@akasecurity/plugin-sdk';
-import { uniqueRuleIds } from '@akasecurity/plugin-sdk';
+import { appendPolicyScriptNotice, uniqueRuleIds } from '@akasecurity/plugin-sdk';
 
 import { blockMessage, exceptionPointer, tooLargeToScanMessage } from '../exception-guidance.ts';
 import { pastedCredentialResubmitMessage, resubmitMessage } from './resubmit-message.ts';
@@ -69,6 +69,15 @@ export async function decideUserPromptSubmit(
   prompt: string,
   result: CaptureResult,
   deps: UserPromptSubmitDeps = {},
+): Promise<UserPromptSubmitOutput | null> {
+  const output = await decideWithoutNotice(prompt, result, deps);
+  return output === null ? null : appendPolicyScriptNotice(output, [result]);
+}
+
+async function decideWithoutNotice(
+  prompt: string,
+  result: CaptureResult,
+  deps: UserPromptSubmitDeps,
 ): Promise<UserPromptSubmitOutput | null> {
   // A prompt whose bounded scan did not finish is refused before anything else
   // reads the result: it arrives as a `block` with no findings, so the branch

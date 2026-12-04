@@ -107,6 +107,7 @@ const PUBLIC_VALUE_EXPORTS = [
   'WEB_CAPTURE_DRIFT_STATES',
   'aggregateTokenUsage',
   'antigravityProviderFromModelId',
+  'appendPolicyScriptNotice',
   'applyCategoryPosture',
   'applyOnboarding',
   'applySetupTriageSuppressions',

@@ -153,6 +153,9 @@ export interface CaptureResult {
   policyScripts?: PolicyScriptDecision[];
   // How many of those records the capture left out to stay within what an event carries.
   policyScriptsDropped?: number;
+  // What a script said to the developer where its capture is warned, redacted or blocked: plain
+  // text on one line, each within its limit. Absent when no script said anything to show.
+  policyScriptMessages?: string[];
 }
 
 // AkaPluginAdapter signature

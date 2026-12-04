@@ -7,7 +7,7 @@
 // rejects this prompt and keeps the session going (see the hook entry's header
 // for why `continue:false` is the wrong signal here).
 import type { CaptureResult } from '@akasecurity/plugin-sdk';
-import { uniqueRuleIds } from '@akasecurity/plugin-sdk';
+import { appendPolicyScriptNotice, uniqueRuleIds } from '@akasecurity/plugin-sdk';
 
 import { blockMessage, exceptionPointer, tooLargeToScanMessage } from '../exception-guidance.ts';
 
@@ -17,6 +17,11 @@ export type UserPromptSubmitOutput =
 // The payload to write, or null for "no opinion" — which the entry then uses
 // as its onboarding-nudge slot.
 export function decideUserPromptSubmit(result: CaptureResult): UserPromptSubmitOutput | null {
+  const output = decideWithoutNotice(result);
+  return output === null ? null : appendPolicyScriptNotice(output, [result]);
+}
+
+function decideWithoutNotice(result: CaptureResult): UserPromptSubmitOutput | null {
   // A prompt whose bounded scan did not finish is refused before anything else
   // reads the result: it arrives as a `block` with no findings, so the branch
   // below would name no rule.

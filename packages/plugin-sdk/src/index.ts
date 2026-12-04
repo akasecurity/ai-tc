@@ -360,6 +360,7 @@ export type {
   ScriptAnswer,
 } from './policy-scripts/index.ts';
 export {
+  appendPolicyScriptNotice,
   canonicalJson,
   loadPolicyScripts,
   POLICY_SCRIPT_START_ALLOWANCE_MS,

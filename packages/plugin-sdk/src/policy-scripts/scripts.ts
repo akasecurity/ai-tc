@@ -9,6 +9,7 @@ import type {
 } from '@akasecurity/schema';
 import { POLICY_SCRIPT_LIMITS, PolicyScriptResult } from '@akasecurity/schema';
 
+import type { ScriptHealth } from './health.ts';
 import { verifyScriptEntry } from './verify.ts';
 
 /** What running one script over one context came to. */
@@ -37,6 +38,10 @@ export interface PolicyScriptOptions {
   sandbox: PolicyScriptSandbox;
   /** A monotonic clock in milliseconds; `performance.now` when omitted. */
   now?: () => number;
+  /** What this machine has seen of each script; a script it holds paused is not run. */
+  health?: ScriptHealth;
+  /** The least a finding may be held to on this machine or in this application, if it sets one. */
+  floor?: (finding: { ruleId: string; category: string }) => ActionTaken | undefined;
 }
 
 /**
@@ -74,6 +79,16 @@ export interface ScriptAnswer {
   ruleId: string;
   result: PolicyScriptDecision['result'];
   scriptAction?: ActionTaken;
+  /** What the script said to the developer, if it said anything. */
+  message?: string;
+  /** Whether the entry is enforcing; a shadow entry is only recorded. */
+  enforcing: boolean;
+  /** What applies when the script gives no answer, from the attachment that matched. */
+  fallback: ActionTaken;
+  /** Whether the attachment that matched lets the answer be less strict than the fixed action. */
+  mayLower: boolean;
+  /** Whether the attachment that matched names the rule rather than its category. */
+  byRule: boolean;
 }
 
 export interface PolicyScripts {
@@ -85,6 +100,8 @@ export interface PolicyScripts {
   ): Promise<ScriptAnswer[]>;
   /** A fresh budget for one capture. */
   budget(): ScriptBudget;
+  /** Keeps what this capture learned of each script's health. Never throws. */
+  finish(): void;
   /** Whether any script is attached to the finding's rule or category. */
   appliesTo(finding: { ruleId: string; category: string }): boolean;
 }
@@ -124,18 +141,48 @@ export function loadPolicyScripts(
   const applicable = (finding: { ruleId: string; category: string }): Loaded[] =>
     loaded.filter((script) => script.attachments.some((a) => attaches(a, finding)));
 
+  // The attachment that decides a finding's terms: the one naming its rule, else its category.
+  const matched = (script: Loaded, finding: { ruleId: string; category: string }) => {
+    const hits = script.attachments.filter((a) => attaches(a, finding));
+    const byRule = hits.find((a) => 'ruleId' in a.target);
+    const attachment = byRule ?? hits[0];
+    return attachment === undefined
+      ? undefined
+      : {
+          fallback: attachment.fallback,
+          mayLower: attachment.mayLower,
+          byRule: byRule !== undefined,
+        };
+  };
+
   return {
     appliesTo: (finding) => applicable(finding).length > 0,
 
     budget: () => ({ spentMs: 0, startedAt: now(), unavailable: false }),
 
+    finish: () => {
+      options.health?.save();
+    },
+
     async answer(finding, context, budget) {
       const answers: ScriptAnswer[] = [];
       for (const script of applicable(finding)) {
         const { id, version } = script.entry;
-        const base = { scriptId: id, version, ruleId: finding.ruleId };
+        const terms = matched(script, finding);
+        if (terms === undefined) continue;
+        const base = {
+          scriptId: id,
+          version,
+          ruleId: finding.ruleId,
+          enforcing: script.entry.mode === 'enforcing',
+          ...terms,
+        };
         if (script.refusal !== undefined) {
           answers.push({ ...base, result: script.refusal });
+          continue;
+        }
+        if (options.health?.isPaused(id, version) === true) {
+          answers.push({ ...base, result: 'paused' });
           continue;
         }
         if (budget.unavailable) {
@@ -155,15 +202,23 @@ export function loadPolicyScripts(
         budget.spentMs += run.ok ? run.durationMs : Math.max(run.durationMs, now() - before);
         if (!run.ok) {
           if (run.reason === 'sandbox_unavailable') budget.unavailable = true;
+          else options.health?.record(id, version, 'failed');
           answers.push({ ...base, result: run.reason });
           continue;
         }
         const parsed = PolicyScriptResult.safeParse(run.value);
-        answers.push(
-          parsed.success
-            ? { ...base, result: 'decided', scriptAction: parsed.data.action }
-            : { ...base, result: 'malformed' },
-        );
+        if (!parsed.success) {
+          options.health?.record(id, version, 'failed');
+          answers.push({ ...base, result: 'malformed' });
+          continue;
+        }
+        options.health?.record(id, version, 'answered');
+        answers.push({
+          ...base,
+          result: 'decided',
+          scriptAction: parsed.data.action,
+          ...(parsed.data.message === undefined ? {} : { message: parsed.data.message }),
+        });
       }
       return answers;
     },

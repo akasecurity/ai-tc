@@ -311,6 +311,33 @@ describe('EnrollmentView (work subscriptions, detected, empty)', () => {
     expect(document.querySelector('[data-slot="web-accounts-off"]')).not.toBeNull();
   });
 
+  it('offers no enroll for a detected login whose account is already enrolled', async () => {
+    // Enrolled by hand, yet this login does not forward (an API key, say): the
+    // account is on the list already, so the row says so instead of offering it.
+    renderRoot(
+      mounted.root,
+      <EnrollmentView
+        {...props({
+          overview: overview({
+            claudeCode: {
+              key: 'claude:org-1',
+              status: 'not-recognised',
+              plan: 'work',
+              detail: 'Signed in with an API key.',
+            },
+          }),
+        })}
+      />,
+    );
+    await openTab('Detected on this machine');
+    const panel = document.querySelector('[data-slot="detected"]');
+    expect(panel?.querySelectorAll('[data-slot="detected-account-enrolled"]')).toHaveLength(1);
+    // Only the Codex login, which is not enrolled, is offered.
+    expect([...(panel?.querySelectorAll('button') ?? [])].map((b) => b.textContent)).toEqual([
+      'Enroll…',
+    ]);
+  });
+
   it('lists a web chat account seen by the extension when accounts are recorded', async () => {
     renderRoot(
       mounted.root,

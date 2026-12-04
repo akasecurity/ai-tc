@@ -18,7 +18,6 @@ import {
   ListIcon,
   LockIcon,
   PolicyIcon,
-  RefreshIcon,
   SearchIcon,
   SettingsIcon,
   ShieldCheckIcon,
@@ -50,7 +49,6 @@ const NAV: NavItem[] = [
   { label: 'Allow rules', icon: CheckCircleIcon, href: '/allow-rules' },
   { label: 'Vault', icon: LockIcon, href: '/vault' },
   { label: 'Scan', icon: SearchIcon, href: '/scan' },
-  { label: 'Updates', icon: RefreshIcon, href: '/updates' },
   { label: 'Settings', icon: SettingsIcon, href: '/settings' },
 ];
 

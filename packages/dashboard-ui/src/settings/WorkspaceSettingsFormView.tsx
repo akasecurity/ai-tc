@@ -32,6 +32,7 @@ import { useEffect, useState } from 'react';
 
 import type { Choice } from '../shared/ChoiceGroup.tsx';
 import { ChoiceGroup } from '../shared/ChoiceGroup.tsx';
+import { ForwardingFlowDiagram } from './ForwardingFlowDiagram.tsx';
 import { SETTINGS_SECTIONS, type SettingsSectionId } from './settings-sections.ts';
 import { SettingsSection } from './SettingsSections.tsx';
 
@@ -1414,18 +1415,78 @@ export const CONNECTION_ATTACHED_DESCRIPTION =
 // commands, is said in the one sentence the terminal command and the README use.
 // Each surface's own tests pin that text; nothing compares the surfaces with each
 // other, so a change to the sentence is made in all of them.
-export const CONNECTION_FORWARDING_NOTICE =
-  'While this machine is attached, the plugin forwards the activity that deployment is entitled ' +
-  'to see. Whenever a session starts anywhere on this machine, in a repository or not (a ' +
-  "browser chat included), the machine pulls that deployment's policy (at most every 15 " +
-  'minutes) and sends it a device report (at most hourly): a device identifier, host name, ' +
-  'versions, detection packs, policy counts, finding counts and dates for everything recorded ' +
-  'on the machine, and, when the machine is attached as a personal device, the fact that it is ' +
-  'one. Where a scan is available (the coding-agent plugins, not a browser chat), the same ' +
-  'session start also checks it for device commands. A scan you run from the Scan page also ' +
-  'sends the Data Shares register it records — destinations and call sites, ' +
-  'never source text. This page reads only your local store, so it cannot report what the ' +
-  'deployment received. Detach to stop sending.';
+/** A list inside a notice: a lead-in, then items that may each hold a short list of their own. */
+export interface NoticeList {
+  lead: string;
+  items: readonly (string | { text: string; items: readonly string[] })[];
+  after?: string;
+}
+
+/** One titled part of a forwarding notice: short paragraphs, or a list. */
+export interface NoticePart {
+  title: string;
+  blocks: readonly (string | NoticeList)[];
+}
+
+/** A notice's parts as one text, in reading order, without their titles. */
+export function noticeText(parts: readonly NoticePart[]): string {
+  return parts
+    .flatMap((part) =>
+      part.blocks.flatMap((block) =>
+        typeof block === 'string'
+          ? [block]
+          : [
+              block.lead,
+              ...block.items.flatMap((item) =>
+                typeof item === 'string' ? [item] : [item.text, ...item.items],
+              ),
+              ...(block.after === undefined ? [] : [block.after]),
+            ],
+      ),
+    )
+    .join(' ');
+}
+
+// What every attached machine sends whenever a session starts, in the words the
+// terminal command and the README use.
+const SESSION_START_PART: NoticePart = {
+  title: 'Whenever a session starts',
+  blocks: [
+    'Whenever a session starts anywhere on this machine, in a repository or not (a browser chat ' +
+      "included), the machine pulls that deployment's policy (at most every 15 minutes) and " +
+      'sends it a device report (at most hourly): a device identifier, host name, versions, ' +
+      'detection packs, policy counts, finding counts and dates for everything recorded on the ' +
+      'machine, and, when the machine is attached as a personal device, the fact that it is one.',
+    'Where a scan is available (the coding-agent plugins, not a browser chat), the same session ' +
+      'start also checks it for device commands.',
+  ],
+};
+
+export const CONNECTION_FORWARDING_PARTS: readonly NoticePart[] = [
+  {
+    title: 'What is sent',
+    blocks: [
+      'While this machine is attached, the plugin forwards the activity that deployment is ' +
+        'entitled to see.',
+    ],
+  },
+  SESSION_START_PART,
+  {
+    title: 'Scans from this dashboard',
+    blocks: [
+      'A scan you run from the Scan page also sends the Data Shares register it records: ' +
+        'destinations and call sites, never source text.',
+    ],
+  },
+  {
+    title: 'Good to know',
+    blocks: [
+      'This page reads only your local store, so it cannot report what the deployment received. ' +
+        'Detach to stop sending.',
+    ],
+  },
+];
+export const CONNECTION_FORWARDING_NOTICE = noticeText(CONNECTION_FORWARDING_PARTS);
 
 // The same notice for a SCOPED attachment, where the machine-wide one would
 // claim more than is sent. Every clause is a sender a scoped machine still has
@@ -1458,45 +1519,120 @@ export const CONNECTION_FORWARDING_NOTICE =
 //   - a build that predates scoped attachments, re-attaching, writes a
 //     machine-wide credential, and a user reading this is the one who would run
 //     it.
-export const CONNECTION_FORWARDING_NOTICE_SCOPED =
-  'While this machine is attached as a personal device, the plugin forwards activity only from ' +
-  'repositories you enroll with `aka enroll`; from accounts you enroll with `aka enroll ' +
-  '--account`, whose Claude Code sessions send everything they record from the first reply on, ' +
-  "from any folder, with that folder's project and branch names, whose new Codex sessions send " +
-  "everything they record, from any folder, with that folder's project and branch names, and " +
-  'whose claude.ai chats, where web chat capture is granted, send their replies, with their ' +
-  'tool calls and token usage; from Claude Code sessions signed in to a work subscription (a ' +
-  'Claude Team or Enterprise plan) under the same email as your AKA account, which send ' +
-  "everything they record from the first reply on, from any folder, with that folder's project " +
-  'and branch names; and from new Codex sessions signed in with ChatGPT to a work subscription ' +
-  '(a ChatGPT Business, Team, Enterprise or Edu plan) under the same email, which send ' +
-  "everything they record, from any folder, with that folder's project and branch names. " +
-  'Activity anywhere else stays on this machine. The device checks a work subscription ' +
-  "from Claude Code's own login file, its settings files (the project's own included), the " +
-  "environment variables that choose the account or provider, and the session's own log, and " +
-  'the check sends none of it (no email, plan, organization id, setting or variable); for ' +
-  "Codex it reads Codex's own login file, the environment variables that choose its account or " +
-  "provider, and the session's own log, and sends none of it either; run " +
-  '`aka unenroll --work-subscriptions` to send only from what you enroll. Whenever a session starts ' +
-  'anywhere on this machine, in a repository or not (a browser chat included), the machine ' +
-  "pulls that deployment's policy (at " +
-  'most every 15 minutes) and sends it a device report (at most hourly): a device identifier, ' +
-  'host name, versions, detection packs, policy counts, finding counts and dates for everything ' +
-  'recorded on the machine, and, when the machine is attached as a personal device, the fact that ' +
-  'it is one. Where a scan is available (the coding-agent plugins, not a browser chat), the same ' +
-  'session start also checks it for device commands. A scan you run from the Scan page sends the ' +
-  'Data Shares register only for an enrolled repository — destinations and call sites, never ' +
-  'source text. Re-attaching with a version of AKA older than this one would make the attachment ' +
-  'machine-wide. This page reads only your local store, so it cannot report what the deployment ' +
-  'received. Detach to stop sending.';
+export const CONNECTION_FORWARDING_PARTS_SCOPED: readonly NoticePart[] = [
+  {
+    title: 'What is sent',
+    blocks: [
+      {
+        lead: 'While this machine is attached as a personal device, the plugin forwards activity only',
+        items: [
+          'from repositories you enroll with `aka enroll`;',
+          {
+            text: 'from accounts you enroll with `aka enroll --account`,',
+            items: [
+              'whose Claude Code sessions send everything they record from the first reply on, ' +
+                "from any folder, with that folder's project and branch names,",
+              'whose new Codex sessions send everything they record, from any folder, with that ' +
+                "folder's project and branch names, and",
+              'whose claude.ai chats, where web chat capture is granted, send their replies, with ' +
+                'their tool calls and token usage;',
+            ],
+          },
+          'from Claude Code sessions signed in to a work subscription (a Claude Team or ' +
+            'Enterprise plan) under the same email as your AKA account, which send everything ' +
+            "they record from the first reply on, from any folder, with that folder's project " +
+            'and branch names;',
+          'and from new Codex sessions signed in with ChatGPT to a work subscription (a ChatGPT ' +
+            'Business, Team, Enterprise or Edu plan) under the same email, which send everything ' +
+            "they record, from any folder, with that folder's project and branch names.",
+        ],
+        after: 'Activity anywhere else stays on this machine.',
+      },
+    ],
+  },
+  {
+    title: 'How a work subscription is recognised',
+    blocks: [
+      "The device checks a work subscription from Claude Code's own login file, its settings " +
+        "files (the project's own included), the environment variables that choose the account " +
+        "or provider, and the session's own log, and the check sends none of it (no email, plan, " +
+        "organization id, setting or variable); for Codex it reads Codex's own login file, the " +
+        "environment variables that choose its account or provider, and the session's own log, " +
+        'and sends none of it either.',
+      'Run `aka unenroll --work-subscriptions` to send only from what you enroll.',
+    ],
+  },
+  SESSION_START_PART,
+  {
+    title: 'Scans from this dashboard',
+    blocks: [
+      'A scan you run from the Scan page sends the Data Shares register only for an enrolled ' +
+        'repository: destinations and call sites, never source text.',
+    ],
+  },
+  {
+    title: 'Good to know',
+    blocks: [
+      'Re-attaching with a version of AKA older than this one would make the attachment ' +
+        'machine-wide. This page reads only your local store, so it cannot report what the ' +
+        'deployment received. Detach to stop sending.',
+    ],
+  },
+];
+export const CONNECTION_FORWARDING_NOTICE_SCOPED = noticeText(CONNECTION_FORWARDING_PARTS_SCOPED);
+
+/** A forwarding notice as short titled parts, each a paragraph or a list. */
+function ForwardingNotice({ parts }: { parts: readonly NoticePart[] }) {
+  return (
+    <div className="gap-8 lg:columns-2" data-slot="connection-forwarding">
+      {parts.map((part) => (
+        <section
+          key={part.title}
+          className="mb-4 break-inside-avoid"
+          data-slot="connection-forwarding-part"
+        >
+          <h4 className="text-xs font-semibold text-text">{part.title}</h4>
+          {part.blocks.map((block) =>
+            typeof block === 'string' ? (
+              <p key={block} className="mt-1 text-xs leading-relaxed text-text-2">
+                {block}
+              </p>
+            ) : (
+              <div key={block.lead} className="mt-1 text-xs leading-relaxed text-text-2">
+                <p>{block.lead}</p>
+                <ul className="mt-1 list-disc space-y-1 pl-5">
+                  {block.items.map((item) =>
+                    typeof item === 'string' ? (
+                      <li key={item}>{item}</li>
+                    ) : (
+                      <li key={item.text}>
+                        {item.text}
+                        <ul className="mt-1 list-[circle] space-y-1 pl-5">
+                          {item.items.map((sub) => (
+                            <li key={sub}>{sub}</li>
+                          ))}
+                        </ul>
+                      </li>
+                    ),
+                  )}
+                </ul>
+                {block.after !== undefined && <p className="mt-1">{block.after}</p>}
+              </div>
+            ),
+          )}
+        </section>
+      ))}
+    </div>
+  );
+}
 
 // The mode line under an attached connection's name.
 export const CONNECTION_MODE_SCOPED =
-  'Scoped — a personal device. Activity is sent only from repositories and accounts you enroll ' +
+  'Scoped: a personal device. Activity is sent only from repositories and accounts you enroll ' +
   'with `aka enroll`, and from Claude Code and Codex sessions signed in to a work subscription ' +
   'under the same email as your AKA account.';
 export const CONNECTION_MODE_MACHINE =
-  'Machine-wide — an organization device. Activity from anywhere on this machine is sent.';
+  'Machine-wide: an organization device. Activity from anywhere on this machine is sent.';
 
 export const ATTACH_MODE_LABEL = 'What kind of device is this?';
 
@@ -1808,11 +1944,18 @@ function ConnectionRow({
       {/* The scoped notice only for a reported scoped mode; otherwise the
           machine-wide one, which never claims less is sent than is. */}
       {attached && (
-        <p className="mt-3 text-xs text-text-3" data-slot="connection-forwarding">
-          {attachmentMode === 'scoped'
-            ? CONNECTION_FORWARDING_NOTICE_SCOPED
-            : CONNECTION_FORWARDING_NOTICE}
-        </p>
+        <div className="mt-4 grid gap-6 border-t border-hairline pt-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
+          <ForwardingNotice
+            parts={
+              attachmentMode === 'scoped'
+                ? CONNECTION_FORWARDING_PARTS_SCOPED
+                : CONNECTION_FORWARDING_PARTS
+            }
+          />
+          <div className="xl:sticky xl:top-6 xl:self-start">
+            <ForwardingFlowDiagram mode={attachmentMode === 'scoped' ? 'scoped' : 'machine'} />
+          </div>
+        </div>
       )}
 
       {locked ? (

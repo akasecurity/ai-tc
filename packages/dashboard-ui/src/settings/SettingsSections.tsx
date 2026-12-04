@@ -89,7 +89,7 @@ export function SettingsLayout({
   const groups = [...new Set(shown.map((section) => section.group))];
 
   return (
-    <div className="max-w-6xl p-6" data-slot="settings-layout">
+    <div className="p-6" data-slot="settings-layout">
       {head}
       <div className="flex flex-col gap-6 md:flex-row md:items-start">
         <nav
@@ -139,7 +139,7 @@ export function SettingsLayout({
           ))}
         </nav>
         <SectionContext.Provider value={active}>
-          <div className="min-w-0 max-w-3xl flex-1">{children}</div>
+          <div className="min-w-0 flex-1">{children}</div>
         </SectionContext.Provider>
       </div>
     </div>

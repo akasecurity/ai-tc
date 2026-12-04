@@ -21,6 +21,7 @@ import {
 
 import { renderLocale } from '../../lib/render-locale.ts';
 import { renderInstant } from '../../lib/rendered-at.ts';
+import { UpdatesSection } from '../updates/UpdatesSection.tsx';
 import { EnrollmentClient } from './EnrollmentClient';
 import { SettingsClient } from './SettingsClient';
 import { SightingSharingPanel } from './SightingSharingPanel';
@@ -107,6 +108,9 @@ export default async function SettingsPage() {
           <SyncPanel sync={sync} renderedAt={renderedAt} locale={locale} />
         </SettingsSection>
       )}
+      <SettingsSection id="updates">
+        <UpdatesSection />
+      </SettingsSection>
     </SettingsLayout>
   );
 }

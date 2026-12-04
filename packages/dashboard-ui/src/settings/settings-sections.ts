@@ -16,6 +16,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'enforcement', label: 'Masking fallback', group: 'Enforcement' },
   { id: 'vault', label: 'Secret vault', group: 'Enforcement' },
   { id: 'storage', label: 'Storage', group: 'Storage' },
+  { id: 'updates', label: 'Updates', group: 'Maintenance' },
 ] as const;
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]['id'];

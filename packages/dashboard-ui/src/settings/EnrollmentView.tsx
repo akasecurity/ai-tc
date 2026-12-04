@@ -238,6 +238,7 @@ export function EnrollmentView({
 
   const repos = overview.entries.filter((entry) => entry.kind === 'repo');
   const accounts = overview.entries.filter((entry) => entry.kind === 'account');
+  const enrolledKeys = new Set(accounts.map((entry) => entry.identity));
   const byHand = new Set(accounts.map((entry) => entry.identity));
   const learned = overview.learnedWorkAccounts.filter((key) => !byHand.has(key));
 
@@ -443,12 +444,16 @@ export function EnrollmentView({
             <DetectedLoginRow
               where="Claude Code login"
               login={overview.claudeCode}
+              enrolled={
+                overview.claudeCode.key !== undefined && enrolledKeys.has(overview.claudeCode.key)
+              }
               busy={busy}
               onEnroll={openAccount}
             />
             <DetectedLoginRow
               where="Codex login"
               login={overview.codex}
+              enrolled={overview.codex.key !== undefined && enrolledKeys.has(overview.codex.key)}
               busy={busy}
               onEnroll={openAccount}
             />
@@ -518,17 +523,20 @@ export function EnrollmentView({
 function DetectedLoginRow({
   where,
   login,
+  enrolled,
   busy,
   onEnroll,
 }: {
   where: string;
   login: DetectedCodingLogin;
+  /** Whether the login's account is already on the enrollment list. */
+  enrolled: boolean;
   busy: boolean;
   onEnroll: (key: string) => void;
 }) {
   const { key } = login;
   const enrollable =
-    key !== undefined && (login.status === 'not-recognised' || login.status === 'off');
+    key !== undefined && !enrolled && (login.status === 'not-recognised' || login.status === 'off');
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
       <div className="min-w-0">
@@ -544,6 +552,11 @@ function DetectedLoginRow({
         {key !== undefined && <p className="truncate font-mono text-xs text-text-2">{key}</p>}
         <p className="text-xs text-text-3">{login.detail}</p>
       </div>
+      {enrolled && login.status !== 'enrolled' && (
+        <span data-slot="detected-account-enrolled">
+          <Badge variant="outline">Account enrolled</Badge>
+        </span>
+      )}
       {enrollable && (
         <Button
           size="sm"

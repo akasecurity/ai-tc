@@ -186,7 +186,12 @@ function memoryStorage(): Storage {
 // without a storage file and shadows the test page's. A page with none gets one
 // held in memory.
 function pageStorage(): Storage {
-  const current = Reflect.get(window, 'localStorage') as Storage | undefined;
+  let current: Storage | undefined;
+  try {
+    current = Reflect.get(window, 'localStorage');
+  } catch {
+    current = undefined;
+  }
   if (current !== undefined) return current;
   vi.stubGlobal('localStorage', memoryStorage());
   return window.localStorage;
@@ -1067,9 +1072,20 @@ describe('a session that grows', () => {
       const held = seen.at(-1)?.turns;
       render(session('a', 2));
       await call(5).answer(page(['t4'], 'c4'));
+      const stringify = vi.spyOn(JSON, 'stringify');
       await call(6).answer(page(['t5']));
+      const compared = stringify.mock.calls.filter(([value]) =>
+        held?.some((kept) => kept.id === (value as { id?: unknown } | null)?.id),
+      );
+      stringify.mockRestore();
       expect(calls).toHaveLength(7);
       expect(seen.at(-1)?.turns).toBe(held);
+      expect(compared.map(([value]) => (value as { id: string }).id).sort()).toEqual([
+        't4',
+        't4',
+        't5',
+        't5',
+      ]);
     });
   });
 

@@ -66,7 +66,7 @@ function keepUnchanged(
   const byId = new Map(held.map((turn) => [turn.id, turn]));
   const kept = read.map((turn) => {
     const same = byId.get(turn.id);
-    return same !== undefined && sameTurn(same, turn) ? same : turn;
+    return same !== undefined && (same === turn || sameTurn(same, turn)) ? same : turn;
   });
   const unchanged = kept.length === held.length && kept.every((turn, i) => turn === held[i]);
   return unchanged ? held : kept;

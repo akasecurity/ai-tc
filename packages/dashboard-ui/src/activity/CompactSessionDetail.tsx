@@ -13,6 +13,7 @@ import {
   Fragment,
   type ReactNode,
   useCallback,
+  useEffect,
   useId,
   useState,
   useSyncExternalStore,
@@ -76,27 +77,34 @@ const SUMMARY_COLUMN_MIN = 1180;
 
 /**
  * Whether the element given to the returned ref is at least `min` px wide, kept
- * current as it resizes. Null until there is an element to measure.
+ * current as it resizes. Null until there is an element to measure. The width is
+ * read once on attach and then from the observer's entries, never during render,
+ * where reading it would force a layout of the transcript on every update.
  */
-function useWideEnough(min: number): [(el: HTMLElement | null) => void, boolean | null] {
-  const [element, setElement] = useState<HTMLElement | null>(null);
-  const subscribe = useCallback(
-    (onChange: () => void) => {
-      if (element === null || typeof ResizeObserver === 'undefined') return () => undefined;
-      const observer = new ResizeObserver(onChange);
-      observer.observe(element);
+function useWideEnough(
+  min: number,
+): [(el: HTMLElement | null) => (() => void) | undefined, boolean | null] {
+  const [wide, setWide] = useState<boolean | null>(null);
+  const measure = useCallback(
+    (element: HTMLElement | null) => {
+      if (element === null) return undefined;
+      setWide(element.clientWidth >= min);
+      const observer =
+        typeof ResizeObserver === 'undefined'
+          ? undefined
+          : new ResizeObserver((entries) => {
+              const entry = entries.at(-1);
+              if (entry) setWide(entry.contentRect.width >= min);
+            });
+      observer?.observe(element);
       return () => {
-        observer.disconnect();
+        observer?.disconnect();
+        setWide(null);
       };
     },
-    [element],
+    [min],
   );
-  const wide = useSyncExternalStore(
-    subscribe,
-    () => (element === null ? null : element.clientWidth >= min),
-    () => null,
-  );
-  return [setElement, wide];
+  return [measure, wide];
 }
 
 /** The first 8 and last 7 characters of a long id. */
@@ -112,8 +120,19 @@ function clipboardOf(): Clipboard | undefined {
 
 const ID = 'min-w-12 shrink-[2] font-mono text-xs text-text-3';
 
+const COPIED_FOR_MS = 2000;
+
 function SessionId({ id }: { id: string }) {
   const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return undefined;
+    const timer = setTimeout(() => {
+      setCopied(false);
+    }, COPIED_FOR_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [copied]);
   const canCopy = useSyncExternalStore(
     subscribeNothing,
     () => clipboardOf() !== undefined,
@@ -316,7 +335,9 @@ function MetaLine({
       <span className="whitespace-nowrap">
         egress{' '}
         <b className="font-medium text-text">
-          {session.shares > 0 ? `${formatNumber(session.shares, locale)} destinations` : 'none'}
+          {session.shares > 0
+            ? `${formatNumber(session.shares, locale)} ${session.shares === 1 ? 'destination' : 'destinations'}`
+            : 'none'}
         </b>
       </span>
       <Divider />
@@ -332,7 +353,11 @@ function MetaLine({
           <span className="sr-only"> out</span>
         </span>
         <span>
-          · <b className="font-medium tabular-nums text-text">{cacheHitPct(tokens)}%</b> cache
+          ·{' '}
+          <b className="font-medium tabular-nums text-text">
+            {formatNumber(cacheHitPct(tokens), locale)}%
+          </b>{' '}
+          cache
         </span>
         {tokenReport && (
           <span title="Estimated cost">
@@ -419,6 +444,12 @@ export function CompactSessionDetail({
   const [storedSummary, setStoredSummary] = useActivitySummaryOpen(inspector);
   const [panelOpen, setPanelOpen] = useState(false);
   const [measure, wide] = useWideEnough(SUMMARY_COLUMN_MIN);
+  const panelFor = `${session.id} ${String(wide === true)}`;
+  const [shownPanelFor, setShownPanelFor] = useState(panelFor);
+  if (shownPanelFor !== panelFor) {
+    setShownPanelFor(panelFor);
+    setPanelOpen(false);
+  }
   const summaryOpen = wide === true ? storedSummary : panelOpen;
   const [mode, setMode] = useActivityViewMode();
   const settled = useActivityViewModeSettled();
@@ -444,7 +475,7 @@ export function CompactSessionDetail({
           <span className="shrink-0">
             <SessionStatusBadge status={session.status} />
           </span>
-          <SessionId id={session.id} />
+          <SessionId key={session.id} id={session.id} />
           <span className="flex-1" />
           <ToggleButton
             open={detailsOpen}
@@ -518,7 +549,8 @@ export function CompactSessionDetail({
           </>
         ) : (
           <span className="ml-auto font-mono text-xs text-text-3">
-            {formatNumber(session.events.length, locale)} events
+            {formatNumber(session.events.length, locale)}{' '}
+            {session.events.length === 1 ? 'event' : 'events'}
           </span>
         )}
       </Toolbar>

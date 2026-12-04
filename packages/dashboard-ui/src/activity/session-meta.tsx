@@ -3,6 +3,7 @@ import type { ActivitySession, SessionTokenReport } from '@akasecurity/schema';
 import { Button, cn } from '@akasecurity/ui-kit';
 import type { ReactNode } from 'react';
 
+import { formatNumber } from '../lib/numberFormat.ts';
 import { MetaItem } from '../shared/DetailFields.tsx';
 import {
   ArrowDownIcon,
@@ -135,7 +136,7 @@ export function MetaGrid({
           text={durationLabel(session.startedAt, session.endedAt, session.status, renderedAt)}
         />
       </MetaItem>
-      <MetaItem label="Turns">{session.turns}</MetaItem>
+      <MetaItem label="Turns">{formatNumber(session.turns, locale)}</MetaItem>
       {/* In the Findings cell the tally is what yields when the column is
           narrow — the "enforced live" link is the actionable half and stays
           whole. */}
@@ -147,7 +148,7 @@ export function MetaGrid({
                 className="min-w-0 shrink truncate font-semibold text-sev-critical-ink"
                 title={triggeredTitle(session.findings)}
               >
-                {session.findings} triggered
+                {formatNumber(session.findings, locale)} triggered
               </span>
             )}
             {session.findings > 0 && liveFindings && (
@@ -160,7 +161,7 @@ export function MetaGrid({
         )}
       </MetaItem>
       <MetaItem label="Egress">
-        {session.shares > 0 ? `${String(session.shares)} destinations` : 'None'}
+        {session.shares > 0 ? `${formatNumber(session.shares, locale)} destinations` : 'None'}
       </MetaItem>
     </div>
   );
@@ -235,7 +236,7 @@ export function TokenBand({
       <span className="h-5 w-px bg-border" />
       <div className="flex flex-1 flex-wrap items-center gap-2 max-h-22 overflow-y-auto">
         <span className="text-xs font-semibold text-text-3">
-          {toolTotal(session.tools)} tool calls
+          {formatNumber(toolTotal(session.tools), locale)} tool calls
         </span>
         {tools.map((t) => (
           <ToolChip

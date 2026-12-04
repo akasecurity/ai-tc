@@ -341,8 +341,8 @@ describe('SessionDetailView with a transcript', () => {
       pick(name);
       expect(host.textContent).not.toContain('Audit log·');
       expect(host.textContent).not.toContain('Raw events');
-      expect(toolbar(host)?.textContent.includes('1 events')).toBe(name !== 'Transcript');
-      expect(host.textContent.split('1 events')).toHaveLength(name === 'Transcript' ? 1 : 2);
+      expect(toolbar(host)?.textContent.includes('1 event')).toBe(name !== 'Transcript');
+      expect(host.textContent.split('1 event')).toHaveLength(name === 'Transcript' ? 1 : 2);
       expect(hasButton(host, 'View raw events')).toBe(false);
       expect(hasButton(host, 'View timeline')).toBe(false);
       expect(host.textContent.includes(SOURCE)).toBe(name !== 'Transcript');
@@ -588,6 +588,38 @@ describe('SessionDetailView with a transcript', () => {
       expect(status?.textContent).toBe('');
     });
 
+    it('clears the copy confirmation on its own, and never carries it to another session', async () => {
+      vi.useFakeTimers();
+      try {
+        vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.resolve() } });
+        const host = mount({ session: busy });
+        await act(async () => {
+          buttonNamed(host, `Copy session id ${LONG_ID}`).click();
+          await Promise.resolve();
+        });
+        expect(host.querySelector('[role="status"]')?.textContent).toBe('Session id copied');
+        mount();
+        expect(host.querySelector('[role="status"]')?.textContent).toBe('');
+        mount({ session: busy });
+        await act(async () => {
+          buttonNamed(host, `Copy session id ${LONG_ID}`).click();
+          await Promise.resolve();
+        });
+        act(() => {
+          vi.advanceTimersByTime(2000);
+        });
+        expect(host.querySelector('[role="status"]')?.textContent).toBe('');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('says one destination and one event in the singular', () => {
+      const host = mount({ session: session({ events: EVENTS, shares: 1 }) });
+      expect(lineTwo(host)?.textContent).toContain('egress 1 destination');
+      expect(lineTwo(host)?.textContent).not.toContain('1 destinations');
+    });
+
     it('keeps a short id whole', () => {
       vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.resolve() } });
       const host = mount();
@@ -695,20 +727,33 @@ describe('SessionDetailView with a transcript', () => {
       vi.stubGlobal('matchMedia', () => ({ matches: false }));
       Element.prototype.scrollTo = () => undefined;
       Element.prototype.scrollIntoView = () => undefined;
-      const host = mount({ inspector: true });
-      const summary = buttonNamed(host, 'Summary');
+      try {
+        const host = mount({ inspector: true });
+        const summary = buttonNamed(host, 'Summary');
+        pick('Summary');
+        const controlled = document.getElementById(summary.getAttribute('aria-controls') ?? '');
+        expect(controlled?.getAttribute('data-slot')).toBe('summary-panel');
+        expect(host.querySelectorAll('[aria-label="Session summary"]')).toHaveLength(1);
+        act(() => {
+          buttonNamed(controlled ?? host, 'Email address').click();
+        });
+        expect(host.querySelector('[aria-label="Session summary"]')).toBeNull();
+        expect(summary.getAttribute('aria-expanded')).toBe('false');
+        expect(store.size).toBe(0);
+      } finally {
+        Reflect.deleteProperty(Element.prototype, 'scrollTo');
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      }
+    });
+
+    it('closes the panel when another session is picked', () => {
+      paneWidth = 900;
+      const host = mount();
       pick('Summary');
-      const controlled = document.getElementById(summary.getAttribute('aria-controls') ?? '');
-      expect(controlled?.getAttribute('data-slot')).toBe('summary-panel');
       expect(host.querySelectorAll('[aria-label="Session summary"]')).toHaveLength(1);
-      act(() => {
-        buttonNamed(controlled ?? host, 'Email address').click();
-      });
+      mount({ session: { ...recorded, id: 'sess-2' } });
       expect(host.querySelector('[aria-label="Session summary"]')).toBeNull();
-      expect(summary.getAttribute('aria-expanded')).toBe('false');
-      expect(store.size).toBe(0);
-      Reflect.deleteProperty(Element.prototype, 'scrollTo');
-      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      expect(buttonNamed(host, 'Summary').getAttribute('aria-expanded')).toBe('false');
     });
 
     it('moves the summary between column and panel as the pane is resized', () => {
@@ -716,9 +761,14 @@ describe('SessionDetailView with a transcript', () => {
       vi.stubGlobal(
         'ResizeObserver',
         class {
-          constructor(private readonly onChange: () => void) {}
+          constructor(private readonly onChange: ResizeObserverCallback) {}
           observe(): void {
-            resized = this.onChange;
+            resized = () => {
+              this.onChange(
+                [{ contentRect: { width: paneWidth } } as ResizeObserverEntry],
+                this as unknown as ResizeObserver,
+              );
+            };
           }
           disconnect(): void {
             return undefined;
@@ -740,6 +790,13 @@ describe('SessionDetailView with a transcript', () => {
       expect(slot()).toBeUndefined();
       resize(1400);
       expect(slot()).toBe('summary-column');
+      pick('Summary');
+      resize(1000);
+      pick('Summary');
+      expect(slot()).toBe('summary-panel');
+      resize(1400);
+      resize(1000);
+      expect(slot()).toBeUndefined();
     });
   });
 });

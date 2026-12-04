@@ -115,9 +115,11 @@ function smallPass(text: string, rules: Rule[], out: Hit[]): void {
 const EDGE_SLACK = MASKING_CHUNK_OVERLAP / 2;
 
 // The large pass finds matches longer than the overlap. A match that starts
-// before the next window and may have been cut at this window's end is scanned
-// again in a window that starts where it starts; one that may still be cut
-// there is about as long as the regex input limit, and the scan fails.
+// no later than the next window and may have been cut at this window's end is
+// scanned again in a window that starts where it starts; one that may still be
+// cut there is about as long as the regex input limit, and the scan fails. A
+// hit at the start of a later window may be the tail of an earlier match, so it
+// is left to the window before, which holds that match's start.
 function largePass(text: string, rules: Rule[], out: Hit[]): void {
   const restarts = new Map<number, Set<string>>();
   for (const [start, end] of chunkRanges(
@@ -129,7 +131,8 @@ function largePass(text: string, rules: Rule[], out: Hit[]): void {
       out.push(hit);
       const { span, ruleId } = hit.match;
       const cut = end < text.length && span.end > end - EDGE_SLACK;
-      if (cut && span.start > start && span.start < end - MASKING_CHUNK_OVERLAP) {
+      const tail = start > 0 && span.start === start;
+      if (cut && !tail && span.start <= end - MASKING_CHUNK_OVERLAP) {
         const ids = restarts.get(span.start) ?? new Set<string>();
         ids.add(ruleId);
         restarts.set(span.start, ids);
@@ -233,7 +236,8 @@ function dedupe(findings: MatchResult[]): MatchResult[] {
  * Scans `text` with `rules` for masking. A text over
  * {@link MASKING_CHUNK_LENGTH} characters is scanned in overlapping chunks of
  * that length and again in overlapping windows of up to the regex input limit,
- * so no part of it falls outside a rule's input window or past its match
+ * so no match shorter than about the regex input limit falls outside a rule's
+ * input window, and no part of the text lies past a checked rule's match
  * ceiling. Vault pointers are blanked for one scan and replaced by filler of
  * the same length for a second, and every span is clipped to the text outside
  * them.

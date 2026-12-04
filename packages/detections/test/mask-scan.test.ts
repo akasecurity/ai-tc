@@ -171,6 +171,28 @@ describe('scanForMasking', () => {
     expect(reported?.map((f) => f.span)).toEqual([{ start: 150_001, end: 150_001 + block.length }]);
   });
 
+  it.each([0, 160_000])('masks and reports a long key that starts at window start %i', (at) => {
+    const body = keyBody(3_200);
+    const block = [PEM_BEGIN, ...body].join('\n');
+    const lead = at === 0 ? '' : `${filler(at - 1)}\n`;
+    const text = `${lead}${block}\n\n${filler(500_000 - lead.length - block.length - 2)}`;
+    expect(block.length).toBeGreaterThan(180_000);
+    expect(block.length).toBeLessThan(190_000);
+    const result = scanForMasking(text, RULES);
+    const out = redact(text, result?.redactions ?? []);
+    expect(body.filter((line) => out.includes(line))).toEqual([]);
+    const reported = result?.findings.filter((f) => f.ruleId === 'secrets-infra/ssh-private-key');
+    expect(reported?.map((f) => f.span)).toEqual([{ start: at, end: at + block.length }]);
+  });
+
+  it('masks a key at offset 0 that is about as long as the regex input limit whole', () => {
+    const block = [PEM_BEGIN, ...keyBody(3_400)].join('\n');
+    const text = `${block}\n\n${filler(300_000)}`;
+    expect(block.length).toBeGreaterThan(190_000);
+    expect(block.length).toBeLessThan(200_000);
+    expect(scanForMasking(text, RULES)).toBeNull();
+  });
+
   it('returns null for a match longer than the regex input limit', () => {
     const block = [PEM_BEGIN, ...keyBody(3_700)].join('\n');
     const text = `${filler(50_000)}\n${block}\n\n${filler(100_000)}`;

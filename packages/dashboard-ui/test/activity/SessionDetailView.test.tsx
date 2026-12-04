@@ -1,8 +1,28 @@
+// @vitest-environment jsdom
 import type { ActivitySession } from '@akasecurity/schema';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { act } from 'react';
+import { hydrateRoot } from 'react-dom/client';
+import { renderToStaticMarkup, renderToString } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AuditTimelineView } from '../../src/activity/AuditTimelineView.tsx';
 import { SessionDetailView } from '../../src/activity/SessionDetailView.tsx';
+import { captureNote } from '../../src/activity/transcript/model.ts';
+import {
+  type MountedRoot,
+  mountRoot,
+  renderRoot,
+  unmountMountedRoot,
+} from '../helpers/react-root.ts';
+import {
+  buttonNamed,
+  buttons,
+  finding,
+  hasButton,
+  part,
+  step,
+  turn,
+} from './transcript/fixtures.ts';
 
 // SessionDetailView's "Started"/"Duration" meta lines read `dayLabel` and
 // `durationLabel` the same way SessionListView's row does — but this view had
@@ -51,8 +71,10 @@ function session(over: Partial<ActivitySession> = {}): ActivitySession {
   };
 }
 
-function render(props: Partial<Parameters<typeof SessionDetailView>[0]> = {}) {
-  return renderToStaticMarkup(
+type Props = Parameters<typeof SessionDetailView>[0];
+
+function view(props: Partial<Props> = {}) {
+  return (
     <SessionDetailView
       session={session()}
       isLoading={false}
@@ -60,8 +82,12 @@ function render(props: Partial<Parameters<typeof SessionDetailView>[0]> = {}) {
       renderedAt={Date.parse('2026-07-05T09:00:00.000Z')}
       locale="en-US"
       {...props}
-    />,
+    />
   );
+}
+
+function render(props: Partial<Props> = {}) {
+  return renderToStaticMarkup(view(props));
 }
 
 describe('SessionDetailView measures its Duration meta line against the instant it is handed', () => {
@@ -101,5 +127,351 @@ describe('SessionDetailView measures its Started day label against the instant i
     });
 
     expect(html).toContain('Yesterday');
+  });
+});
+
+describe('SessionDetailView with a transcript', () => {
+  const KEY = 'aka-activity-view';
+  const VIEW_NAMES: Record<string, string> = {
+    audit: 'Audit log',
+    raw: 'Raw',
+    transcript: 'Transcript',
+  };
+  const SOURCE = 'Source: ~/.claude/audit.log';
+  const EVENTS: ActivitySession['events'] = [
+    {
+      id: 'event-1',
+      occurredAt: '2026-07-05T08:00:00.000Z',
+      kind: 'prompt',
+      title: 'An audited prompt',
+      detail: '',
+      tool: null,
+      severity: null,
+      link: null,
+      targetId: null,
+      internal: false,
+      flagged: false,
+      bodyExpired: false,
+    },
+  ];
+  const recorded = session({ events: EVENTS });
+
+  let mounted: MountedRoot;
+  let store: Map<string, string>;
+  let blocked: boolean;
+
+  beforeEach(() => {
+    mounted = mountRoot();
+    store = new Map();
+    blocked = false;
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => {
+        if (blocked) throw new Error('blocked');
+        return store.get(key) ?? null;
+      },
+      setItem: (key: string, value: string) => {
+        if (blocked) throw new Error('blocked');
+        store.set(key, value);
+      },
+    });
+  });
+
+  afterEach(() => {
+    unmountMountedRoot(mounted);
+    vi.unstubAllGlobals();
+    // Drops a choice held in memory by a case whose storage threw.
+    const listener = mountRoot();
+    renderRoot(listener.root, view({ transcript: transcript() }));
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: null }));
+    });
+    unmountMountedRoot(listener);
+  });
+
+  function transcript(
+    over: Partial<NonNullable<Props['transcript']>> = {},
+  ): NonNullable<Props['transcript']> {
+    return {
+      turns: [
+        turn({
+          steps: [
+            step({
+              kind: 'user',
+              parts: [part({ text: 'a recorded prompt' })],
+              findings: [finding()],
+            }),
+          ],
+        }),
+      ],
+      hasMore: false,
+      state: 'ready',
+      loadingMore: false,
+      onLoadMore: () => undefined,
+      onRetry: () => undefined,
+      readWhole: () => Promise.resolve(null),
+      ...over,
+    };
+  }
+
+  function mount(props: Partial<Props> = {}): HTMLDivElement {
+    renderRoot(mounted.root, view({ session: recorded, transcript: transcript(), ...props }));
+    return mounted.host;
+  }
+
+  function pick(name: string): void {
+    act(() => {
+      buttonNamed(mounted.host, name).click();
+    });
+  }
+
+  const control = (host: ParentNode) => host.querySelector('[data-slot="segmented-control"]');
+  const chosen = (host: ParentNode) =>
+    [...(control(host)?.querySelectorAll('[data-state="on"]') ?? [])].map((el) => el.textContent);
+  const region = (host: ParentNode) =>
+    host.querySelector('[role="region"][aria-label="Session transcript"]');
+
+  it('renders as before when no transcript is given', () => {
+    const props: Partial<Props> = { session: recorded };
+    const omitted = render(props);
+    const unset = { ...props, transcript: undefined } as unknown as Partial<Props>;
+    expect(render(unset)).toBe(omitted);
+    store.set(KEY, 'raw');
+
+    renderRoot(mounted.root, view(props));
+    const { host } = mounted;
+    expect(control(host)).toBeNull();
+    expect(region(host)).toBeNull();
+    expect(host.textContent).toContain('Audit log·1 events');
+    expect(host.textContent).toContain(SOURCE);
+    expect(host.querySelector('pre')).toBeNull();
+    pick('View raw events');
+    expect(host.textContent).toContain('Raw events·1 events');
+    expect(host.querySelector('pre')?.textContent).toBe(JSON.stringify(EVENTS, null, 2));
+    expect(host.textContent).toContain(SOURCE);
+    pick('View timeline');
+    expect(host.textContent).toContain('Audit log·1 events');
+    expect(host.querySelector('pre')).toBeNull();
+    expect(store.get(KEY)).toBe('raw');
+  });
+
+  it('opens its three lower regions as before when no transcript is given', () => {
+    const html = render({ session: recorded });
+    const from = html.indexOf('<div class="min-h-0 flex-1 overflow-y-auto');
+    const heading =
+      '<div class="min-h-0 flex-1 overflow-y-auto px-5 py-4.5">' +
+      '<div class="mb-4 flex items-center gap-2 text-label font-semibold uppercase tracking-wider text-text-3">' +
+      'Audit log<span class="text-text-3">·</span>' +
+      '<span class="font-mono text-label font-medium normal-case tracking-normal text-text-3">1 events</span></div>';
+    expect(html.slice(from, from + heading.length)).toBe(heading);
+    const timeline = renderToStaticMarkup(<AuditTimelineView events={EVENTS} locale="en-US" />);
+    const footer =
+      '</div><div class="flex shrink-0 items-center gap-2 border-t border-border px-5 py-2.5 text-xs text-text-3"><svg';
+    expect(html.slice(from + heading.length)).toContain('An audited prompt');
+    expect(html.slice(from + heading.length).startsWith(timeline + footer)).toBe(true);
+    expect(html.slice(0, from).endsWith('</div></div>')).toBe(true);
+  });
+
+  it('reads no stored view and listens for none when no transcript is given', () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const storageListeners = () => add.mock.calls.filter(([type]) => type === 'storage').length;
+    const getItem = vi.spyOn(localStorage, 'getItem');
+    renderRoot(mounted.root, view({ session: recorded }));
+    expect(getItem).not.toHaveBeenCalled();
+    expect(storageListeners()).toBe(0);
+    mount();
+    expect(getItem).toHaveBeenCalled();
+    expect(storageListeners()).toBeGreaterThan(0);
+    add.mockRestore();
+  });
+
+  it('opens on the transcript and remembers another choice', () => {
+    const host = mount();
+    expect(chosen(host)).toEqual(['Transcript']);
+    expect(region(host)?.textContent).toContain('a recorded prompt');
+    expect(buttons(control(host) ?? host).map((b) => b.textContent)).toEqual([
+      'Transcript',
+      'Audit log',
+      'Raw',
+    ]);
+
+    pick('Audit log');
+    expect(chosen(host)).toEqual(['Audit log']);
+    expect(region(host)).toBeNull();
+    expect(host.textContent).toContain('An audited prompt');
+    expect(store.get(KEY)).toBe('audit');
+
+    unmountMountedRoot(mounted);
+    mounted = mountRoot();
+    expect(chosen(mount())).toEqual(['Audit log']);
+
+    pick('Raw');
+    expect(mounted.host.querySelector('pre')?.textContent).toBe(JSON.stringify(EVENTS, null, 2));
+    expect(store.get(KEY)).toBe('raw');
+  });
+
+  it('opens on the transcript when storage throws, and the switch still works', () => {
+    blocked = true;
+    const host = mount();
+    expect(chosen(host)).toEqual(['Transcript']);
+    pick('Raw');
+    expect(chosen(host)).toEqual(['Raw']);
+    expect(host.querySelector('pre')).not.toBeNull();
+  });
+
+  it('keeps its choice when the chosen segment is pressed again', () => {
+    const host = mount();
+    pick('Audit log');
+    pick('Audit log');
+    expect(chosen(host)).toEqual(['Audit log']);
+    expect(store.get(KEY)).toBe('audit');
+  });
+
+  it('names its switch and drops the heading and the raw toggle for it', () => {
+    const host = mount();
+    expect(control(host)?.getAttribute('aria-label')).toBe('Session view');
+    for (const name of ['Transcript', 'Audit log', 'Raw']) {
+      pick(name);
+      expect(host.textContent).not.toContain('1 events');
+      expect(host.textContent).not.toContain('Raw events');
+      expect(hasButton(host, 'View raw events')).toBe(false);
+      expect(hasButton(host, 'View timeline')).toBe(false);
+      expect(host.textContent.includes(SOURCE)).toBe(name !== 'Transcript');
+    }
+  });
+
+  it('keeps the header and the token band whichever view is chosen', () => {
+    const host = mount();
+    for (const name of ['Transcript', 'Audit log', 'Raw']) {
+      pick(name);
+      expect(host.textContent).toContain('Refactor auth');
+      expect(host.textContent).toContain('Working dir');
+      expect(host.textContent).toContain('0 tool calls');
+    }
+  });
+
+  it('gives each view one scrolling region', () => {
+    const host = mount();
+    const scrollers = (el: Element | null): Element[] => {
+      const found: Element[] = [];
+      for (let at = el; at !== null && at !== host; at = at.parentElement) {
+        if (/(^|\s)overflow-y-auto(\s|$)/.test(at.className)) found.push(at);
+      }
+      return found;
+    };
+    expect(scrollers(region(host))).toEqual([region(host)]);
+    expect(region(host)?.contains(control(host))).toBe(false);
+    pick('Raw');
+    expect(scrollers(host.querySelector('pre'))).toHaveLength(1);
+    expect(scrollers(control(host))).toEqual([]);
+  });
+
+  it('passes the session’s source, the locale and the link builder to the transcript', () => {
+    const linkHref = vi.fn(() => '/findings/1');
+    const host = mount({
+      session: session({ harness: 'cursor' }),
+      locale: 'de-DE',
+      linkHref,
+      transcript: transcript({
+        turns: Array.from({ length: 1001 }, (_, i) =>
+          turn({
+            id: `t${String(i)}`,
+            steps: [step({ id: `s${String(i)}`, kind: 'user', parts: [part()] })],
+          }),
+        ).concat(turn({ id: 'f', steps: [step({ id: 'f', findings: [finding()] })] })),
+      }),
+    });
+    expect(region(host)?.textContent).toContain(captureNote('cursor'));
+    expect(host.querySelector('[data-turn-id="t1000"]')?.getAttribute('aria-label')).toBe(
+      'Turn 1.001',
+    );
+    expect(region(host)?.querySelector('a')?.getAttribute('href')).toBe('/findings/1');
+  });
+
+  it('summarises the session in the transcript view only', () => {
+    const summaryShown = (host: ParentNode) => hasButton(host, 'Session summary');
+    const host = mount();
+    expect(summaryShown(host)).toBe(true);
+    pick('Audit log');
+    expect(summaryShown(host)).toBe(false);
+    pick('Raw');
+    expect(summaryShown(host)).toBe(false);
+    pick('Transcript');
+    expect(summaryShown(host)).toBe(true);
+  });
+
+  it('puts the summary beside the transcript only when asked', () => {
+    const column = (host: ParentNode) => host.querySelector('aside[aria-label="Session summary"]');
+    expect(column(mount())).toBeNull();
+    const host = mount({ summaryBeside: true });
+    expect(column(host)).not.toBeNull();
+    pick('Audit log');
+    expect(column(host)).toBeNull();
+  });
+
+  it('starts another session’s transcript at its top', () => {
+    const host = mount();
+    const before = region(host);
+    mount();
+    expect(region(host)).toBe(before);
+    mount({ session: session({ id: 'sess-2' }) });
+    expect(region(host)).not.toBe(before);
+  });
+
+  it('says the transcript is shown only while it is the chosen view', () => {
+    const hidden = vi.fn();
+    const onShown = vi.fn(() => hidden);
+    store.set(KEY, 'audit');
+    mount({ transcript: transcript({ onShown }) });
+    pick('Raw');
+    expect(onShown).not.toHaveBeenCalled();
+    pick('Transcript');
+    expect(onShown).toHaveBeenCalledTimes(1);
+    expect(hidden).not.toHaveBeenCalled();
+    pick('Audit log');
+    expect(hidden).toHaveBeenCalledTimes(1);
+    expect(onShown).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['audit', 0],
+    ['raw', 0],
+    ['transcript', 1],
+  ])(
+    'says the transcript is shown after hydrating only when %s is the stored view',
+    (mode, times) => {
+      const onShown = vi.fn(() => () => undefined);
+      store.set(KEY, mode);
+      const element = view({ session: recorded, transcript: transcript({ onShown }) });
+      const host = document.createElement('div');
+      host.innerHTML = renderToString(element);
+      document.body.append(host);
+      let hydrated: ReturnType<typeof hydrateRoot> | undefined;
+      act(() => {
+        hydrated = hydrateRoot(host, element);
+      });
+      expect(onShown).toHaveBeenCalledTimes(times);
+      expect(chosen(host)).toEqual([VIEW_NAMES[mode]]);
+      act(() => {
+        hydrated?.unmount();
+      });
+      host.remove();
+    },
+  );
+
+  it('shares the choice between two views on one page', () => {
+    renderRoot(
+      mounted.root,
+      <>
+        <div data-view="pane">{view({ transcript: transcript() })}</div>
+        <div data-view="inspector">{view({ transcript: transcript() })}</div>
+      </>,
+    );
+    const [pane, inspector] = [...mounted.host.querySelectorAll('[data-view]')];
+    if (pane === undefined || inspector === undefined) throw new Error('two views expected');
+    act(() => {
+      buttonNamed(inspector, 'Audit log').click();
+    });
+    expect(chosen(pane)).toEqual(['Audit log']);
+    expect(chosen(inspector)).toEqual(['Audit log']);
   });
 });

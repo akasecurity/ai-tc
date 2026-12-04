@@ -65,7 +65,9 @@ export interface PolicyScriptSandboxHandle extends PolicyScriptSandbox {
  * clock, since the call waits for it, and the sandbox's own instruction and memory budgets.
  */
 export function createPolicyScriptSandbox(
-  options: Pick<SandboxOptions, 'workerUrl' | 'wasmUrl' | 'limits' | 'pool'> & {
+  options: Pick<SandboxOptions, 'workerUrl' | 'wasmUrl' | 'limits'> & {
+    /** The one pool bound a test may change: how long a worker built from source may take to start. */
+    pool?: Pick<NonNullable<SandboxOptions['pool']>, 'startupTimeoutMs'>;
     sandbox?: Sandbox;
   } = {},
 ): PolicyScriptSandboxHandle {
@@ -85,7 +87,9 @@ export function createPolicyScriptSandbox(
         startupTimeoutMs: SANDBOX_START_MS,
         burnedShare: BURNED_SHARE,
         starvedAfter: STARVED_AFTER,
-        ...options.pool,
+        ...(options.pool?.startupTimeoutMs === undefined
+          ? {}
+          : { startupTimeoutMs: options.pool.startupTimeoutMs }),
       },
       ...(workerUrl === undefined ? {} : { workerUrl }),
       ...(wasmUrl === undefined ? {} : { wasmUrl }),

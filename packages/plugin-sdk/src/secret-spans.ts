@@ -1,11 +1,15 @@
 import type { MatchResult } from '@akasecurity/detections';
-import { scan } from '@akasecurity/detections';
+import {
+  clipShieldedFindings,
+  dropShieldedFindings,
+  scanForMasking,
+} from '@akasecurity/detections';
 import type { DetectionCategory, Rule } from '@akasecurity/schema';
 
 import type { BoundedScanRequest, GuardedScanner, GuardedScanPartition } from './guarded-scan.ts';
 import { createGuardedScanner } from './guarded-scan.ts';
 import { ISOLATED_SCAN_BUDGET_MS, ISOLATED_START_BUDGET_MS } from './isolated-scan.ts';
-import { dropShieldedFindings, shieldPointers } from './pointer-shield.ts';
+import { shieldPointers } from './pointer-shield.ts';
 import { bundledDetections } from './rule-packs.ts';
 import { ruleProbeKey } from './rule-quarantine.ts';
 
@@ -33,8 +37,15 @@ function bundledSecretRules(): Rule[] {
   return secretRulesCache;
 }
 
-/** Overlapping matches merged into disjoint spans, in text order. */
-export function disjointSecretSpans(text: string, matches: readonly MatchResult[]): SecretSpan[] {
+/**
+ * Overlapping matches merged into disjoint spans, in text order. With
+ * `valued`, a span names a value only when a match in it covers it whole.
+ */
+export function disjointSecretSpans(
+  text: string,
+  matches: readonly MatchResult[],
+  valued?: ReadonlySet<MatchResult>,
+): SecretSpan[] {
   const sorted = matches
     .filter((m) => m.span.start >= 0 && m.span.end <= text.length && m.span.start < m.span.end)
     .sort((a, b) => a.span.start - b.span.start || b.span.end - a.span.end);
@@ -49,7 +60,10 @@ export function disjointSecretSpans(text: string, matches: readonly MatchResult[
     groups.push({ start: match.span.start, end: match.span.end, first: match, members: [match] });
   }
   return groups.map(({ start, end, first, members }) => {
-    const covering = members.find((m) => m.span.start === start && m.span.end === end);
+    const covering = members.find(
+      (m) =>
+        m.span.start === start && m.span.end === end && (valued === undefined || valued.has(m)),
+    );
     const named = covering ?? first;
     return {
       start,
@@ -67,9 +81,17 @@ export function disjointSecretSpans(text: string, matches: readonly MatchResult[
  * the scan fails.
  */
 export function findSecretSpans(text: string): SecretSpan[] {
-  const shielded = shieldPointers(text);
-  const matches = dropShieldedFindings(scan(shielded.text, bundledSecretRules()), shielded.spans);
-  return disjointSecretSpans(text, matches);
+  return scanAllOf(text, bundledSecretRules());
+}
+
+// Every secret span in `text`, however long it is; see scanForMasking. Only a
+// whole finding names a value: a piece a pointer split off and a match cut at a
+// chunk edge are masked without one.
+function scanAllOf(text: string, rules: Rule[]): SecretSpan[] {
+  const scanned = scanForMasking(text, rules);
+  if (scanned === null) throw new Error('secret scan could not cover the whole text');
+  const valued = new Set(scanned.findings);
+  return disjointSecretSpans(text, [...scanned.redactions, ...scanned.findings], valued);
 }
 
 /**
@@ -125,18 +147,19 @@ export function createSecretSpanScanner(
   let guarded: GuardedScanner | undefined;
   return {
     async find(text) {
-      const shielded = shieldPointers(text);
-      let matches: MatchResult[];
       if (partition.unverified.length === 0) {
-        matches = scan(shielded.text, partition.verified);
-      } else {
-        // A bounded scan never quarantines, so the verdict store is never written.
-        guarded ??= createGuardedScanner(partition, NO_VERDICT_STORE);
-        const outcome = await guarded.scanBounded(shielded.text, undefined, bound);
-        if (outcome.status !== 'ok') throw new Error(`secret scan ${outcome.status}`);
-        matches = outcome.findings;
+        return scanAllOf(text, partition.verified);
       }
-      return disjointSecretSpans(text, dropShieldedFindings(matches, shielded.spans));
+      const shielded = shieldPointers(text);
+      // A bounded scan never quarantines, so the verdict store is never written.
+      guarded ??= createGuardedScanner(partition, NO_VERDICT_STORE);
+      const outcome = await guarded.scanBounded(shielded.text, undefined, bound);
+      if (outcome.status !== 'ok') throw new Error(`secret scan ${outcome.status}`);
+      return disjointSecretSpans(
+        text,
+        clipShieldedFindings(outcome.findings, shielded.spans, text),
+        new Set(dropShieldedFindings(outcome.findings, shielded.spans)),
+      );
     },
     async close() {
       await guarded?.close();

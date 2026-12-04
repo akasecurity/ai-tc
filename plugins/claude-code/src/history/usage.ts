@@ -36,6 +36,7 @@ import {
   scopeKeyMemo,
   sessionCommitEvents,
   sessionRootScopeKey,
+  TARGET_SCAN_MAX_CHARS,
   toolCallScopeKey,
   truncateTarget,
   withBilling,
@@ -319,14 +320,16 @@ export async function reconcileSessionToolCalls(
     // Scan the salient input ONCE → the masked target (Layer 2a, queryable "which
     // WebFetch / which Bash") plus the per-secret findings (Layer 2b). scanText is
     // fail-secure: a scan failure over-redacts and yields no findings, never leaks.
-    // Mask the FULL raw target, THEN size-cap the masked value: masking first
-    // guarantees any secret is redacted whole before truncation, so a secret can't
-    // straddle the cap and leak an unmasked prefix.
+    // Mask the first TARGET_SCAN_MAX_CHARS of the target, THEN size-cap the
+    // masked value: masking first redacts a secret whole before truncation, so a
+    // secret can't straddle the cap and leak an unmasked prefix. Nothing past the
+    // scan limit is scanned or recorded as a finding.
     let inspections: ToolCallInspectionInput[] = [];
     if (tc.target !== undefined) {
       const { masked, findings } = scanText(tc.target, ruleVersions, {
         locate: true,
         features: {},
+        scanLimit: TARGET_SCAN_MAX_CHARS,
       });
       if (masked !== '') attributes.target = truncateTarget(masked);
       // actionTaken = 'log': these are observed post-hoc from the transcript, not

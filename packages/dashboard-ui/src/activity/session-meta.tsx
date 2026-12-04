@@ -218,7 +218,9 @@ export function TokenBand({
         </span>
         <span className="inline-flex items-center gap-1.5 text-ui">
           <BoltIcon aria-hidden focusable={false} className="size-3.5 text-primary" />
-          <b className="font-semibold tabular-nums text-primary">{cacheHitPct(session.tokens)}%</b>
+          <b className="font-semibold tabular-nums text-primary">
+            {formatNumber(cacheHitPct(session.tokens), locale)}%
+          </b>
           <span className="text-text-3">cache</span>
         </span>
         {/* Estimated cost — DERIVED at read time from the token report (token

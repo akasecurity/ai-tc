@@ -53,6 +53,7 @@ import {
   ACTIVITY_VIEW_MODES,
   type ActivityViewMode,
   isActivityViewMode,
+  subscribeNothing,
   useActivityDetailsOpen,
   useActivitySummaryOpen,
   useActivityViewMode,
@@ -108,11 +109,9 @@ function useWideEnough(
 }
 
 /** The first 8 and last 7 characters of a long id. */
-export function shortId(id: string): string {
+function shortId(id: string): string {
   return id.length > 16 ? `${id.slice(0, 8)}…${id.slice(-7)}` : id;
 }
-
-const subscribeNothing = (): (() => void) => () => undefined;
 
 function clipboardOf(): Clipboard | undefined {
   return (navigator as Partial<Navigator>).clipboard;
@@ -389,7 +388,7 @@ function ToggleButton({
   children,
 }: {
   open: boolean;
-  controls: string;
+  controls: string | undefined;
   onToggle: () => void;
   children: ReactNode;
 }) {
@@ -538,7 +537,7 @@ export function CompactSessionDetail({
             <div ref={setStripSlot} className="flex h-7 min-w-48 flex-1 items-center" />
             <ToggleButton
               open={summaryOpen}
-              controls={summaryId}
+              controls={summaryOpen ? summaryId : undefined}
               onToggle={() => {
                 if (wide === true) setStoredSummary(!summaryOpen);
                 else setPanelOpen(!summaryOpen);

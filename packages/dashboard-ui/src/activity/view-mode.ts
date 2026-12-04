@@ -60,7 +60,7 @@ function storedChoice<T extends string>(
   return () => [useSyncExternalStore(subscribe, read, serverValue), store];
 }
 
-const subscribeNothing = (): (() => void) => () => undefined;
+export const subscribeNothing = (): (() => void) => () => undefined;
 
 /**
  * False while hydrating, when the mode is the server's default rather than the

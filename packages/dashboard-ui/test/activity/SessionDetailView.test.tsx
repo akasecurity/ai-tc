@@ -698,6 +698,7 @@ describe('SessionDetailView with a transcript', () => {
       const host = mount();
       const summary = buttonNamed(host, 'Summary');
       expect(host.querySelector('[aria-label="Session summary"]')).toBeNull();
+      expect(summary.hasAttribute('aria-controls')).toBe(false);
       pick('Summary');
       expect(summary.getAttribute('aria-expanded')).toBe('true');
       const controlled = document.getElementById(summary.getAttribute('aria-controls') ?? '');

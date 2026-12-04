@@ -501,11 +501,12 @@ const SESSION_ROOT = `event_type = 'session'`;
 // own capture status on every load whether or not the user ever typed anything
 // — so none of the three alone makes a session worth listing. Correlates on
 // the outer `audit_events` row; served by idx_audit_session (root_session_id,
-// started_at).
+// started_at). The stats counters judge "active" and "live" by the same kinds.
+const BOOKKEEPING_KINDS = `('hook', 'config_scan', 'capture_status')`;
 const HAS_ACTIVITY = `EXISTS (
   SELECT 1 FROM audit_events c
   WHERE c.root_session_id = audit_events.id
-    AND c.event_type NOT IN ('hook', 'config_scan', 'capture_status'))`;
+    AND c.event_type NOT IN ${BOOKKEEPING_KINDS})`;
 
 /**
  * Activity read views over the local `audit_events` store. Runs the
@@ -525,8 +526,10 @@ export class SqliteActivityRepository implements ActivityReadPort {
     const window = todayWindow(tz ?? defaultTimeZone(), this.now());
     const { startMs, endMs } = window;
 
-    // Sessions active today: started today, or with a recorded event today, so
-    // a session running since yesterday counts. Only sessions with real
+    // Sessions active today: started today, or with a non-bookkeeping event
+    // that started or ended today, so a session running since yesterday counts,
+    // and so does one whose only work today is a tool call that crossed
+    // midnight. The arms match liveNow's, so a live session is always active. Only sessions with real
     // activity — background `claude` launches record a root (plus
     // hook/config-scan bookkeeping) and nothing else, and would otherwise
     // dominate the count on stores where they outnumber real work. The roots
@@ -541,9 +544,13 @@ export class SqliteActivityRepository implements ActivityReadPort {
                UNION
                SELECT root_session_id FROM audit_events INDEXED BY idx_audit_started_at
                 WHERE started_at >= ? AND started_at < ?
-                  AND event_type NOT IN ('hook', 'config_scan', 'capture_status'))
+                  AND event_type NOT IN ${BOOKKEEPING_KINDS}
+               UNION
+               SELECT root_session_id FROM audit_events INDEXED BY idx_audit_ended_at
+                WHERE ended_at >= ? AND ended_at < ?
+                  AND event_type NOT IN ${BOOKKEEPING_KINDS})
              AND ${HAS_ACTIVITY}`,
-      [startMs, endMs, startMs, endMs],
+      [startMs, endMs, startMs, endMs, startMs, endMs],
     );
 
     // liveNow — open sessions still recently active (tz-independent, no day
@@ -579,17 +586,10 @@ export class SqliteActivityRepository implements ActivityReadPort {
     // same name. The indexes named are ones every open store carries, since
     // opening runs the migrations, so the hard requirement `INDEXED BY`
     // introduces is already met; activity-probe-plans.test.ts pins the plan.
-    // The two descendant branches below exclude `capture_status` for the same
-    // reason HAS_ACTIVITY does, and the exclusion has to be made in both or
-    // they disagree about one session: a browser tab relays a status on every
-    // load and again on unload whether or not anyone typed, so the unload
-    // report alone re-armed a thirty-minute "live" window for a session
-    // `listSessions({ excludeEmpty: true })` and `sessionsToday` both leave
-    // out — the Activity page then read "Live now: 1" with no matching row in
-    // the list beneath it. Only this kind, not all three HAS_ACTIVITY names:
-    // `hook` and `config_scan` carry the same asymmetry on `main` and are a
-    // separate question, while capture status is the first of the three that
-    // fires with no user activity at all.
+    // The two descendant branches exclude the bookkeeping kinds, as
+    // sessionsToday's do: otherwise a hook or a tab's capture status alone
+    // keeps a session live that the count beside it and the list beneath it
+    // both leave out.
     const liveThreshold = this.now() - LIVE_ACTIVITY_WINDOW_MS;
     const liveNow = countScalar(
       this.db,
@@ -599,10 +599,10 @@ export class SqliteActivityRepository implements ActivityReadPort {
                SELECT id FROM audit_events WHERE event_type = 'session' AND started_at >= ?
                UNION
                SELECT root_session_id FROM audit_events INDEXED BY idx_audit_started_at
-                WHERE started_at >= ? AND event_type <> 'capture_status'
+                WHERE started_at >= ? AND event_type NOT IN ${BOOKKEEPING_KINDS}
                UNION
                SELECT root_session_id FROM audit_events INDEXED BY idx_audit_ended_at
-                WHERE ended_at >= ? AND event_type <> 'capture_status')`,
+                WHERE ended_at >= ? AND event_type NOT IN ${BOOKKEEPING_KINDS})`,
       [liveThreshold, liveThreshold, liveThreshold],
     );
 

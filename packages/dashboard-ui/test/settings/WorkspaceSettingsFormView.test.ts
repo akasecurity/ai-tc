@@ -529,7 +529,8 @@ describe('stale grant enables the one-save re-consent', () => {
     // hidden by default and every assertion here stays green.
     const staleRow = html.slice(0, html.indexOf('data-slot="vault-stale-notice"'));
     const rowOpen = staleRow.lastIndexOf('<details');
-    expect(staleRow.slice(rowOpen, staleRow.indexOf('>', rowOpen) + 1)).toContain('open');
+    // Not inside a collapsed disclosure: no <details> encloses it.
+    expect(rowOpen === -1 || staleRow.slice(rowOpen).includes('</details>')).toBe(true);
     // And the collapsed SUMMARY carries the contradiction too, because the row
     // otherwise reads "Allow vaulting" on a machine where vaulting is paused.
     expect(html).toContain('data-slot="row-alert"');
@@ -641,7 +642,8 @@ describe('stale history-sync grant', () => {
     // Same collapsed-<details> trap as the vault case: rendered is not visible.
     const staleRow = html.slice(0, html.indexOf('data-slot="history-sync-stale-notice"'));
     const rowOpen = staleRow.lastIndexOf('<details');
-    expect(staleRow.slice(rowOpen, staleRow.indexOf('>', rowOpen) + 1)).toContain('open');
+    // Not inside a collapsed disclosure: no <details> encloses it.
+    expect(rowOpen === -1 || staleRow.slice(rowOpen).includes('</details>')).toBe(true);
     expect(html).toContain(HISTORY_SYNC_STALE_BADGE);
     // THE FAIL-OPEN GUARD. The submit handler asserts whatever this row is
     // seeded with, so a stale grant seeded 'Shared' would let a user who came to
@@ -1470,7 +1472,8 @@ describe('stale web-chat grant', () => {
     // children, so the notice has to sit in a row the browser has opened.
     const staleRow = html.slice(0, html.indexOf('data-slot="web-chat-stale-notice"'));
     const rowOpen = staleRow.lastIndexOf('<details');
-    expect(staleRow.slice(rowOpen, staleRow.indexOf('>', rowOpen) + 1)).toContain('open');
+    // Not inside a collapsed disclosure: no <details> encloses it.
+    expect(rowOpen === -1 || staleRow.slice(rowOpen).includes('</details>')).toBe(true);
     expect(html).toContain(WEB_CHAT_STALE_BADGE);
     // THE FAIL-OPEN GUARD, the same one the history-sync row carries. The
     // submit handler sends whatever this row is seeded with, so a stale grant
@@ -1603,11 +1606,11 @@ describe('WorkspaceSettingsFormView width ownership', () => {
 
   it('reads the ROOT, not an inner element that legitimately sets a width', () => {
     // Without this the pin is only as good as the locator: an inner element
-    // carrying `w-20` (the retain-days field) would satisfy the assertion above
+    // carrying `w-24` (the retain-days field) would satisfy the assertion above
     // in the reverse direction — it would fail — but a locator that drifted to
     // some OTHER inner element with no width would pass it vacuously forever.
-    expect(VIEW_SOURCE).toMatch(/\bw-20\b/); // the decoy is really in this file
-    expect(rootClassName()).not.toContain('w-20');
+    expect(VIEW_SOURCE).toMatch(/\bw-24\b/); // the decoy is really in this file
+    expect(rootClassName()).not.toContain('w-24');
     expect(rootClassName()).toContain('flex-col'); // and the root is what we got
   });
 });

@@ -20,6 +20,7 @@ export * from './credential-status.ts';
 export * from './detection.ts';
 export * from './detection-build.ts';
 export * from './egress-extraction.ts';
+export * from './enrollment.ts';
 export * from './event.ts';
 export * from './exception.ts';
 export * from './exception-action.ts';

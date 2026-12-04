@@ -253,6 +253,10 @@ export interface DataGateway {
   // dimension, never the audit fact.
   facets(): Promise<InventoryFacets>;
   getPolicyBundle(): Promise<PolicyBundle>;
+  // The policies this machine holds on its own, before an organization's are merged over them: the
+  // least a policy script may lower a finding to. A gateway that merges nothing leaves it out, and
+  // a runtime that finds it missing holds the fixed action as the floor.
+  getLocalPolicyBundle?(): Promise<PolicyBundle>;
   // Atomically claim one use of a detection-exception grant. True means the
   // grant applies to this capture. Unlike everything else on this port this is
   // fail-SECURE, not fail-open: false — or a throw, which callers must treat

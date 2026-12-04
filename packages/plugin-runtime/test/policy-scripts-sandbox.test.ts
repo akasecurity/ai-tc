@@ -120,7 +120,8 @@ describe('policy scripts in the real sandbox', () => {
     expect(action).toBe('block');
     expect(decisions).toHaveLength(40);
     expect(decisions?.every((d) => d.result === 'sandbox_unavailable')).toBe(true);
-    expect(elapsedMs).toBeLessThan(2_000);
+    // The step's own bound (the start allowance and the script time), not just the host's deadline.
+    expect(elapsedMs).toBeLessThan(1_200);
   });
 
   it('applies the fixed policy when no worker can start, and tries once for the whole capture', async () => {

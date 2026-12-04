@@ -10,6 +10,7 @@ import type {
   ExceptedHit,
   ExceptionBundleEntry,
   PolicyScriptContext,
+  PolicyScriptDecision,
   Rule,
   SourceTool,
   Span,
@@ -56,7 +57,7 @@ import { dropShieldedFindings, shieldPointers } from './pointer-shield.ts';
 import type { PolicyResolver } from './policy-resolver.ts';
 import { createPolicyResolver, lowerFabricatedBlock } from './policy-resolver.ts';
 import type { PolicyScriptOptions, PolicyScripts, ScriptAnswer } from './policy-scripts/index.ts';
-import { loadPolicyScripts } from './policy-scripts/index.ts';
+import { clampAction, loadPolicyScripts, openScriptHealth } from './policy-scripts/index.ts';
 import { safeMaskedMatch } from './raw-egress.ts';
 import { registerBundledPacks } from './rule-packs.ts';
 import { filterUnsafeRules, ruleProbeKey } from './rule-quarantine.ts';
@@ -271,6 +272,15 @@ function readRemainingMs(largeInput: LargeInputScanOptions): number | undefined 
   }
 }
 
+// The stronger of two floors, either of which may be absent.
+function strongestOf(
+  a: ActionTaken | undefined,
+  b: ActionTaken | undefined,
+): ActionTaken | undefined {
+  if (a === undefined || b === undefined) return a ?? b;
+  return strongerAction(a, b);
+}
+
 // A process that runs many hooks can keep ONE scanner across the runtimes it
 // creates, so a ruleset with a worker behind it starts that worker once rather
 // than for every hook. Off by default: a hook process exits with its runtime.
@@ -392,6 +402,13 @@ export function createPluginRuntime(
   let bundleExceptions: ExceptionBundleEntry[] = [];
   let bundleAllowRules: AllowRuleBundleEntry[] = [];
   let policyScripts: PolicyScripts | undefined;
+  let lockedCategories: ReadonlySet<string> = new Set();
+  // What this machine holds on its own, which a script may not lower below. `undefined` is a floor
+  // that could not be read, and then nothing may be lowered at all.
+  let localFloor: PolicyResolver | null | undefined;
+  // What each finding's enforcing script, or its fallback, made of the fixed action. Set before
+  // exceptions are read, so everything after it resolves the same action.
+  const scriptOutcomes = new WeakMap<MatchResult, ActionTaken>();
   let initialized = false;
   // The bundle's enforcement decisions, read through the one shared resolver
   // (see policy-resolver.ts) and rebuilt wholesale in ensureInitialized, so a
@@ -405,6 +422,18 @@ export function createPluginRuntime(
     customKeywords: [],
     fetchedAt: '',
   });
+
+  // The floor the machine holds on its own: null where the gateway merges nothing over it, and
+  // undefined where it should have one and could not give it.
+  async function readLocalFloor(): Promise<PolicyResolver | null | undefined> {
+    if (opts?.policyScripts === undefined || gateway.getLocalPolicyBundle === undefined)
+      return null;
+    try {
+      return createPolicyResolver(await gateway.getLocalPolicyBundle());
+    } catch {
+      return undefined;
+    }
+  }
 
   // The scanner for this ruleset: new, or the kept one when this process keeps
   // scanners and the ruleset, the gateway, the scanner factory, the scan options,
@@ -529,8 +558,15 @@ export function createPluginRuntime(
     scanner = await scannerFor(verified, unverified);
     bundleExceptions = bundle.exceptions ?? [];
     bundleAllowRules = bundle.allowRules ?? [];
+    lockedCategories = new Set(bundle.lockedCategories ?? []);
+    localFloor = await readLocalFloor();
     policyScripts =
-      opts?.policyScripts === undefined ? undefined : loadPolicyScripts(bundle, opts.policyScripts);
+      opts?.policyScripts === undefined
+        ? undefined
+        : loadPolicyScripts(bundle, {
+            ...opts.policyScripts,
+            health: opts.policyScripts.health ?? openScriptHealth(dataDir),
+          });
     // Raise-only, over the one enforcement ladder: an organization can tighten
     // what happens where masking is impossible and can never loosen it. Absent
     // on the bundle leaves the device's own setting in force.
@@ -610,6 +646,13 @@ export function createPluginRuntime(
     return lowerFabricatedBlock(action, finding);
   }
 
+  // The fixed policy's action for a finding, or what its enforcing script made of it. This is the
+  // one place a script's answer enters a decision: what follows (a block rule, the redact
+  // fallback, the ceiling, an exception) reads it as it reads the fixed policy.
+  function appliedActionFor(finding: MatchResult): ActionTaken {
+    return scriptOutcomes.get(finding) ?? policyActionFor(finding);
+  }
+
   // The action that applies to ONE finding: an excepted finding's action is
   // 'allow' — its grant was already consumed — and every other finding resolves
   // through its own rule/category policy. This is per-finding, unlike `decide`'s
@@ -638,7 +681,7 @@ export function createPluginRuntime(
     // 'redact'; a downgrade recorded that way would be worse still, claiming a
     // masking that never happened while the raw value went through.
     return resolveEnforcedAction(
-      blockRules?.has(finding.ruleId) ? 'block' : policyActionFor(finding),
+      blockRules?.has(finding.ruleId) ? 'block' : appliedActionFor(finding),
       {
         policyMode,
         redactFallback,
@@ -779,7 +822,7 @@ export function createPluginRuntime(
       if (ENFORCEMENT_CEILING_ENABLED && policyMode === 'warn') return { excepted, exceptionIds };
       const enforced = findings.filter((f) => {
         if (blockRules?.has(f.ruleId)) return true;
-        const action = policyActionFor(f);
+        const action = appliedActionFor(f);
         return action === 'block' || action === 'redact';
       });
       // A grant spends a use, so it applies only where something is enforced. An
@@ -1006,10 +1049,67 @@ export function createPluginRuntime(
           answered.push({ finding, answer, fixed });
         }
       }
+      policyScripts.finish();
       return answered;
     } catch {
       return [];
     }
+  }
+
+  // A script's message as the developer reads it: plain text on one line, within its limit, and only
+  // where the script warned, redacted or blocked and the finding is warned, redacted or blocked.
+  function shownMessage(message: string, said: ActionTaken, applied: ActionTaken): string[] {
+    const shown = (action: ActionTaken): boolean =>
+      action === 'warn' || action === 'redact' || action === 'block';
+    if (!shown(said) || !shown(applied)) return [];
+    const plain = message
+      .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, POLICY_SCRIPT_LIMITS.messageChars);
+    return plain === '' ? [] : [plain];
+  }
+
+  // Which script decides each finding, and what its answer, or its attachment's fallback, comes to
+  // once the host has held it to the least it allows. Of the enforcing scripts attached to a
+  // finding the one attached to its rule decides, else the first in the bundle; the others, and
+  // every shadow script, are only recorded.
+  function settlePolicyScripts(
+    answered: { finding: MatchResult; answer: ScriptAnswer; fixed: ActionTaken }[],
+  ): SettledScript[] {
+    const settled: SettledScript[] = answered.map((item) => ({
+      ...item,
+      decides: false,
+      clamped: false,
+    }));
+    const byFinding = new Map<MatchResult, SettledScript[]>();
+    for (const item of settled) {
+      byFinding.set(item.finding, [...(byFinding.get(item.finding) ?? []), item]);
+    }
+    for (const [finding, items] of byFinding) {
+      const enforcing = items.filter((item) => item.answer.enforcing);
+      const chosen = enforcing.find((item) => item.answer.byRule) ?? enforcing[0];
+      if (chosen === undefined) continue;
+      const { answer, fixed } = chosen;
+      const outcome = clampAction({
+        asked:
+          answer.result === 'decided' && answer.scriptAction
+            ? answer.scriptAction
+            : answer.fallback,
+        fixed,
+        category: finding.category,
+        mayLower: answer.mayLower && localFloor !== undefined,
+        locked: lockedCategories,
+        floor: strongestOf(
+          opts?.policyScripts?.floor?.(finding),
+          localFloor?.actionFor(finding.ruleId, finding.category),
+        ),
+      });
+      chosen.decides = true;
+      chosen.clamped = outcome.clamped;
+      scriptOutcomes.set(finding, outcome.action);
+    }
+    return settled;
   }
 
   // The shared scan → exception match → decide → ledger pipeline behind both
@@ -1068,7 +1168,9 @@ export function createPluginRuntime(
       }
       const unshielded = dropShieldedFindings(matched, shielded.spans);
       const findings = variableNames ? withVariableNames(unshielded, shielded.text) : unshielded;
-      const scriptAnswers = await answerPolicyScripts(findings, scriptCall, rewritable);
+      const scriptAnswers = settlePolicyScripts(
+        await answerPolicyScripts(findings, scriptCall, rewritable),
+      );
       const fpCache = new Map<MatchResult, string>();
       const { excepted, exceptionIds } = await applyExceptions(
         findings,
@@ -1077,19 +1179,35 @@ export function createPluginRuntime(
         shielded.text,
       );
       const decision = decide(findings, text, excepted, rewritable);
-      const scriptDecisions = scriptAnswers.map(({ finding, answer, fixed }) => ({
-        ...answer,
-        mode: 'shadow' as const,
-        fixedAction: fixed,
-        finalAction: actionForFinding(finding, excepted, rewritable),
-        clamped: false,
-      }));
+      const scriptDecisions: PolicyScriptDecision[] = scriptAnswers.map(
+        ({ finding, answer, fixed, decides, clamped }) => ({
+          scriptId: answer.scriptId,
+          version: answer.version,
+          ruleId: answer.ruleId,
+          mode: decides ? 'enforcing' : 'shadow',
+          result: answer.result,
+          ...(answer.scriptAction === undefined ? {} : { scriptAction: answer.scriptAction }),
+          fixedAction: fixed,
+          finalAction: actionForFinding(finding, excepted, rewritable),
+          clamped,
+        }),
+      );
       if (scriptDecisions.length > 0) {
         const kept = scriptDecisions.slice(0, POLICY_SCRIPT_LIMITS.decisionsPerCapture);
         decision.policyScripts = kept;
         if (kept.length < scriptDecisions.length) {
           decision.policyScriptsDropped = scriptDecisions.length - kept.length;
         }
+        const messages = scriptAnswers.flatMap(({ finding, answer, decides }) =>
+          decides && answer.result === 'decided' && answer.message !== undefined
+            ? shownMessage(
+                answer.message,
+                answer.scriptAction ?? 'allow',
+                actionForFinding(finding, excepted, rewritable),
+              )
+            : [],
+        );
+        if (messages.length > 0) decision.policyScriptMessages = [...new Set(messages)];
       }
       const ruleNames = ruleNamesOf(findings);
       if (ruleNames !== undefined) decision.ruleNames = ruleNames;
@@ -1626,6 +1744,15 @@ export interface CaptureOptions extends DecisionOptions {
   // without the mark. `truncatedFrom` is the length of the text a caller cut
   // `text` from before handing it here.
   forward?: { maxChars: number; truncatedFrom?: number };
+}
+
+// One script's answer for a finding, with whether it decided the finding and was held back.
+interface SettledScript {
+  finding: MatchResult;
+  answer: ScriptAnswer;
+  fixed: ActionTaken;
+  decides: boolean;
+  clamped: boolean;
 }
 
 // What a policy script is told about the call a capture came from.

@@ -117,16 +117,6 @@ describe('policy scripts in shadow mode', () => {
     ]);
   });
 
-  it('runs a script that is marked enforcing as shadow until enforcement exists', async () => {
-    const { action, decisions } = await capture(
-      bundleWith([signedEntry(ALLOW, { mode: 'enforcing' })]),
-    );
-    expect(action).toBe('block');
-    expect(decisions).toMatchObject([
-      { mode: 'shadow', scriptAction: 'allow', finalAction: 'block' },
-    ]);
-  });
-
   it('decides on a category attachment', async () => {
     const entry = signedEntry('function run() { return { action: "log" }; }', {
       attachments: [{ target: { category: 'secret' }, fallback: 'block', mayLower: true }],

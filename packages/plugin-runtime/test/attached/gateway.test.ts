@@ -95,7 +95,9 @@ const PORT_METHODS = [
 
 // If the port gains a method that is not in PORT_METHODS, `Missing` stops being
 // `never` and this line fails to compile.
-type Missing = Exclude<keyof DataGateway, (typeof PORT_METHODS)[number]>;
+// `getLocalPolicyBundle` answers from the inner gateway's policy bundle rather than delegating by
+// name, so it has its own case below.
+type Missing = Exclude<keyof DataGateway, (typeof PORT_METHODS)[number] | 'getLocalPolicyBundle'>;
 // A call rather than a binding: the type argument is checked at compile time
 // and nothing is left over to discard.
 function pinNever<T extends never>(): T[] {
@@ -488,6 +490,19 @@ describe('every DataGateway method delegates to the inner local gateway', () => 
           : 'arg';
     await Reflect.apply(methods[name] as (a?: unknown) => Promise<unknown>, gateway, [arg]);
     expect((local as unknown as Record<string, ReturnType<typeof vi.fn>>)[name]).toHaveBeenCalled();
+  });
+});
+
+describe('getLocalPolicyBundle', () => {
+  it('answers with what the machine holds on its own, before an organization is merged over it', async () => {
+    const calls: Calls = { order: [], delivered: [], batchSizes: [] };
+    const localBundle = bundle([policy({ category: 'pii' }, 'warn')], { version: 'local' });
+    const local = makeLocal(calls, { getPolicyBundle: vi.fn(() => Promise.resolve(localBundle)) });
+    const { gateway } = build({
+      local,
+      readCachedBundle: () => Promise.resolve(bundle([policy({ category: 'pii' }, 'block')])),
+    });
+    expect(await gateway.getLocalPolicyBundle()).toBe(localBundle);
   });
 });
 
@@ -3542,6 +3557,7 @@ describe('getPolicyBundle merges the tenant bundle raise-only', () => {
       capture: 'cache',
       scripts: 'cache',
       revokedKeyIds: 'cache',
+      lockedCategories: 'cache',
       policies: 'both',
       rules: 'both',
       customKeywords: 'both',
@@ -3571,6 +3587,7 @@ describe('getPolicyBundle merges the tenant bundle raise-only', () => {
       capture: { reviewValueRepos: [`${name}.example/o/r`] },
       scripts: [scriptEntry(name)],
       revokedKeyIds: [`${name}-revoked`],
+      lockedCategories: name === 'local' ? ['phi'] : ['pii'],
     });
     const localBundle = side('local');
     const cached = side('remote');

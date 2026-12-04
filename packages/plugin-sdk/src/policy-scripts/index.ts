@@ -1,4 +1,9 @@
 export { canonicalJson } from './canonical.ts';
+export type { Clamped, ClampInputs } from './clamp.ts';
+export { clampAction } from './clamp.ts';
+export type { ScriptHealth } from './health.ts';
+export { openScriptHealth } from './health.ts';
+export { appendPolicyScriptNotice } from './notice.ts';
 export type {
   PolicyScriptOptions,
   PolicyScriptRun,

@@ -4,6 +4,7 @@
 // on import and must NEVER be imported by tests (same split as
 // exception-guidance.ts).
 import type { BlockedDetectionRef, CaptureResult } from '@akasecurity/plugin-sdk';
+import { appendPolicyScriptNotice } from '@akasecurity/plugin-sdk';
 
 import { blockMessage, exceptionPointer, tooLargeToScanMessage } from '../exception-guidance.ts';
 import type { RealizedRewrite } from '../protocol/notes.ts';
@@ -83,6 +84,30 @@ function pointerCategory(token: string): string {
 }
 
 export async function decidePreToolUse(
+  toolName: string,
+  toolInput: Record<string, unknown>,
+  scanned: readonly ScannedField[],
+  tokenizeField?: FieldTokenizer,
+  ruleNotes?: ReadonlyMap<string, string>,
+): Promise<PreToolUseDecision | null> {
+  const decision = await decideWithoutNotice(
+    toolName,
+    toolInput,
+    scanned,
+    tokenizeField,
+    ruleNotes,
+  );
+  if (decision === null) return null;
+  return {
+    ...decision,
+    output: appendPolicyScriptNotice(
+      decision.output,
+      scanned.map(({ result }) => result),
+    ),
+  };
+}
+
+async function decideWithoutNotice(
   toolName: string,
   toolInput: Record<string, unknown>,
   scanned: readonly ScannedField[],

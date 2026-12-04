@@ -66,11 +66,25 @@ describe('the scripts section of the policy bundle', () => {
     expect(parsed.policies).toEqual(bundle.policies);
   });
 
+  it('carries the categories a script may not lower, and an older reader drops them', () => {
+    const parsed = PolicyBundle.parse({ ...bundle, lockedCategories: ['pii', 'phi'] });
+    expect(parsed.lockedCategories).toEqual(['pii', 'phi']);
+    expect(PolicyBundle.parse(bundle).lockedCategories).toBeUndefined();
+    expect(PolicyBundle.safeParse({ ...bundle, lockedCategories: ['nonsense'] }).success).toBe(
+      false,
+    );
+    const older = PolicyBundle.omit({ lockedCategories: true });
+    expect(older.parse({ ...bundle, lockedCategories: ['pii'] })).not.toHaveProperty(
+      'lockedCategories',
+    );
+  });
+
   it('changes the bundle shape id, field by field', () => {
     const named = new Set(POLICY_BUNDLE_SHAPE_ID.split(','));
     for (const key of [
       'scripts',
       'revokedKeyIds',
+      'lockedCategories',
       ...Object.keys(PolicyScriptEntry.shape).map((k) => `scripts.${k}`),
       'scripts.attachments.fallback',
       'scripts.attachments.mayLower',

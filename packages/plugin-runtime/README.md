@@ -17,10 +17,32 @@ recorded for them.
   before exceptions, block rules, the redact fallback and the ceiling. It is given the finding, the
   call, the other findings by rule, category and severity, and the fixed action; it has no user,
   device, repository, session or raw text.
-- Scripts run in shadow mode: the answer is recorded on the capture (`metadata.policyScripts`) and
-  the fixed policy decides. A script that throws, times out, returns something that is not a result,
-  exceeds memory, is refused, or cannot run because the sandbox is unavailable is recorded with that
-  reason, and the fixed policy applies.
+- A script entry is shadow or enforcing. A shadow script is run and recorded, and the fixed policy
+  decides. An enforcing script decides the findings it is attached to: its answer replaces the fixed
+  action, up or down, and what follows reads it as it reads the fixed policy: a block rule, the redact
+  fallback for a field that cannot be rewritten, the ceiling, and an exception grant. Where several
+  enforcing scripts are attached to a finding, the one attached to the rule decides, else the first in
+  the bundle; the others are recorded as shadow.
+- The host holds every answer to the least it allows, whatever the script says. An answer is never
+  less strict than the fixed action where the attachment does not set `mayLower` or where the bundle
+  lists the finding's category in `lockedCategories`, never less strict than the floor of the
+  machine's own policies (read from the gateway, so a machine whose own policies cannot be read
+  lowers nothing), and never less strict than the least the product ships for the category
+  (`DEFAULT_ACTIONS`: a warn for secrets and personal data). The record says when it held an answer
+  back (`clamped`).
+- A script that gives no answer (it threw, timed out, ran out of memory, returned something that is
+  not a result, ran out of budget, was refused for its signature or its key, was paused, or the
+  sandbox was unavailable) leaves its attachment's fallback in force, held to the same least, with
+  the reason recorded. A fallback below the fixed action stands only where the attachment sets
+  `mayLower`.
+- A script that fails ten times in a row on this machine is paused, shadow scripts included, until
+  the bundle carries another version of it; an answer ends a run of failures, and a failure that was
+  the host's (the sandbox, the budget) does not count. The count is kept in
+  `policy-script-health.json` in the data directory, since a hook is a new process each time.
+- What an enforcing script said to the developer (`message`) is carried on the capture as
+  `policyScriptMessages` and shown by the Claude Code and Codex hooks after their own text, as plain
+  text on one line, when the script warned, redacted or blocked and the finding is warned, redacted or
+  blocked.
 - The finding's value reaches a script only as its masked preview, the same one the dashboard
   shows, and never as the raw text. The record holds at most 64 entries; `policyScriptsDropped`
   says how many a larger capture left out.

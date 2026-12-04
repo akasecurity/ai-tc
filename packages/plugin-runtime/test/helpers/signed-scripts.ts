@@ -63,6 +63,7 @@ export function bundleWith(
   scripts: readonly unknown[] | undefined,
   extra: Partial<PolicyBundle> = {},
   secretAction: 'block' | 'warn' = 'block',
+  piiAction: 'block' | 'warn' | 'log' = 'warn',
 ): PolicyBundle {
   return {
     version: 'test',
@@ -78,7 +79,7 @@ export function bundleWith(
         id: '5b0d9c3e-3c0e-4b52-8d0b-2f7f6a1a9c10',
         scope: 'global',
         target: { ruleId: 'ps/pii-marker' },
-        action: 'warn',
+        action: piiAction,
         enabled: true,
       },
       {

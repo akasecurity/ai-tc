@@ -8,6 +8,7 @@
 // against developers.openai.com/codex/hooks). Only SCANNABLE_FIELDS differs,
 // because Codex's built-in tool names/arguments differ from Claude Code's.
 import type { BlockedDetectionRef, CaptureResult } from '@akasecurity/plugin-sdk';
+import { appendPolicyScriptNotice } from '@akasecurity/plugin-sdk';
 import { pointerTokenScanner } from '@akasecurity/schema';
 
 import { blockMessage, exceptionPointer, tooLargeToScanMessage } from '../exception-guidance.ts';
@@ -113,6 +114,19 @@ export type PreToolUseOutput =
   | { systemMessage: string };
 
 export function decidePreToolUse(
+  toolName: string,
+  toolInput: Record<string, unknown>,
+  scanned: readonly ScannedField[],
+): PreToolUseOutput | null {
+  const output = decideWithoutNotice(toolName, toolInput, scanned);
+  if (output === null) return null;
+  return appendPolicyScriptNotice(
+    output,
+    scanned.map(({ result }) => result),
+  );
+}
+
+function decideWithoutNotice(
   toolName: string,
   toolInput: Record<string, unknown>,
   scanned: readonly ScannedField[],

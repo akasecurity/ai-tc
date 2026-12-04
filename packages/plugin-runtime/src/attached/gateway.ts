@@ -1431,6 +1431,10 @@ export class AttachedDataGateway
   // Policy
   // ---------------------------------------------------------------------
 
+  getLocalPolicyBundle(): Promise<PolicyBundle> {
+    return this.deps.local.getPolicyBundle();
+  }
+
   async getPolicyBundle(): Promise<PolicyBundle> {
     const local = await this.deps.local.getPolicyBundle();
     const cached = await (async (): Promise<PolicyBundle | null> => {
@@ -1505,10 +1509,11 @@ export class AttachedDataGateway
       // Taken from the cache as `prohibitedModels` is: an approved-model list only ever refuses a
       // model, and a device carries none of its own.
       modelPolicy: cached.modelPolicy,
-      // Script entries and revoked key ids come only from the organization's bundle; a device
+      // Script entries, revoked key ids and locked categories come only from the organization's bundle; a device
       // carries none of its own, and the spread of the device bundle above would drop them.
       scripts: cached.scripts,
       revokedKeyIds: cached.revokedKeyIds,
+      lockedCategories: cached.lockedCategories,
       // NAMED for the same reason as the line above, and it is the same defect
       // if it is not: `...local` above spreads the DEVICE's bundle, so a field
       // only the cache carries is dropped in silence. That is what left

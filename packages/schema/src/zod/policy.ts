@@ -243,6 +243,9 @@ export const PolicyBundle = z
     scripts: z.array(PolicyScriptEntry).max(POLICY_SCRIPT_LIMITS.scripts).optional(),
     // Key ids whose signatures a host must refuse, including on an entry it has cached.
     revokedKeyIds: z.array(z.string().min(1).max(128)).max(100).optional(),
+    // Categories in which a script's answer may not be less strict than the fixed action. Optional
+    // so an older producer parses; absent locks none beyond secrets, which a host always holds.
+    lockedCategories: z.array(DetectionCategorySchema).max(50).optional(),
     customKeywords: z.array(z.string()),
     fetchedAt: z.iso.datetime(),
   })

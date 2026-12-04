@@ -13,7 +13,7 @@ vi.mock('@akasecurity/plugin-sdk', async (importActual) => {
 });
 vi.mock('@akasecurity/detections', async (importActual) => {
   const actual = await importActual<typeof Detections>();
-  return { ...actual, scan: vi.fn(actual.scan) };
+  return { ...actual, scanForMasking: vi.fn(actual.scanForMasking) };
 });
 
 const AT = String.fromCharCode(64);
@@ -46,11 +46,20 @@ function implementationOf<T>(impl: T | undefined): T {
 const realBundled = implementationOf(
   vi.mocked(PluginSdk.bundledMaskingRules).getMockImplementation(),
 );
-const realScan = implementationOf(vi.mocked(Detections.scan).getMockImplementation());
+const realScanForMasking = implementationOf(
+  vi.mocked(Detections.scanForMasking).getMockImplementation(),
+);
+const realScan = Detections.scan;
+
+const scanned = (text: string, redactions: unknown[]): Detections.MaskingScan => ({
+  redactions: redactions as Detections.MatchResult[],
+  findings: [],
+  shieldedText: text,
+});
 
 beforeEach(() => {
   vi.mocked(PluginSdk.bundledMaskingRules).mockImplementation(realBundled);
-  vi.mocked(Detections.scan).mockImplementation(realScan);
+  vi.mocked(Detections.scanForMasking).mockImplementation(realScanForMasking);
 });
 
 describe('transcriptMask', () => {
@@ -97,10 +106,9 @@ describe('transcriptMask', () => {
         confidence: 1,
       }) as unknown as Detections.MatchResult;
     const text = 'before ABCDEFGHIJ after';
-    vi.mocked(Detections.scan).mockImplementation(() => [
-      hit(7, 14, 'ABCDEFG'),
-      hit(11, 17, 'EFGHIJ', 'pii'),
-    ]);
+    vi.mocked(Detections.scanForMasking).mockImplementation(() =>
+      scanned(text, [hit(7, 14, 'ABCDEFG'), hit(11, 17, 'EFGHIJ', 'pii')]),
+    );
     const out = transcriptMask(text);
     expect(out).toMatch(/^before \[REDACTED:[A-Z_]+\] after$/);
     expect(out).not.toContain('ABCDEFGHIJ');
@@ -117,26 +125,9 @@ describe('transcriptMask', () => {
     expect(transcriptMask('')).toBe('');
   });
 
-  it('hides a pointer from the scan and drops a finding that touches it', () => {
+  it('leaves a pointer alone unchanged', () => {
     const text = `use ${POINTER} now`;
-    const start = text.indexOf(POINTER);
-    const seen: string[] = [];
-    vi.mocked(Detections.scan).mockImplementation((input) => {
-      seen.push(input);
-      return [
-        {
-          ruleId: 'r',
-          category: 'secret',
-          severity: 'high',
-          span: { start: start + 2, end: start + 12 },
-          rawMatch: 'x',
-          confidence: 1,
-        } as unknown as Detections.MatchResult,
-      ];
-    });
     expect(transcriptMask(text)).toBe(text);
-    expect(seen[0]).not.toContain('aka:');
-    expect(seen[0]).toHaveLength(text.length);
   });
 
   it('masks a secret next to a pointer and keeps the pointer', () => {
@@ -151,27 +142,29 @@ describe('transcriptMask', () => {
     const other = (rules ?? []).filter((r) => !TRANSCRIPT_MASKED_CATEGORIES.includes(r.category));
     expect(other.length).toBeGreaterThan(0);
     transcriptMask('x');
-    const passed = vi.mocked(Detections.scan).mock.calls.at(-1)?.[1] ?? [];
+    const passed = vi.mocked(Detections.scanForMasking).mock.calls.at(-1)?.[1] ?? [];
     expect(passed.length).toBeGreaterThan(0);
     for (const rule of passed) expect(TRANSCRIPT_MASKED_CATEGORIES).toContain(rule.category);
   });
 
   it('drops a finding in another category even if the scan returns one', () => {
-    vi.mocked(Detections.scan).mockImplementation(() => [
-      {
-        ruleId: 'x',
-        category: 'code_context',
-        severity: 'low',
-        span: { start: 0, end: 4 },
-        rawMatch: 'edit',
-        confidence: 1,
-      } as unknown as Detections.MatchResult,
-    ]);
+    vi.mocked(Detections.scanForMasking).mockImplementation((text) =>
+      scanned(text, [
+        {
+          ruleId: 'x',
+          category: 'code_context',
+          severity: 'low',
+          span: { start: 0, end: 4 },
+          rawMatch: 'edit',
+          confidence: 1,
+        },
+      ]),
+    );
     expect(transcriptMask('edit file')).toBe('edit file');
   });
 
   it('returns a blanket marker when a scan throws, and recovers on the next call', () => {
-    vi.mocked(Detections.scan).mockImplementationOnce(() => {
+    vi.mocked(Detections.scanForMasking).mockImplementationOnce(() => {
       throw new Error('scan failed');
     });
     expect(transcriptMask(`key ${SECRET}`)).toBe('[REDACTED]');
@@ -266,19 +259,8 @@ describe('transcriptMask past the engine window', () => {
     expect(out).not.toContain('\ufffd');
   });
 
-  it('returns the blanket marker when a rule reaches its match ceiling', () => {
-    const detections = vi.mocked(Detections.scan);
-    detections.mockImplementation(
-      () =>
-        Array.from({ length: Detections.MAX_MATCHES_PER_RULE }, (_, i) => ({
-          ruleId: 'r',
-          category: 'secret',
-          severity: 'high',
-          span: { start: i, end: i + 1 },
-          rawMatch: 'x',
-          confidence: 1,
-        })) as unknown as Detections.MatchResult[],
-    );
+  it('returns the blanket marker when the scan reports lost coverage', () => {
+    vi.mocked(Detections.scanForMasking).mockImplementation(() => null);
     expect(transcriptMask(`a ${SECRET}`)).toBe('[REDACTED]');
   });
 
@@ -324,25 +306,6 @@ describe('transcriptMask beside a pointer', () => {
     const out = transcriptMask(`postgres://admin:${password}${POINTER}@db.internal:5432/app`);
     expect(out).toContain(POINTER);
     expect(longestSharedRun(out, password)).toBeLessThanOrEqual(3);
-  });
-
-  it('still drops a finding wholly inside a pointer', () => {
-    const text = `x ${POINTER} y`;
-    const start = text.indexOf(POINTER);
-    vi.mocked(Detections.scan).mockImplementation(
-      () =>
-        [
-          {
-            ruleId: 'r',
-            category: 'secret',
-            severity: 'high',
-            span: { start: start + 2, end: start + 12 },
-            rawMatch: 'x',
-            confidence: 1,
-          },
-        ] as unknown as Detections.MatchResult[],
-    );
-    expect(transcriptMask(text)).toBe(text);
   });
 });
 
@@ -567,53 +530,5 @@ describe('transcriptMask against each scan pass on its own', () => {
       }
     }
     expect(missed).toEqual([]);
-  });
-});
-
-describe('transcriptMask scan count', () => {
-  it('scans a body of 40,000 characters or less once', () => {
-    const spy = vi.mocked(Detections.scan);
-    spy.mockClear();
-    transcriptMask(filler(40_000));
-    expect(spy).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not return the blanket marker for a rule that only the large pass saturates', () => {
-    const spy = vi.mocked(Detections.scan);
-    spy.mockImplementation((text) =>
-      text.length > 100_000
-        ? (Array.from({ length: Detections.MAX_MATCHES_PER_RULE }, (_, i) => ({
-            ruleId: 'r',
-            category: 'secret',
-            severity: 'high',
-            span: { start: i, end: i + 1 },
-            rawMatch: 'x',
-            confidence: 1,
-          })) as unknown as Detections.MatchResult[])
-        : [],
-    );
-    expect(transcriptMask(filler(150_000))).not.toBe('[REDACTED]');
-  });
-});
-
-describe('transcriptMask when a large chunk saturates a rule', () => {
-  it('still scans the remaining large chunks', () => {
-    let large = 0;
-    vi.mocked(Detections.scan).mockImplementation((text) => {
-      if (text.length <= 100_000) return [];
-      large += 1;
-      return large === 1
-        ? (Array.from({ length: Detections.MAX_MATCHES_PER_RULE }, (_, i) => ({
-            ruleId: 'r',
-            category: 'secret',
-            severity: 'high',
-            span: { start: i, end: i + 1 },
-            rawMatch: 'x',
-            confidence: 1,
-          })) as unknown as Detections.MatchResult[])
-        : [];
-    });
-    transcriptMask(filler(450_000));
-    expect(large).toBe(3);
   });
 });

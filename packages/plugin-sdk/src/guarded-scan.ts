@@ -5,6 +5,9 @@ import type { Rule } from '@akasecurity/schema';
 import type { DiagnosticSink } from './diagnostics.ts';
 import { diagnosticWriter } from './diagnostics.ts';
 import type {
+  IsolatedFailure,
+  IsolatedMaskOutcome,
+  IsolatedScanJobOptions,
   IsolatedScanner,
   IsolatedScannerFactory,
   IsolatedScanOptions,
@@ -74,6 +77,13 @@ export interface GuardedScanner {
     context: ScanContext | undefined,
     bound: BoundedScanRequest,
   ): Promise<IsolatedScanOutcome>;
+  /**
+   * {@link scanBounded}'s masking scan: `scanForMasking` with the whole
+   * ruleset over `text`, in the same worker under the same limits, answering
+   * every span to redact rather than one scan's findings. A text whose scan
+   * could not cover it whole answers `unavailable`.
+   */
+  scanBoundedForMasking(text: string, bound: BoundedScanRequest): Promise<IsolatedMaskOutcome>;
   /**
    * True once isolation has been retired, which means every pulled/custom-pack
    * regex rule has been dropped for the rest of THIS scanner's life — the rest
@@ -278,13 +288,15 @@ export function createGuardedScanner(
     return inProcess(text, context);
   }
 
-  async function scanBounded(
-    text: string,
-    context: ScanContext | undefined,
+  async function runBounded<T extends { status: 'ok' }>(
     bound: BoundedScanRequest,
-  ): Promise<IsolatedScanOutcome> {
+    run: (
+      scanner: IsolatedScanner,
+      jobOpts: IsolatedScanJobOptions,
+    ) => Promise<T | IsolatedFailure>,
+  ): Promise<T | IsolatedFailure> {
     const remainingMs = bound.remainingMs;
-    let outcome: IsolatedScanOutcome;
+    let outcome: T | IsolatedFailure;
     if (closed) {
       outcome = { status: 'unavailable', reason: 'the scan worker is closed' };
     } else if (remainingMs !== undefined && !(remainingMs > 0)) {
@@ -293,7 +305,7 @@ export function createGuardedScanner(
     } else {
       bounded ??= buildIsolated({ verified, unverified }, opts);
       const deadlineAt = remainingMs === undefined ? undefined : performance.now() + remainingMs;
-      outcome = await bounded.scan(text, context, {
+      outcome = await run(bounded, {
         budgetMs: bound.budgetMs,
         startBudgetMs: bound.startBudgetMs,
         deadlineAt,
@@ -313,9 +325,25 @@ export function createGuardedScanner(
     return outcome;
   }
 
+  function scanBounded(
+    text: string,
+    context: ScanContext | undefined,
+    bound: BoundedScanRequest,
+  ): Promise<IsolatedScanOutcome> {
+    return runBounded(bound, (scanner, jobOpts) => scanner.scan(text, context, jobOpts));
+  }
+
+  function scanBoundedForMasking(
+    text: string,
+    bound: BoundedScanRequest,
+  ): Promise<IsolatedMaskOutcome> {
+    return runBounded(bound, (scanner, jobOpts) => scanner.scanForMasking(text, jobOpts));
+  }
+
   return {
     scan: guardedScan,
     scanBounded,
+    scanBoundedForMasking,
     degraded: () => retired,
     async close() {
       closed = true;

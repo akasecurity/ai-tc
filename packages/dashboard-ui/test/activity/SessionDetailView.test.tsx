@@ -341,7 +341,9 @@ describe('SessionDetailView with a transcript', () => {
       pick(name);
       expect(host.textContent).not.toContain('Audit log·');
       expect(host.textContent).not.toContain('Raw events');
-      expect(toolbar(host)?.textContent.includes('1 event')).toBe(name !== 'Transcript');
+      expect(/(?<!\d)1 event(?!s)/.test(toolbar(host)?.textContent ?? '')).toBe(
+        name !== 'Transcript',
+      );
       expect(host.textContent.split('1 event')).toHaveLength(name === 'Transcript' ? 1 : 2);
       expect(hasButton(host, 'View raw events')).toBe(false);
       expect(hasButton(host, 'View timeline')).toBe(false);
@@ -618,6 +620,8 @@ describe('SessionDetailView with a transcript', () => {
       const host = mount({ session: session({ events: EVENTS, shares: 1 }) });
       expect(lineTwo(host)?.textContent).toContain('egress 1 destination');
       expect(lineTwo(host)?.textContent).not.toContain('1 destinations');
+      pick('Audit log');
+      expect(toolbar(host)?.textContent).toMatch(/(?<!\d)1 event(?!s)/);
     });
 
     it('keeps a short id whole', () => {

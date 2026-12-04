@@ -324,7 +324,7 @@ export function SessionListView({
           iconClassName="size-3.5"
           {...(searchMaxLength === undefined ? {} : { maxLength: searchMaxLength })}
         />
-        {compact ? <div className="w-28 shrink-0">{harnessSelect}</div> : harnessSelect}
+        {compact ? <div className="w-32 shrink-0">{harnessSelect}</div> : harnessSelect}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-2" aria-busy={isLoading}>
         {error ? (

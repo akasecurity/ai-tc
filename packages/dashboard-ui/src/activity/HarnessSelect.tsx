@@ -61,11 +61,13 @@ export function HarnessSelect({
           all ? 'border-border-field' : 'border-primary',
         )}
       >
-        <TerminalIcon
-          aria-hidden
-          focusable={false}
-          className={cn('size-3.5 shrink-0', all ? 'text-text-3' : 'text-primary')}
-        />
+        {!compact && (
+          <TerminalIcon
+            aria-hidden
+            focusable={false}
+            className={cn('size-3.5 shrink-0', all ? 'text-text-3' : 'text-primary')}
+          />
+        )}
         {compact ? (
           <span className="min-w-0 flex-1 truncate text-left font-medium text-text">
             {all ? (
@@ -79,7 +81,7 @@ export function HarnessSelect({
         ) : (
           <span className="flex-1 text-left font-medium text-text">{label}</span>
         )}
-        {!all && (
+        {!all && !compact && (
           <Badge variant="primary" className="px-1.5 py-0 text-label bg-surface-2">
             {value.length}
           </Badge>

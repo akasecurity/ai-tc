@@ -169,7 +169,7 @@ export function SessionDetailView({
    * session-scoped findings-page href it links to. Shown beside the
    * transcript-firing tally (`session.findings`), which counts every firing —
    * the two legitimately differ. Optional/null → only the tally renders. */
-  liveFindings?: { count: number; href: string } | null;
+  liveFindings?: LiveFindings;
   /** Href builder for the timeline's cross-referencing event links — see
    * BuildActivityLinkHref. Omitted → the timeline renders no deep links. */
   linkHref?: BuildActivityLinkHref;

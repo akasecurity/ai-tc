@@ -161,7 +161,9 @@ export function MetaGrid({
         )}
       </MetaItem>
       <MetaItem label="Egress">
-        {session.shares > 0 ? `${formatNumber(session.shares, locale)} destinations` : 'None'}
+        {session.shares > 0
+          ? `${formatNumber(session.shares, locale)} ${session.shares === 1 ? 'destination' : 'destinations'}`
+          : 'None'}
       </MetaItem>
     </div>
   );
@@ -238,7 +240,8 @@ export function TokenBand({
       <span className="h-5 w-px bg-border" />
       <div className="flex flex-1 flex-wrap items-center gap-2 max-h-22 overflow-y-auto">
         <span className="text-xs font-semibold text-text-3">
-          {formatNumber(toolTotal(session.tools), locale)} tool calls
+          {formatNumber(toolTotal(session.tools), locale)}{' '}
+          {toolTotal(session.tools) === 1 ? 'tool call' : 'tool calls'}
         </span>
         {tools.map((t) => (
           <ToolChip

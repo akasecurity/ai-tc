@@ -229,6 +229,14 @@ describe('SessionListView in compact density', () => {
     expect(trigger?.querySelector('.truncate')).not.toBeNull();
   });
 
+  it('gives a filtered compact trigger to the harness name alone', () => {
+    const host = rows(render({ density: 'compact', harness: ['claudecode'] }));
+    const trigger = host.firstElementChild?.firstElementChild?.querySelector('button');
+    expect(trigger?.querySelector('.truncate')?.textContent).toBe('Claude Code');
+    expect(trigger?.querySelectorAll('svg')).toHaveLength(1);
+    expect(trigger?.textContent).toBe('Claude Code');
+  });
+
   it('draws as before without a density', () => {
     expect(render({ density: 'comfortable' })).toBe(render());
     expect(render({ density: 'compact' })).not.toBe(render());

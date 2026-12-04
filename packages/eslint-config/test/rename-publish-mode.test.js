@@ -210,7 +210,6 @@ const EXPECTED = {
   'packages/persistence/src/paths.ts#tmp': 'via writeExclusiveOwnerOnlySync',
   'packages/plugin-runtime/src/attached/forward-policy.ts#tmp': 'constant',
   'packages/plugin-sdk/src/account/claude-session.ts#tmp': 'constant',
-  'packages/plugin-sdk/src/policy-scripts/health.ts#staging': 'constant',
   'plugins/claude-code/src/hooks/message-display-transform.ts#tmp': 'constant',
   'plugins/claude-code/src/mod/handoff.ts#tmp': 'constant',
   'plugins/claude-code/src/protocol/marker.ts#tmp': 'constant',

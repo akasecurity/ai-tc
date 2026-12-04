@@ -76,7 +76,7 @@ export function openScriptHealth(dir: string | undefined): ScriptHealth {
       try {
         mkdirSync(dirname(file), { recursive: true });
         const staging = `${file}.${String(process.pid)}.tmp`;
-        writeFileSync(staging, JSON.stringify(Object.fromEntries(entries)), { mode: 0o600 });
+        writeFileSync(staging, JSON.stringify(Object.fromEntries(entries)));
         renameSync(staging, file);
         changed = false;
       } catch {

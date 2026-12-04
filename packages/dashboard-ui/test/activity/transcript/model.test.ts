@@ -233,6 +233,13 @@ describe('appendTurns', () => {
     expect(stepIds(out[0])).toEqual(['call']);
   });
 
+  it('drops a held turn left with no prompt and no steps once its step is paired away', () => {
+    const held = [turn('p1', ['call']), { ...turn('r', ['result']), opener: null }];
+    const paired = step('call', { sourceEventIds: ['call', 'result'] });
+    const out = appendTurns(held, [{ ...turn('x', []), opener: null, steps: [paired] }]);
+    expect(out.map((t) => [t.id, stepIds(t)])).toEqual([['p1', ['call']]]);
+  });
+
   it('adds a new step of a held turn, read again mid-session, to that turn', () => {
     const held = [turn('t', ['a', 'b']), turn('u', ['c'])];
     const out = appendTurns(held, [turn('b', ['b', 'b2'], { opener: null })]);

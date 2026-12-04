@@ -160,16 +160,18 @@ export function appendTurns(
     before = target;
   });
 
-  const settle = (turn: TranscriptTurn, at: number): TranscriptTurn => {
-    if (!copied.has(at)) return turn;
-    if (dropped.size === 0) return recount(turn);
+  // A copied turn left with no prompt and no steps is dropped.
+  const settle = (turn: TranscriptTurn, at: number): TranscriptTurn[] => {
+    if (!copied.has(at)) return [turn];
+    if (dropped.size === 0) return [recount(turn)];
     const opener = turn.opener !== null && dropped.has(turn.opener.id) ? null : turn.opener;
-    return recount({ ...turn, opener, steps: turn.steps.filter((s) => !dropped.has(s.id)) });
+    const steps = turn.steps.filter((s) => !dropped.has(s.id));
+    return opener === null && steps.length === 0 ? [] : [recount({ ...turn, opener, steps })];
   };
   return [
     ...out.flatMap((turn, at) => [
       ...(insertBefore.get(at) ?? []),
-      settle(turn, at),
+      ...settle(turn, at),
       ...(insertAfter.get(at) ?? []),
     ]),
     ...lead,

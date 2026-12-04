@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -456,6 +456,32 @@ describe('a script that keeps failing', () => {
     expect(sandbox.calls).toHaveLength(0);
     expect(paused.action).toBe('warn');
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'keeps its count where only its owner can read it',
+    async () => {
+      await run(enforcing(FAILS));
+      expect(statSync(join(dir, 'policy-script-health.json')).mode & 0o777).toBe(0o600);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'keeps its count owner-only over a leftover staging file, and never writes through a link',
+    async () => {
+      const file = join(dir, 'policy-script-health.json');
+      const staging = `${file}.${String(process.pid)}.tmp`;
+      writeFileSync(staging, 'stale', { mode: 0o644 });
+      await run(enforcing(FAILS));
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+
+      const target = join(dir, 'victim');
+      writeFileSync(target, 'untouched');
+      symlinkSync(target, staging);
+      await run(enforcing(FAILS));
+      expect(readFileSync(target, 'utf8')).toBe('untouched');
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+    },
+  );
 
   it('is run again once the bundle carries a new version of it', async () => {
     const entry = enforcing(FAILS);

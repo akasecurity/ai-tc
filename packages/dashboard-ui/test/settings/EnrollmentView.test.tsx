@@ -84,7 +84,7 @@ describe('EnrollmentView (server render)', () => {
     expect(html).toContain('Enroll repository');
     expect(html).toContain('Enroll account');
     expect(html).toContain('github.com/acme/payments-api');
-    expect(html).toContain('Enrolled 2026-11-03');
+    expect(html).toContain('2026-11-03');
   });
 
   it.each([
@@ -139,7 +139,8 @@ async function click(el: HTMLElement): Promise<void> {
 /** Radix tabs switch on pointer-down, not click. */
 async function openTab(name: string): Promise<void> {
   const tab = [...document.querySelectorAll('[role="tab"]')].find(
-    (el) => el.textContent.trim() === name,
+    // A tab reads its name then its count.
+    (el) => el.textContent.trim().replace(/\d+$/, '') === name,
   );
   if (!(tab instanceof HTMLElement)) throw new Error(`no "${name}" tab`);
   await act(async () => {
@@ -384,7 +385,10 @@ describe('SettingsLayout', () => {
   it('shows one section at a time and keeps the others mounted', async () => {
     renderRoot(
       mounted.root,
-      <SettingsLayout available={['connection', 'enrollment']} badges={{ enrollment: '3' }}>
+      <SettingsLayout
+        available={['connection', 'enrollment']}
+        badges={{ enrollment: { label: '3', tone: 'info' } }}
+      >
         <SettingsSection id="connection">
           <p>connection body</p>
         </SettingsSection>

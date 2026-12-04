@@ -9,13 +9,17 @@
 export const SETTINGS_SECTIONS = [
   { id: 'connection', label: 'Deployment', group: 'Connection' },
   { id: 'enrollment', label: 'Enrollment', group: 'Connection' },
-  { id: 'sync', label: 'Sync', group: 'Connection' },
-  { id: 'sightings', label: 'Credential sightings', group: 'Connection' },
-  { id: 'data-access', label: 'Data access', group: 'Data & consent' },
-  { id: 'web-chat', label: 'Web chat', group: 'Data & consent' },
+  { id: 'sync', label: 'Sync status', group: 'Connection' },
+  { id: 'history', label: 'Historical access', group: 'Data & consent' },
+  { id: 'judge', label: 'Model-judge consent', group: 'Data & consent' },
+  { id: 'unsent', label: 'Unsent activity', group: 'Data & consent' },
+  { id: 'sightings', label: 'Credential sightings', group: 'Data & consent' },
+  { id: 'web-chat', label: 'Web chat capture', group: 'Browser extension' },
+  { id: 'web-accounts', label: 'Web chat accounts', group: 'Browser extension' },
   { id: 'enforcement', label: 'Masking fallback', group: 'Enforcement' },
   { id: 'vault', label: 'Secret vault', group: 'Enforcement' },
-  { id: 'storage', label: 'Storage', group: 'Storage' },
+  { id: 'reveal', label: 'Inline reveal', group: 'Enforcement' },
+  { id: 'storage', label: 'Captured bodies', group: 'Storage' },
   { id: 'updates', label: 'Updates', group: 'Maintenance' },
 ] as const;
 

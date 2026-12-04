@@ -94,8 +94,11 @@ describe('an unsaved answer under the sub-navigation', () => {
     goTo('connection');
     expect(saveBarShown()).toBe(true);
     expect(document.querySelector('[data-slot="settings-unsaved"]')?.textContent).toBe(
-      'Unsaved changes',
+      'Unsaved changes in Web chat capture',
     );
+    // The sub-navigation marks the section the answer is in.
+    const webChatLink = document.querySelector('a[href="#web-chat"]');
+    expect(webChatLink?.textContent).toContain('Edited');
     expect(leaveIsAsked()).toBe(true);
   });
 });

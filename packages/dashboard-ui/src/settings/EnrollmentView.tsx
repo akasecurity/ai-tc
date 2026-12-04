@@ -34,6 +34,7 @@ import {
 import { type ReactNode, useState } from 'react';
 
 import { SETTINGS_SECTIONS } from './settings-sections.ts';
+import { SettingsSectionHeader } from './SettingsSections.tsx';
 
 /** The section's heading: the name the sub-navigation lists it under. */
 export const ENROLLMENT_SECTION_LABEL =
@@ -108,15 +109,153 @@ const dayOf = (iso: string): string => iso.slice(0, 10);
 
 function Stat({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="rounded-xl border border-border bg-surface px-4 py-3">
-      <p className="text-xs text-text-3">{label}</p>
-      <div className="mt-1 font-display text-xl font-semibold text-text">{children}</div>
+    <div className="rounded-xl border border-border bg-surface px-4 py-3.5">
+      <p className="text-xs text-text-2">{label}</p>
+      <div className="mt-1 font-display text-2xl font-semibold text-text">{children}</div>
     </div>
   );
 }
 
 function Empty({ children }: { children: ReactNode }) {
-  return <p className="px-4 py-8 text-center text-ui text-text-3">{children}</p>;
+  return <p className="px-5 py-9 text-center text-ui text-text-2">{children}</p>;
+}
+
+const REPO_COLUMNS = 'minmax(0,2.2fr) minmax(0,1fr) minmax(0,1.4fr) 8.5rem';
+const ACCOUNT_COLUMNS = 'minmax(0,1.8fr) minmax(0,1.6fr) minmax(0,1.4fr) 8.5rem';
+const WORK_COLUMNS = 'minmax(0,1.6fr) minmax(0,1fr)';
+const DETECTED_COLUMNS = 'minmax(0,1.1fr) minmax(0,1.6fr) minmax(0,1.2fr) 9rem';
+
+/** A list laid out in columns under a row of column names. */
+function Table({
+  columns,
+  head,
+  children,
+}: {
+  columns: string;
+  head: readonly string[];
+  children: ReactNode;
+}) {
+  return (
+    <div className="overflow-x-auto">
+      <div className="min-w-[42rem]">
+        <div
+          className="grid gap-4 border-b border-border px-5 py-2.5 text-label font-semibold uppercase tracking-[0.06em] text-text-3"
+          style={{ gridTemplateColumns: columns }}
+        >
+          {head.map((name, index) => (
+            // The headings are fixed and in a fixed order.
+            <span key={`${String(index)}-${name}`}>{name}</span>
+          ))}
+        </div>
+        <ul>{children}</ul>
+      </div>
+    </div>
+  );
+}
+
+function Row({ columns, children }: { columns: string; children: ReactNode }) {
+  return (
+    <li
+      className="grid items-center gap-4 border-b border-hairline px-5 py-3.5 text-ui text-text-2 last:border-b-0"
+      style={{ gridTemplateColumns: columns }}
+    >
+      {children}
+    </li>
+  );
+}
+
+function EnrollmentTab({
+  value,
+  count,
+  children,
+}: {
+  value: string;
+  count: number;
+  children: ReactNode;
+}) {
+  return (
+    <TabsTrigger
+      value={value}
+      className="mr-5 h-10 rounded-none border-b-2 border-transparent px-1 text-ui font-medium text-text-2 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-text data-[state=active]:shadow-none"
+    >
+      {children}
+      <span className="rounded-full bg-surface-3 px-1.5 text-label font-medium text-text-2">
+        {count}
+      </span>
+    </TabsTrigger>
+  );
+}
+
+function CommandLine({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-2.5 rounded-md border border-border bg-surface-2 px-3 py-2.5 font-mono text-xs text-text">
+      <span className="text-text-3">$</span>
+      {children}
+    </div>
+  );
+}
+
+function PlusIcon() {
+  return (
+    <svg
+      className="size-3.5"
+      viewBox="0 0 14 14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      aria-hidden="true"
+    >
+      <path d="M7 2v10M2 7h10" />
+    </svg>
+  );
+}
+
+function PersonIcon() {
+  return (
+    <svg
+      className="size-3.5"
+      viewBox="0 0 14 14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      aria-hidden="true"
+    >
+      <circle cx="7" cy="5" r="2.5" />
+      <path d="M2.5 12.5c.6-2.3 2.4-3.5 4.5-3.5s3.9 1.2 4.5 3.5" />
+    </svg>
+  );
+}
+
+function RepoIcon() {
+  return (
+    <svg
+      className="size-4 shrink-0 text-text-3"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      aria-hidden="true"
+    >
+      <path d="M4 2.5h7.5v11H4a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 4 2.5z" />
+      <path d="M2.5 11.5A1.5 1.5 0 0 1 4 10h7.5" />
+    </svg>
+  );
+}
+
+function InfoIcon() {
+  return (
+    <svg
+      className="size-3.5 shrink-0"
+      viewBox="0 0 14 14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      aria-hidden="true"
+    >
+      <circle cx="7" cy="7" r="5.5" />
+      <path d="M7 6.2v3.6M7 4.2v.1" />
+    </svg>
+  );
 }
 
 /** A row's Unenroll button, which asks once inline before it acts. */
@@ -134,26 +273,28 @@ function UnenrollControl({
   const [asking, setAsking] = useState(false);
   if (!asking) {
     return (
-      <Button
-        size="sm"
-        variant="outline"
-        tone="neutral"
-        disabled={busy}
-        onClick={() => {
-          setAsking(true);
-        }}
-        aria-label={`Unenroll ${what}`}
-      >
-        Unenroll
-      </Button>
+      <span className="flex justify-end">
+        <Button
+          size="sm"
+          variant="outline"
+          tone="neutral"
+          disabled={busy}
+          onClick={() => {
+            setAsking(true);
+          }}
+          aria-label={`Unenroll ${what}`}
+        >
+          Unenroll
+        </Button>
+      </span>
     );
   }
   return (
     <div
-      className="flex flex-col items-end gap-2 rounded-lg border border-sev-critical/40 bg-sev-critical-fill p-2.5 text-left"
+      className="col-span-full flex flex-wrap items-center justify-between gap-3 rounded-lg border border-sev-critical/40 bg-sev-critical-fill px-3.5 py-3 text-left"
       data-slot="unenroll-confirm"
     >
-      <p className="max-w-xs text-xs text-sev-critical-ink">{consequence}</p>
+      <p className="flex-[1_1_360px] text-xs text-sev-critical-ink">{consequence}</p>
       <div className="flex gap-2">
         <Button
           size="sm"
@@ -214,10 +355,7 @@ export function EnrollmentView({
   };
 
   const heading = (
-    <div className="mb-4">
-      <h2 className="font-display text-lg font-semibold text-text">{ENROLLMENT_SECTION_LABEL}</h2>
-      <p className="mt-1 text-ui text-text-2">{ENROLLMENT_SECTION_DESCRIPTION}</p>
-    </div>
+    <SettingsSectionHeader title={ENROLLMENT_SECTION_LABEL} lead={ENROLLMENT_SECTION_DESCRIPTION} />
   );
 
   if (!overview.available) {
@@ -255,36 +393,36 @@ export function EnrollmentView({
 
   return (
     <section data-slot="enrollment">
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <h2 className="font-display text-lg font-semibold text-text">
-            {ENROLLMENT_SECTION_LABEL}
-          </h2>
-          <p className="mt-1 text-ui text-text-2">{ENROLLMENT_SECTION_DESCRIPTION}</p>
-        </div>
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            tone="neutral"
-            size="sm"
-            onClick={() => {
-              openAccount();
-            }}
-          >
-            Enroll account
-          </Button>
-          <Button
-            variant="solid"
-            tone="primary"
-            size="sm"
-            onClick={() => {
-              setRepoOpen(true);
-            }}
-          >
-            Enroll repository
-          </Button>
-        </div>
-      </div>
+      <SettingsSectionHeader
+        title={ENROLLMENT_SECTION_LABEL}
+        lead={ENROLLMENT_SECTION_DESCRIPTION}
+        actions={
+          <>
+            <Button
+              variant="outline"
+              tone="neutral"
+              size="sm"
+              onClick={() => {
+                openAccount();
+              }}
+            >
+              <PersonIcon />
+              Enroll account
+            </Button>
+            <Button
+              variant="solid"
+              tone="primary"
+              size="sm"
+              onClick={() => {
+                setRepoOpen(true);
+              }}
+            >
+              <PlusIcon />
+              Enroll repository
+            </Button>
+          </>
+        }
+      />
 
       {notice !== null && (
         <p
@@ -301,7 +439,7 @@ export function EnrollmentView({
         </p>
       )}
 
-      <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="mb-4.5 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Stat label="Repositories">{repos.length}</Stat>
         <Stat label="Accounts">{accounts.length + learned.length}</Stat>
         <Stat label="Work subscriptions">
@@ -311,30 +449,59 @@ export function EnrollmentView({
         </Stat>
       </div>
 
-      <Tabs defaultValue="repositories" className="rounded-xl border border-border bg-surface">
-        <div className="border-b border-border p-2">
-          <TabsList aria-label="Enrollment">
-            <TabsTrigger value="repositories">Repositories</TabsTrigger>
-            <TabsTrigger value="accounts">Accounts</TabsTrigger>
-            <TabsTrigger value="work">Work subscriptions</TabsTrigger>
-            <TabsTrigger value="detected">Detected on this machine</TabsTrigger>
-          </TabsList>
-        </div>
+      <Tabs
+        defaultValue="repositories"
+        className="overflow-hidden rounded-xl border border-border bg-surface"
+      >
+        <TabsList
+          aria-label="Enrollment"
+          className="flex w-full flex-wrap justify-start gap-0 rounded-none border-0 border-b border-border bg-transparent p-0 px-5"
+        >
+          <EnrollmentTab value="repositories" count={repos.length}>
+            Repositories
+          </EnrollmentTab>
+          <EnrollmentTab value="accounts" count={accounts.length + learned.length}>
+            Accounts
+          </EnrollmentTab>
+          <EnrollmentTab value="work" count={learned.length}>
+            Work subscriptions
+          </EnrollmentTab>
+          <EnrollmentTab
+            value="detected"
+            count={
+              [overview.claudeCode, overview.codex].filter((login) => login.key !== undefined)
+                .length + overview.detectedWebAccounts.length
+            }
+          >
+            Detected on this machine
+          </EnrollmentTab>
+        </TabsList>
 
         <TabsContent value="repositories" data-slot="enrolled-repositories">
           {repos.length === 0 ? (
-            <Empty>No repository is enrolled.</Empty>
+            <Empty>
+              No repository is enrolled.{' '}
+              <button
+                type="button"
+                className="font-medium text-primary hover:underline"
+                onClick={() => {
+                  setRepoOpen(true);
+                }}
+              >
+                Enroll one
+              </button>
+              .
+            </Empty>
           ) : (
-            <ul className="divide-y divide-border">
+            <Table columns={REPO_COLUMNS} head={['Repository key', 'Enrolled', 'Label', '']}>
               {repos.map((entry) => (
-                <li
-                  key={entry.identity}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate font-mono text-ui text-text">{entry.identity}</p>
-                    <p className="text-xs text-text-3">Enrolled {dayOf(entry.enrolledAt)}</p>
-                  </div>
+                <Row key={entry.identity} columns={REPO_COLUMNS}>
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <RepoIcon />
+                    <span className="truncate font-mono text-ui text-text">{entry.identity}</span>
+                  </span>
+                  <span>{dayOf(entry.enrolledAt)}</span>
+                  <span className="truncate text-text-2">{entry.label}</span>
                   <UnenrollControl
                     what={entry.identity}
                     busy={busy}
@@ -343,31 +510,37 @@ export function EnrollmentView({
                       unenrollRow('repo', entry.identity);
                     }}
                   />
-                </li>
+                </Row>
               ))}
-            </ul>
+            </Table>
           )}
         </TabsContent>
 
         <TabsContent value="accounts" data-slot="enrolled-accounts">
           {accounts.length + learned.length === 0 ? (
-            <Empty>No account is enrolled.</Empty>
+            <Empty>
+              No account is enrolled.{' '}
+              <button
+                type="button"
+                className="font-medium text-primary hover:underline"
+                onClick={() => {
+                  openAccount();
+                }}
+              >
+                Enroll one
+              </button>
+              .
+            </Empty>
           ) : (
-            <ul className="divide-y divide-border">
+            <Table columns={ACCOUNT_COLUMNS} head={['Account key', 'Covers', 'Source', '']}>
               {accounts.map((entry) => (
-                <li
-                  key={entry.identity}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-                >
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-2">
-                      <Badge variant="primary">{providerOf(entry.identity)}</Badge>
-                      <span className="truncate font-mono text-ui text-text">{entry.identity}</span>
-                    </p>
-                    <p className="mt-0.5 text-xs text-text-3">
-                      {coversOf(entry)} · Enrolled by hand {dayOf(entry.enrolledAt)}
-                    </p>
-                  </div>
+                <Row key={entry.identity} columns={ACCOUNT_COLUMNS}>
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <Badge variant="primary">{providerOf(entry.identity)}</Badge>
+                    <span className="truncate font-mono text-ui text-text">{entry.identity}</span>
+                  </span>
+                  <span className="text-text-2">{coversOf(entry)}</span>
+                  <span className="text-text-3">Enrolled by hand · {dayOf(entry.enrolledAt)}</span>
                   <UnenrollControl
                     what={entry.identity}
                     busy={busy}
@@ -376,29 +549,27 @@ export function EnrollmentView({
                       unenrollRow('account', entry.identity);
                     }}
                   />
-                </li>
+                </Row>
               ))}
               {learned.map((key) => (
-                <li
-                  key={key}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-                >
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-2">
-                      <Badge variant="primary">{providerOf(key)}</Badge>
-                      <span className="truncate font-mono text-ui text-text">{key}</span>
-                    </p>
-                    <p className="mt-0.5 text-xs text-text-3">
-                      Validated automatically as a work subscription
-                    </p>
-                  </div>
-                  <span className="text-xs text-text-3">Automatic</span>
-                </li>
+                <Row key={key} columns={ACCOUNT_COLUMNS}>
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <Badge variant="primary">{providerOf(key)}</Badge>
+                    <span className="truncate font-mono text-ui text-text">{key}</span>
+                  </span>
+                  <span className="text-text-2">
+                    {key.startsWith('chatgpt:') ? 'New Codex threads' : 'Claude Code sessions'}
+                  </span>
+                  <span className="text-text-3">
+                    Validated automatically as a work subscription
+                  </span>
+                  <span className="text-right text-xs text-text-3">Automatic</span>
+                </Row>
               ))}
-            </ul>
+            </Table>
           )}
           {learned.length > 0 && (
-            <p className="border-t border-border px-4 py-2.5 text-xs text-text-3">
+            <p className="border-t border-border px-5 py-3 text-xs text-text-3">
               An account validated automatically is covered by work-subscription recognition and is
               not unenrolled on its own: turn recognition off under Work subscriptions.
             </p>
@@ -406,17 +577,17 @@ export function EnrollmentView({
         </TabsContent>
 
         <TabsContent value="work" data-slot="work-subscriptions">
-          <div className="flex flex-wrap items-start justify-between gap-4 px-4 py-4">
-            <div className="min-w-0 flex-1">
-              <p className="text-ui font-medium text-text" id="work-subscriptions-label">
+          <div className="flex flex-wrap gap-x-8 gap-y-4 px-6 py-5">
+            <div className="min-w-0 flex-[1_1_260px]">
+              <h3 className="text-sm font-semibold text-text" id="work-subscriptions-label">
                 Recognise work subscriptions on this device
-              </p>
-              <p className="mt-1 text-xs text-text-3">
-                Claude Code and Codex sessions signed in to a work subscription — a Claude Team or
-                Enterprise plan, or a ChatGPT Business, Team, Enterprise or Edu plan — under the
-                same email as your AKA account forward from any folder. The check reads each
-                agent&apos;s own login and settings files locally and sends none of them. What you
-                enroll by hand forwards either way.
+              </h3>
+              <p className="mt-1 text-ui leading-relaxed text-text-2">
+                Claude Code and Codex sessions signed in to a work subscription (a Claude Team or
+                Enterprise plan, or a ChatGPT Business, Team, Enterprise or Edu plan) under the same
+                email as your AKA account forward from any folder. The check reads each agent&apos;s
+                own login and settings files locally and sends none of them. What you enroll by hand
+                forwards either way.
               </p>
               {overview.recognitionLocked && (
                 <p className="mt-2 text-xs text-text-2" data-slot="work-subscriptions-locked">
@@ -424,23 +595,59 @@ export function EnrollmentView({
                 </p>
               )}
             </div>
-            <Switch
-              aria-labelledby="work-subscriptions-label"
-              checked={overview.workSubscriptions}
-              disabled={busy || overview.recognitionLocked}
-              onCheckedChange={(on) => {
-                void run(() => onSetWorkSubscriptions(on)).then((result) => {
-                  if (!result.ok) {
-                    setNotice({ tone: 'error', text: result.error ?? 'Nothing was changed.' });
-                  }
-                });
-              }}
-            />
+            <div className="flex items-center gap-3">
+              <span className="text-ui text-text-2">
+                {overview.workSubscriptions ? 'Recognised' : 'Off'}
+              </span>
+              <Switch
+                aria-labelledby="work-subscriptions-label"
+                checked={overview.workSubscriptions}
+                disabled={busy || overview.recognitionLocked}
+                onCheckedChange={(on) => {
+                  void run(() => onSetWorkSubscriptions(on)).then((result) => {
+                    if (!result.ok) {
+                      setNotice({ tone: 'error', text: result.error ?? 'Nothing was changed.' });
+                    }
+                  });
+                }}
+              />
+            </div>
+          </div>
+          <div className="px-6 pb-5">
+            <CommandLine>
+              {overview.workSubscriptions
+                ? 'aka unenroll --work-subscriptions'
+                : 'aka enroll --work-subscriptions'}
+            </CommandLine>
+          </div>
+          <div className="border-t border-border">
+            {overview.workSubscriptions ? (
+              learned.length === 0 ? (
+                <Empty>No work subscription has been recognised on this device yet.</Empty>
+              ) : (
+                <Table columns={WORK_COLUMNS} head={['Recognised on this device', 'Agent']}>
+                  {learned.map((key) => (
+                    <Row key={key} columns={WORK_COLUMNS}>
+                      <span className="truncate font-mono text-ui text-text">{key}</span>
+                      <span>{key.startsWith('chatgpt:') ? 'Codex' : 'Claude Code'}</span>
+                    </Row>
+                  ))}
+                </Table>
+              )
+            ) : (
+              <p className="px-5 py-6 text-ui text-text-2">
+                Recognition is off. Only repositories and accounts you enroll forward.
+              </p>
+            )}
           </div>
         </TabsContent>
 
         <TabsContent value="detected" data-slot="detected">
-          <ul className="divide-y divide-border">
+          <p className="border-b border-border px-5 py-3.5 text-xs text-text-2">
+            Logins signed in now, and the web chat accounts the browser extension has seen here.
+            Nothing here is enrolled until you enroll it.
+          </p>
+          <Table columns={DETECTED_COLUMNS} head={['Where', 'Account key', 'Plan / status', '']}>
             <DetectedLoginRow
               where="Claude Code login"
               login={overview.claudeCode}
@@ -458,36 +665,33 @@ export function EnrollmentView({
               onEnroll={openAccount}
             />
             {overview.detectedWebAccounts.map((account) => (
-              <li
-                key={account.identity}
-                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-              >
-                <div className="min-w-0">
-                  <p className="text-ui text-text">claude.ai account seen by the extension</p>
-                  <p className="truncate font-mono text-xs text-text-2">{account.identity}</p>
-                  <p className="text-xs text-text-3">Last seen {dayOf(account.lastSeenAt)}</p>
-                </div>
-                {account.enrolled ? (
-                  <Badge variant="success">Enrolled</Badge>
-                ) : (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    tone="neutral"
-                    disabled={busy}
-                    onClick={() => {
-                      openAccount(account.identity);
-                    }}
-                  >
-                    Enroll…
-                  </Button>
-                )}
-              </li>
+              <Row key={account.identity} columns={DETECTED_COLUMNS}>
+                <span className="text-text">claude.ai account seen by the extension</span>
+                <span className="truncate font-mono text-xs text-text-2">{account.identity}</span>
+                <span className="text-xs text-text-3">Last seen {dayOf(account.lastSeenAt)}</span>
+                <span className="text-right">
+                  {account.enrolled ? (
+                    <Badge variant="success">Enrolled</Badge>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      tone="neutral"
+                      disabled={busy}
+                      onClick={() => {
+                        openAccount(account.identity);
+                      }}
+                    >
+                      Enroll…
+                    </Button>
+                  )}
+                </span>
+              </Row>
             ))}
-          </ul>
+          </Table>
           {!overview.webAccountsRecorded && (
             <p
-              className="border-t border-border px-4 py-2.5 text-xs text-text-3"
+              className="border-t border-border px-5 py-3 text-xs text-text-3"
               data-slot="web-accounts-off"
             >
               This machine does not record which claude.ai accounts it sees. Grant Web chat accounts
@@ -497,7 +701,10 @@ export function EnrollmentView({
         </TabsContent>
       </Tabs>
 
-      <p className="mt-3 text-xs text-text-3">{ENROLLMENT_LOCAL_NOTE}</p>
+      <p className="mx-0.5 mt-3.5 flex items-center gap-2 text-xs text-text-3">
+        <InfoIcon />
+        {ENROLLMENT_LOCAL_NOTE}
+      </p>
 
       <EnrollRepositoryDialog
         open={repoOpen}
@@ -538,39 +745,45 @@ function DetectedLoginRow({
   const enrollable =
     key !== undefined && !enrolled && (login.status === 'not-recognised' || login.status === 'off');
   return (
-    <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-      <div className="min-w-0">
-        <p className="flex flex-wrap items-center gap-2 text-ui text-text">
-          {where}
-          <Badge variant={STATUS_TONES[login.status]}>{STATUS_LABELS[login.status]}</Badge>
-          {key !== undefined && (
-            <Badge variant={login.plan === 'personal' ? 'medium' : 'outline'}>
-              {PLAN_LABELS[login.plan]}
-            </Badge>
-          )}
-        </p>
-        {key !== undefined && <p className="truncate font-mono text-xs text-text-2">{key}</p>}
-        <p className="text-xs text-text-3">{login.detail}</p>
-      </div>
-      {enrolled && login.status !== 'enrolled' && (
-        <span data-slot="detected-account-enrolled">
-          <Badge variant="outline">Account enrolled</Badge>
-        </span>
-      )}
-      {enrollable && (
-        <Button
-          size="sm"
-          variant="outline"
-          tone="neutral"
-          disabled={busy}
-          onClick={() => {
-            onEnroll(key);
-          }}
-        >
-          Enroll…
-        </Button>
-      )}
-    </li>
+    <Row columns={DETECTED_COLUMNS}>
+      <span className="text-text">{where}</span>
+      <span className="min-w-0">
+        {key === undefined ? (
+          <span className="text-text-3">None</span>
+        ) : (
+          <span className="block truncate font-mono text-xs text-text-2">{key}</span>
+        )}
+        <span className="block text-xs text-text-3">{login.detail}</span>
+      </span>
+      <span className="flex flex-wrap items-center gap-1.5">
+        <Badge variant={STATUS_TONES[login.status]}>{STATUS_LABELS[login.status]}</Badge>
+        {key !== undefined && (
+          <Badge variant={login.plan === 'personal' ? 'medium' : 'outline'}>
+            {PLAN_LABELS[login.plan]}
+          </Badge>
+        )}
+      </span>
+      <span className="flex justify-end">
+        {enrolled && login.status !== 'enrolled' && (
+          <span data-slot="detected-account-enrolled">
+            <Badge variant="outline">Account enrolled</Badge>
+          </span>
+        )}
+        {enrollable && (
+          <Button
+            size="sm"
+            variant="outline"
+            tone="neutral"
+            disabled={busy}
+            onClick={() => {
+              onEnroll(key);
+            }}
+          >
+            Enroll…
+          </Button>
+        )}
+      </span>
+    </Row>
   );
 }
 

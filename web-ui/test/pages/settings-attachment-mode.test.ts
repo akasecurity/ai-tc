@@ -263,7 +263,7 @@ describe('SettingsClient and the mode', () => {
   function forwardingText(html: string): string | undefined {
     const start = html.indexOf('data-slot="connection-forwarding"');
     if (start === -1) return undefined;
-    const end = html.indexOf('data-slot="connection-flow"', start);
+    const end = html.indexOf('</details>', start);
     return html
       .slice(html.indexOf('>', start) + 1, end === -1 ? undefined : end)
       .replace(/<h4[^>]*>[^<]*<\/h4>/g, ' ')

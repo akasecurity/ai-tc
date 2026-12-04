@@ -26,7 +26,7 @@ import {
   managedByLabel,
   NO_MANAGED_CONTEXT,
 } from '@akasecurity/schema';
-import { Button, cn, Input } from '@akasecurity/ui-kit';
+import { Badge, Button, cn, Input } from '@akasecurity/ui-kit';
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 
@@ -34,7 +34,13 @@ import type { Choice } from '../shared/ChoiceGroup.tsx';
 import { ChoiceGroup } from '../shared/ChoiceGroup.tsx';
 import { ForwardingFlowDiagram } from './ForwardingFlowDiagram.tsx';
 import { SETTINGS_SECTIONS, type SettingsSectionId } from './settings-sections.ts';
-import { SettingsSection } from './SettingsSections.tsx';
+import {
+  reportEditedSections,
+  SettingsSection,
+  SettingsSectionHeader,
+  settingsSectionLabel,
+  useActiveSettingsSection,
+} from './SettingsSections.tsx';
 
 // Enforcement is NOT configured here, and this section exists to say so rather
 // than to offer a control.
@@ -573,18 +579,18 @@ export const VAULT_STALE_NOTICE =
   'Your grant was recorded against an older version of the vault — vaulting is paused ' +
   'until you re-consent. Saving with "Allow vaulting" selected re-consents to the current version.';
 
-// One collapsible settings row: the label and the CURRENT answer are always
-// visible, the options only when opened.
-//
-// This is the shape of the declutter. Five sections rendered every option of
-// every setting at once — twelve radio cards and roughly three thousand
-// characters of prose before the user had made a single decision — so the state
-// actually in force was the one thing the page did not show. Native
-// details/summary rather than a built disclosure: it is keyboard-accessible and
+// One setting as its own section: a heading and lead, then a card holding the
+// question with a one-line summary beside every option, each option's
+// consequence shown at once. The full disclosure, where a setting has one, is a
+// native details/summary under the options: keyboard-accessible and
 // screen-reader-announced without a behaviour to get wrong.
-function SettingRow<T extends string>({
-  label,
-  description,
+function SettingCard<T extends string>({
+  section,
+  title,
+  lead,
+  tag,
+  question,
+  short,
   name,
   choices,
   value,
@@ -592,123 +598,130 @@ function SettingRow<T extends string>({
   managed,
   notice,
   alert,
-  defaultOpen,
+  more,
+  moreLabel,
+  after,
+  footer,
   children,
 }: {
-  label: string;
-  description: string;
+  section: SettingsSectionId;
+  title: string;
+  lead: string;
+  tag?: ReactNode;
+  question: string;
+  short: string;
   name: string;
   choices: Choice<T>[];
   value: T;
   onChange: (value: T) => void;
   managed?: string | undefined;
   notice?: ReactNode;
-  // A short warning shown on the SUMMARY, so a collapsed row can still say that
+  // A short warning beside the heading, so the section says at a glance that
   // its stated answer is not the one in force.
   alert?: string | undefined;
-  defaultOpen?: boolean | undefined;
+  more?: ReactNode;
+  moreLabel?: string;
+  after?: ReactNode;
+  footer?: { lead: string; label: string; href: string } | undefined;
   children?: ReactNode;
 }) {
-  const current = choices.find((c) => c.value === value);
   const headingId = `${name}-label`;
   return (
-    <details
-      className="group border-b border-border last:border-b-0"
-      data-slot="setting-row"
-      // A row carrying a warning opens itself. Collapsing is for reducing noise,
-      // and a warning is not noise: the vault stale-grant notice was always
-      // visible before this page collapsed, and hiding it would mean a user
-      // reads "Allow vaulting" on a machine where vaulting is paused.
-      open={defaultOpen === true}
-    >
-      <summary className="flex cursor-pointer list-none items-start gap-3 px-4 py-3 hover:bg-surface-2">
-        <ChevronRight />
-        <span className="flex-1">
-          <span id={headingId} className="block text-sm font-medium text-text">
-            {label}
-          </span>
-          <span className="mt-0.5 block text-xs text-text-3">{description}</span>
-        </span>
-        {/* The answer in force, so scanning the page reads the posture without
-            opening anything. Managed rows say who decided instead. */}
-        {alert !== undefined && (
-          <span
-            className="shrink-0 rounded-full bg-sev-high-fill px-2 py-0.5 text-xs font-medium text-sev-high-ink"
-            data-slot="row-alert"
-          >
-            {alert}
-          </span>
+    <SettingsSection id={section}>
+      <SettingsSectionHeader
+        title={title}
+        lead={lead}
+        tag={
+          <>
+            {tag}
+            {alert !== undefined && (
+              <span data-slot="row-alert">
+                <Badge variant="high">{alert}</Badge>
+              </span>
+            )}
+            {managed !== undefined && (
+              <span data-slot="managed-badge" title={managed}>
+                <Badge variant="default">Locked</Badge>
+              </span>
+            )}
+          </>
+        }
+      />
+      <section
+        className="overflow-hidden rounded-xl border border-border bg-surface"
+        data-slot="setting-row"
+      >
+        <div className="flex flex-wrap gap-x-8 gap-y-4 px-6 py-5">
+          <div className="min-w-0 flex-[1_1_260px]">
+            <h3 id={headingId} className="text-sm font-semibold text-text">
+              {question}
+            </h3>
+            <p className="mt-1 text-ui leading-relaxed text-text-2">{short}</p>
+          </div>
+          <div className="min-w-0 flex-[1_1_360px]">
+            {notice}
+            {managed !== undefined && (
+              <p className="mb-3 text-xs text-text-3" data-slot="managed-notice">
+                {managed}. This setting cannot be changed here.
+              </p>
+            )}
+            <fieldset disabled={managed !== undefined} className="contents">
+              <ChoiceGroup
+                name={name}
+                labelledBy={headingId}
+                choices={choices}
+                value={value}
+                onChange={onChange}
+                disabled={managed !== undefined}
+              />
+            </fieldset>
+            {children}
+          </div>
+        </div>
+        {more !== undefined && (
+          <div className="border-t border-border px-6 pb-4.5 pt-3.5">
+            <details className="group" data-slot="setting-more">
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 text-ui font-medium text-primary">
+                {moreLabel ?? 'More'}
+                <svg
+                  className="size-3.5 transition-transform group-open:rotate-180"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  aria-hidden="true"
+                >
+                  <path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </summary>
+              <div className="mt-3 text-ui leading-relaxed text-text-2">{more}</div>
+            </details>
+          </div>
         )}
-        {managed === undefined ? (
-          <span className="shrink-0 text-xs font-medium text-text-2" data-slot="current-value">
-            {current?.label ?? value}
-          </span>
-        ) : (
-          <span
-            className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-xs text-text-3"
-            data-slot="managed-badge"
-            title={managed}
-          >
-            {current?.label ?? value} · locked
-          </span>
-        )}
-      </summary>
-      <div className="px-4 pb-4 pl-11 pt-3">
-        {notice}
-        {managed !== undefined && (
-          <p className="mb-3 text-xs text-text-3" data-slot="managed-notice">
-            {managed}. This setting cannot be changed here.
-          </p>
-        )}
-        <fieldset disabled={managed !== undefined} className="contents">
-          <ChoiceGroup
-            name={name}
-            labelledBy={headingId}
-            choices={choices}
-            value={value}
-            onChange={onChange}
-            disabled={managed !== undefined}
-          />
-        </fieldset>
-        {children}
-      </div>
-    </details>
-  );
-}
-
-function ChevronRight() {
-  return (
-    <svg
-      className="size-4 shrink-0 text-text-3 transition-transform group-open:rotate-90"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      aria-hidden="true"
-    >
-      <path d="M6 4l4 4-4 4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-/** A titled group of setting rows. Gives the page an outline to skim. */
-function SettingGroup({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section>
-      <h2 className="mb-2 text-label font-semibold uppercase tracking-wider text-text-3">
-        {title}
-      </h2>
-      <div className="overflow-hidden rounded-xl border border-border bg-surface">{children}</div>
-    </section>
+      </section>
+      {after}
+      {footer !== undefined && (
+        <p className="mx-0.5 mt-3.5 text-ui text-text-2">
+          {footer.lead}{' '}
+          <a href={footer.href} className="font-medium text-primary hover:underline">
+            {footer.label}
+          </a>
+        </p>
+      )}
+    </SettingsSection>
   );
 }
 
 /** The sections the form has rows in: its save bar belongs to each of them. */
 const FORM_SECTIONS: readonly SettingsSectionId[] = [
-  'data-access',
+  'history',
+  'judge',
+  'unsent',
   'web-chat',
+  'web-accounts',
   'enforcement',
   'vault',
+  'reveal',
   'storage',
 ];
 
@@ -837,7 +850,21 @@ export interface WorkspaceSettingsFormViewProps {
  * force. Every option of every setting rendered at once put that answer behind
  * three thousand characters of prose.
  */
-export function WorkspaceSettingsFormView({
+export function WorkspaceSettingsFormView(props: WorkspaceSettingsFormViewProps) {
+  // Discarding starts the form again from the stored settings.
+  const [generation, setGeneration] = useState(0);
+  return (
+    <SettingsForm
+      key={generation}
+      {...props}
+      onDiscard={() => {
+        setGeneration((n) => n + 1);
+      }}
+    />
+  );
+}
+
+function SettingsForm({
   settings,
   managed = NO_MANAGED_CONTEXT,
   onSave,
@@ -852,7 +879,8 @@ export function WorkspaceSettingsFormView({
   busy,
   error,
   saved,
-}: WorkspaceSettingsFormViewProps) {
+  onDiscard,
+}: WorkspaceSettingsFormViewProps & { onDiscard: () => void }) {
   const [historicalAccess, setHistoricalAccess] = useState(settings.historicalAccess);
   // Validity, not presence: this is the same predicate the judge gate uses, so a
   // consent recorded against an older payload version renders as "Not granted"
@@ -982,33 +1010,50 @@ export function WorkspaceSettingsFormView({
     isFieldManaged(managed, key) ? managedByLabel(managed) : undefined;
   const unrecognized = managedUnrecognizedNotice(managed);
 
-  const dirty =
-    historicalAccess !== settings.historicalAccess ||
-    bodyExpiry !== (settings.bodyRetention.enabled ? 'on' : 'off') ||
-    (retainDaysValid && retainDays !== settings.bodyRetention.retainDays) ||
-    modelJudge !== initialModelJudge ||
-    historySync !== initialHistorySync ||
-    vaultConsent !== vaultChoiceOf(settings.vaultConsent) ||
-    inlineReveal !== settings.vaultInlineReveal ||
-    redactFallback !== settings.redactFallback ||
+  // Each section holding an answer not saved yet. TOUCHED, not changed, for the
+  // consents: a stale grant seeds 'revoked', so re-affirming it in place moves no
+  // comparison, and any deliberate answer to such a row is an edit.
+  const editedBySection: Partial<Record<SettingsSectionId, boolean>> = {
+    history: historicalAccess !== settings.historicalAccess,
+    judge: modelJudge !== initialModelJudge || modelJudgeTouched,
+    unsent: historySync !== initialHistorySync || historySyncTouched,
+    'web-chat': webChatTouched,
+    'web-accounts': webChatAccountTouched,
+    enforcement: redactFallback !== settings.redactFallback,
     // A stale grant renders as 'on' but authorizes nothing; keeping 'on'
     // selected and saving is the documented one-save re-consent, so staleness
     // itself must enable Save.
-    (vaultConsent === 'on' && vaultConsentStale(settings.vaultConsent)) ||
-    // TOUCHED, not changed. A stale grant seeds 'revoked', so re-affirming
-    // 'Not shared' matches the seed and moves no comparison above — Save stayed
-    // disabled and the badge could not be dismissed by DECLINING. Selecting
-    // 'Shared' always enabled Save, per the seed's own comment above; the defect
-    // was narrower than "however the user answered" and is worth stating as the
-    // one it was. Any deliberate answer is an edit here, because the row's
-    // stored state and its seed disagree.
-    historySyncTouched ||
-    modelJudgeTouched ||
-    // TOUCHED, for the reason the two above are: a stale grant seeds 'revoked',
-    // so declining it in place moves no comparison here and Save would stay
-    // disabled with the badge undismissable.
-    webChatTouched ||
-    webChatAccountTouched;
+    vault:
+      vaultConsent !== vaultChoiceOf(settings.vaultConsent) ||
+      (vaultConsent === 'on' && vaultConsentStale(settings.vaultConsent)),
+    reveal: inlineReveal !== settings.vaultInlineReveal,
+    storage:
+      bodyExpiry !== (settings.bodyRetention.enabled ? 'on' : 'off') ||
+      (retainDaysValid && retainDays !== settings.bodyRetention.retainDays),
+  };
+  const edited = SETTINGS_SECTIONS.map((section) => section.id).filter(
+    (id) => editedBySection[id] === true,
+  );
+  const dirty = edited.length > 0;
+  const editedKey = edited.join(' ');
+
+  // The sub-navigation marks each section holding an unsaved answer.
+  useEffect(() => {
+    reportEditedSections(editedKey === '' ? [] : (editedKey.split(' ') as SettingsSectionId[]));
+  }, [editedKey]);
+  useEffect(
+    () => () => {
+      reportEditedSections([]);
+    },
+    [],
+  );
+  const activeSection = useActiveSettingsSection();
+  const editedHere =
+    activeSection !== null && edited.includes(activeSection)
+      ? settingsSectionLabel(activeSection)
+      : edited.length === 1 && edited[0] !== undefined
+        ? settingsSectionLabel(edited[0])
+        : `${String(edited.length)} sections`;
 
   // An unsaved answer is lost on a reload or a navigation away, so the browser
   // asks first while there is one.
@@ -1039,326 +1084,363 @@ export function WorkspaceSettingsFormView({
         </p>
       )}
       <SettingsSection id="connection">
-        <SettingGroup title={CONNECTION_SECTION_LABEL}>
-          <ConnectionRow
-            settings={settings}
-            credentialState={credentialState}
-            managedLabel={
-              lockOn('runMode') ?? (connectionHeld === true ? managedByLabel(managed) : undefined)
-            }
-            attachmentMode={attachmentMode}
-            machineOnly={machineOnly}
-            onAttach={onAttach}
-            onDetach={onDetach}
-            busy={busy}
-          />
-        </SettingGroup>
+        <SettingsSectionHeader
+          title={CONNECTION_DEPLOYMENT_TITLE}
+          lead={CONNECTION_DEPLOYMENT_LEAD}
+        />
+        <ConnectionRow
+          settings={settings}
+          credentialState={credentialState}
+          managedLabel={
+            lockOn('runMode') ?? (connectionHeld === true ? managedByLabel(managed) : undefined)
+          }
+          attachmentMode={attachmentMode}
+          machineOnly={machineOnly}
+          onAttach={onAttach}
+          onDetach={onDetach}
+          busy={busy}
+        />
       </SettingsSection>
 
-      <SettingsSection id="enforcement">
-        <SettingGroup title={HANDLING_SECTION_LABEL}>
-          <div className="flex items-start gap-3 px-4 py-3" data-slot="enforcement-pointer">
-            <span className="flex-1 text-xs text-text-3">{HANDLING_SECTION_DESCRIPTION}</span>
-            <a
-              href={detectionsHref}
-              className="shrink-0 text-xs font-medium text-primary hover:underline"
-            >
+      <SettingCard
+        section="history"
+        title={HISTORICAL_SECTION_LABEL}
+        lead="Scope of the scans AKA runs on this machine."
+        question="May AKA inspect what existed before it was installed?"
+        short={HISTORICAL_SECTION_DESCRIPTION}
+        name="historicalAccess"
+        choices={HISTORICAL_CHOICES}
+        value={historicalAccess}
+        onChange={setHistoricalAccess}
+        managed={lockOn('historicalAccess')}
+      />
+
+      <SettingCard
+        section="judge"
+        title={MODEL_JUDGE_SECTION_LABEL}
+        lead="A separate consent from historical access."
+        question="May the setup scan send findings to the model API?"
+        short="Used by /aka:setup to sort real leaks from noise."
+        name="modelJudgeConsent"
+        choices={MODEL_JUDGE_CHOICES}
+        value={modelJudge}
+        onChange={answerModelJudge}
+        managed={lockOn('modelJudgeConsent')}
+        // The FULL disclosure: every field that crosses the wire is named in
+        // it, and a test drives that against the payload schema.
+        moreLabel="What exactly is sent"
+        more={<p data-slot="model-judge-disclosure">{MODEL_JUDGE_SECTION_DESCRIPTION}</p>}
+      />
+
+      {isAttached(settings) && (
+        <SettingCard
+          section="unsent"
+          title={HISTORY_SYNC_SECTION_LABEL}
+          lead="Live sending is part of being attached and is not changed here."
+          question={
+            historyScoped
+              ? 'May what your enrolled repositories and accounts have not delivered be sent later?'
+              : 'May activity this machine has not delivered be sent later?'
+          }
+          short={historyScoped ? HISTORY_SYNC_ROW_DESCRIPTION_SCOPED : HISTORY_SYNC_ROW_DESCRIPTION}
+          name="historySyncConsent"
+          choices={historyScoped ? HISTORY_SYNC_CHOICES_SCOPED : HISTORY_SYNC_CHOICES}
+          value={historySync}
+          onChange={answerHistorySync}
+          alert={historySyncStale ? HISTORY_SYNC_STALE_BADGE : undefined}
+          notice={
+            historySyncStale ? (
+              <p className="mb-3 text-xs text-sev-high-ink" data-slot="history-sync-stale-notice">
+                {historySyncStaleNotice(
+                  historySyncChangesSince(
+                    settings.historySyncConsent?.payloadVersion ?? 0,
+                    historyScoped ? 'scoped' : 'machine',
+                  ),
+                  historyScoped,
+                )}
+              </p>
+            ) : null
+          }
+          moreLabel="What exactly is sent"
+          more={
+            <p data-slot="history-sync-disclosure">
+              {historyScoped
+                ? HISTORY_SYNC_SECTION_DESCRIPTION_SCOPED
+                : HISTORY_SYNC_SECTION_DESCRIPTION}
+            </p>
+          }
+          footer={{
+            lead: 'What is still waiting to be sent:',
+            label: 'See sync status',
+            href: '#sync',
+          }}
+        />
+      )}
+
+      <SettingCard
+        section="web-chat"
+        title={WEB_CHAT_SECTION_LABEL}
+        lead="ChatGPT and Claude.ai, through the AKA browser extension."
+        tag={historyScoped ? <Badge variant="primary">Enrolled accounts only</Badge> : undefined}
+        question="May the extension record what it sees on a web chat?"
+        short="Whether the browser extension may record what it sees on a web chat."
+        name="webChatCaptureConsent"
+        choices={WEB_CHAT_CHOICES}
+        value={webChat}
+        onChange={answerWebChat}
+        // NO `managed` prop, and that is a decision rather than an omission.
+        // An administrator pinning a consent key materialises a GRANT on the
+        // user's behalf when the pinned value is true, so making this lockable
+        // would let an organization consent to recording a person's web chats
+        // for them. This key is deliberately outside ManagedSettingKey.
+        alert={
+          webChatStale
+            ? WEB_CHAT_STALE_BADGE
+            : webChatInert
+              ? WEB_CHAT_WITHHELD_BADGES[webChatWithheld]
+              : undefined
+        }
+        notice={
+          <>
+            {webChatWithheld !== undefined && (
+              <p className="mb-3 text-xs text-text-2" data-slot="web-chat-withheld-notice">
+                {WEB_CHAT_WITHHELD_NOTICES[webChatWithheld]}
+              </p>
+            )}
+            {webChatStale && (
+              <p className="mb-3 text-xs text-sev-high-ink" data-slot="web-chat-stale-notice">
+                {WEB_CHAT_STALE_NOTICE}
+              </p>
+            )}
+          </>
+        }
+        moreLabel="What is recorded"
+        more={<p data-slot="web-chat-disclosure">{WEB_CHAT_SECTION_DESCRIPTION}</p>}
+        footer={
+          historyScoped
+            ? {
+                lead: 'Which accounts count:',
+                label: 'Manage enrolled accounts',
+                href: '#enrollment',
+              }
+            : undefined
+        }
+      />
+
+      {showWebChatAccount && (
+        <SettingCard
+          section="web-accounts"
+          title={WEB_CHAT_ACCOUNT_SECTION_LABEL}
+          lead="Lets the Enrollment section list the claude.ai accounts you can enroll."
+          question="May the extension record which claude.ai account a chat is in?"
+          short="Whether the browser extension may record which claude.ai account each chat is in."
+          name="webChatAccountConsent"
+          choices={WEB_CHAT_ACCOUNT_CHOICES}
+          value={webChatAccount}
+          onChange={answerWebChatAccount}
+          // NO `managed` prop, for the reason the capture row gives: a pinned
+          // grant would be an organization consenting for the person.
+          moreLabel="What is recorded"
+          more={
+            <p data-slot="web-chat-account-disclosure">{WEB_CHAT_ACCOUNT_SECTION_DESCRIPTION}</p>
+          }
+          footer={{
+            lead: 'Seen accounts appear under',
+            label: 'Detected on this machine',
+            href: '#enrollment',
+          }}
+        />
+      )}
+
+      <SettingCard
+        section="enforcement"
+        title={REDACT_FALLBACK_SECTION_LABEL}
+        lead="What happens where a detection set to Redact cannot rewrite a field."
+        question="If a Redact detection cannot rewrite a field, then:"
+        short={REDACT_FALLBACK_SECTION_DESCRIPTION}
+        name="redactFallback"
+        choices={REDACT_FALLBACK_CHOICES}
+        value={redactFallback}
+        onChange={setRedactFallback}
+        managed={lockOn('redactFallback')}
+        after={
+          <div
+            className="mt-3.5 flex flex-wrap items-baseline gap-x-2 gap-y-1"
+            data-slot="enforcement-pointer"
+          >
+            <span className="text-ui text-text-2">{HANDLING_SECTION_DESCRIPTION}</span>
+            <a href={detectionsHref} className="text-ui font-medium text-primary hover:underline">
               {HANDLING_SECTION_LINK_LABEL}
             </a>
           </div>
-          <SettingRow
-            label={REDACT_FALLBACK_SECTION_LABEL}
-            description={REDACT_FALLBACK_SECTION_DESCRIPTION}
-            name="redactFallback"
-            choices={REDACT_FALLBACK_CHOICES}
-            value={redactFallback}
-            onChange={setRedactFallback}
-            managed={lockOn('redactFallback')}
-          />
-        </SettingGroup>
-      </SettingsSection>
+        }
+      />
 
-      <SettingsSection id="data-access">
-        <SettingGroup title="Data access">
-          <SettingRow
-            label={HISTORICAL_SECTION_LABEL}
-            description={HISTORICAL_SECTION_DESCRIPTION}
-            name="historicalAccess"
-            choices={HISTORICAL_CHOICES}
-            value={historicalAccess}
-            onChange={setHistoricalAccess}
-            managed={lockOn('historicalAccess')}
-          />
-          <SettingRow
-            label={MODEL_JUDGE_SECTION_LABEL}
-            // The one-line summary. The FULL disclosure is below, in the expanded
-            // body — it must stay complete (every field that crosses the wire is
-            // named in it, and a test drives that against the payload schema), so
-            // it is placed where it does not crowd the page rather than trimmed.
-            description="Whether the setup scan may send findings to the model API."
-            name="modelJudgeConsent"
-            choices={MODEL_JUDGE_CHOICES}
-            value={modelJudge}
-            onChange={answerModelJudge}
-            managed={lockOn('modelJudgeConsent')}
-            notice={
-              <p className="mb-3 text-xs text-text-3" data-slot="model-judge-disclosure">
-                {MODEL_JUDGE_SECTION_DESCRIPTION}
-              </p>
-            }
-          />
-          {isAttached(settings) && (
-            <SettingRow
-              label={HISTORY_SYNC_SECTION_LABEL}
-              description={
-                historyScoped ? HISTORY_SYNC_ROW_DESCRIPTION_SCOPED : HISTORY_SYNC_ROW_DESCRIPTION
-              }
-              name="historySyncConsent"
-              choices={historyScoped ? HISTORY_SYNC_CHOICES_SCOPED : HISTORY_SYNC_CHOICES}
-              value={historySync}
-              onChange={answerHistorySync}
-              alert={historySyncStale ? HISTORY_SYNC_STALE_BADGE : undefined}
-              defaultOpen={historySyncStale}
-              notice={
-                <>
-                  {historySyncStale && (
-                    <p
-                      className="mb-3 text-xs text-sev-high-ink"
-                      data-slot="history-sync-stale-notice"
-                    >
-                      {historySyncStaleNotice(
-                        historySyncChangesSince(
-                          settings.historySyncConsent?.payloadVersion ?? 0,
-                          historyScoped ? 'scoped' : 'machine',
-                        ),
-                        historyScoped,
-                      )}
-                    </p>
-                  )}
-                  <p className="mb-3 text-xs text-text-3" data-slot="history-sync-disclosure">
-                    {historyScoped
-                      ? HISTORY_SYNC_SECTION_DESCRIPTION_SCOPED
-                      : HISTORY_SYNC_SECTION_DESCRIPTION}
-                  </p>
-                </>
-              }
+      <SettingCard
+        section="vault"
+        title={VAULT_SECTION_LABEL}
+        lead="Recoverable copies of redacted values, kept on this machine under ~/.aka."
+        question="Keep recoverable copies of what AKA redacts?"
+        short={VAULT_SECTION_DESCRIPTION}
+        name="vaultConsent"
+        choices={VAULT_CHOICES}
+        value={vaultConsent}
+        onChange={setVaultConsent}
+        managed={lockOn('vaultConsent')}
+        alert={vaultConsentStale(settings.vaultConsent) ? VAULT_STALE_BADGE : undefined}
+        notice={
+          vaultConsentStale(settings.vaultConsent) ? (
+            <p className="mb-3 text-xs text-sev-high-ink" data-slot="vault-stale-notice">
+              {VAULT_STALE_NOTICE}
+            </p>
+          ) : null
+        }
+      />
+
+      <SettingCard
+        section="reveal"
+        title={INLINE_REVEAL_SECTION_LABEL}
+        lead="Applies to Claude's on-screen replies."
+        question="How should a vault pointer render in replies?"
+        short={INLINE_REVEAL_SECTION_DESCRIPTION}
+        name="vaultInlineReveal"
+        choices={INLINE_REVEAL_CHOICES}
+        value={inlineReveal}
+        onChange={setInlineReveal}
+        managed={lockOn('vaultInlineReveal')}
+      />
+
+      <SettingCard
+        section="storage"
+        title="Captured bodies"
+        lead="Retention for the local store at ~/.aka/data/aka.db."
+        question={BODY_EXPIRY_LABEL}
+        short={BODY_EXPIRY_DESCRIPTION}
+        name="bodyRetention"
+        choices={BODY_EXPIRY_CHOICES}
+        value={bodyExpiry}
+        onChange={setBodyExpiry}
+        managed={lockOn('bodyRetention')}
+      >
+        {/* The horizon sits under the choices, and only once expiry is on: a day
+            count offered next to "Keep everything" is a control with no effect,
+            which reads as broken. */}
+        {bodyExpiry === 'on' && (
+          <div className="mt-3 flex items-center gap-2.5 pl-10" data-slot="retain-days">
+            <label htmlFor="retainDays" className="text-ui font-medium text-text">
+              Horizon
+            </label>
+            <input
+              id="retainDays"
+              name="retainDays"
+              type="number"
+              inputMode="numeric"
+              min={RETAIN_DAYS_MIN}
+              max={RETAIN_DAYS_MAX}
+              value={retainDaysText}
+              disabled={lockOn('bodyRetention') !== undefined}
+              onChange={(e) => {
+                setRetainDaysText(e.target.value);
+              }}
+              className="h-9 w-24 rounded-md border border-border-field bg-surface-2 px-3 text-sm text-text disabled:opacity-50"
+              aria-invalid={!retainDaysValid}
+              aria-describedby={retainDaysValid ? undefined : 'retainDays-error'}
             />
-          )}
-        </SettingGroup>
-      </SettingsSection>
-
-      <SettingsSection id="web-chat">
-        <SettingGroup title="Browser extension">
-          <SettingRow
-            label={WEB_CHAT_SECTION_LABEL}
-            // The one-line summary; the FULL disclosure is in the expanded body
-            // below, where it does not crowd the page.
-            description="Whether the browser extension may record what it sees on a web chat."
-            name="webChatCaptureConsent"
-            choices={WEB_CHAT_CHOICES}
-            value={webChat}
-            onChange={answerWebChat}
-            // NO `managed` prop, and that is a decision rather than an omission.
-            // An administrator pinning a consent key materialises a GRANT on the
-            // user's behalf when the pinned value is true, so making this lockable
-            // would let an organization consent to recording a person's web chats
-            // for them. This key is deliberately outside ManagedSettingKey.
-            alert={
-              webChatStale
-                ? WEB_CHAT_STALE_BADGE
-                : webChatInert
-                  ? WEB_CHAT_WITHHELD_BADGES[webChatWithheld]
-                  : undefined
-            }
-            defaultOpen={webChatStale || webChatInert}
-            notice={
-              <>
-                {webChatWithheld !== undefined && (
-                  <p className="mb-3 text-xs text-text-2" data-slot="web-chat-withheld-notice">
-                    {WEB_CHAT_WITHHELD_NOTICES[webChatWithheld]}
-                  </p>
-                )}
-                {webChatStale && (
-                  <p className="mb-3 text-xs text-sev-high-ink" data-slot="web-chat-stale-notice">
-                    {WEB_CHAT_STALE_NOTICE}
-                  </p>
-                )}
-                <p className="mb-3 text-xs text-text-3" data-slot="web-chat-disclosure">
-                  {WEB_CHAT_SECTION_DESCRIPTION}
-                </p>
-              </>
-            }
-          />
-          {showWebChatAccount && (
-            <SettingRow
-              label={WEB_CHAT_ACCOUNT_SECTION_LABEL}
-              description="Whether the browser extension may record which claude.ai account each chat is in."
-              name="webChatAccountConsent"
-              choices={WEB_CHAT_ACCOUNT_CHOICES}
-              value={webChatAccount}
-              onChange={answerWebChatAccount}
-              // NO `managed` prop, for the reason the capture row gives: a pinned
-              // grant would be an organization consenting for the person.
-              notice={
-                <p className="mb-3 text-xs text-text-3" data-slot="web-chat-account-disclosure">
-                  {WEB_CHAT_ACCOUNT_SECTION_DESCRIPTION}
-                </p>
-              }
-            />
-          )}
-        </SettingGroup>
-      </SettingsSection>
-
-      <SettingsSection id="vault">
-        <SettingGroup title="Vault">
-          <SettingRow
-            label={VAULT_SECTION_LABEL}
-            description={VAULT_SECTION_DESCRIPTION}
-            name="vaultConsent"
-            choices={VAULT_CHOICES}
-            value={vaultConsent}
-            onChange={setVaultConsent}
-            managed={lockOn('vaultConsent')}
-            alert={vaultConsentStale(settings.vaultConsent) ? VAULT_STALE_BADGE : undefined}
-            defaultOpen={vaultConsentStale(settings.vaultConsent)}
-            notice={
-              vaultConsentStale(settings.vaultConsent) ? (
-                <p className="mb-3 text-xs text-sev-high-ink" data-slot="vault-stale-notice">
-                  {VAULT_STALE_NOTICE}
-                </p>
-              ) : null
-            }
-          />
-          <SettingRow
-            label={INLINE_REVEAL_SECTION_LABEL}
-            description={INLINE_REVEAL_SECTION_DESCRIPTION}
-            name="vaultInlineReveal"
-            choices={INLINE_REVEAL_CHOICES}
-            value={inlineReveal}
-            onChange={setInlineReveal}
-            managed={lockOn('vaultInlineReveal')}
-          />
-        </SettingGroup>
-      </SettingsSection>
-
-      <SettingsSection id="storage">
-        <SettingGroup title="Storage">
-          <SettingRow
-            label={BODY_EXPIRY_LABEL}
-            description={BODY_EXPIRY_DESCRIPTION}
-            name="bodyRetention"
-            choices={BODY_EXPIRY_CHOICES}
-            value={bodyExpiry}
-            onChange={setBodyExpiry}
-            managed={lockOn('bodyRetention')}
-          >
-            {/* The horizon sits inside the row rather than beside it, and only
-              once expiry is on: a day count offered next to "Keep everything"
-              is a control with no effect, which reads as broken. */}
-            {bodyExpiry === 'on' && (
-              <div className="mt-3 flex items-center gap-2" data-slot="retain-days">
-                <label htmlFor="retainDays" className="text-xs text-text-2">
-                  Keep bodies for
-                </label>
-                <input
-                  id="retainDays"
-                  name="retainDays"
-                  type="number"
-                  inputMode="numeric"
-                  min={RETAIN_DAYS_MIN}
-                  max={RETAIN_DAYS_MAX}
-                  value={retainDaysText}
-                  disabled={lockOn('bodyRetention') !== undefined}
-                  onChange={(e) => {
-                    setRetainDaysText(e.target.value);
-                  }}
-                  className="w-20 rounded-md border border-border bg-surface px-2 py-1 text-sm text-text disabled:opacity-50"
-                  aria-invalid={!retainDaysValid}
-                  aria-describedby={retainDaysValid ? undefined : 'retainDays-error'}
-                />
-                <span className="text-xs text-text-2">days</span>
-                {!retainDaysValid && (
-                  <span id="retainDays-error" className="text-xs text-sev-critical-ink">
-                    {RETAIN_DAYS_ERROR}
-                  </span>
-                )}
-              </div>
+            <span className="text-ui text-text-2">
+              days ({String(RETAIN_DAYS_MIN)}–{String(RETAIN_DAYS_MAX)})
+            </span>
+            {!retainDaysValid && (
+              <span id="retainDays-error" className="text-xs text-sev-critical-ink">
+                {RETAIN_DAYS_ERROR}
+              </span>
             )}
-          </SettingRow>
-        </SettingGroup>
-      </SettingsSection>
+          </div>
+        )}
+      </SettingCard>
 
       {/* While an answer is unsaved, the bar follows the user to every section,
           so leaving the section it was changed in never hides it. */}
-      <SettingsSection id={dirty ? ALL_SECTIONS : FORM_SECTIONS}>
-        <div className="flex items-center gap-3" data-slot="settings-save-bar">
-          <Button
-            variant="solid"
-            tone="primary"
-            size="sm"
-            disabled={!dirty || busy === true || (bodyExpiry === 'on' && !retainDaysValid)}
-            onClick={() => {
-              onSave({
-                historicalAccess,
-                redactFallback,
-                // Just the answers — the server stamps the acknowledgement times
-                // and the versions the grants are recorded against.
-                // Same three answers as the history-sync row, and for the same
-                // reason. Left as an unconditional boolean this deletes the grant
-                // fleet-wide on everyone's next unrelated save the moment
-                // MODEL_JUDGE_PAYLOAD_VERSION is bumped — and today it rewrites
-                // acknowledgedAt on edits that had nothing to do with it.
-                modelJudgeConsent: modelJudgeTouched
-                  ? modelJudge === 'granted'
-                    ? 'granted'
-                    : 'revoked'
-                  : 'unchanged',
-                // UNTOUCHED means unchanged, not 'no'. The stale case is why: this
-                // form submits every field on every save, so asserting a boolean
-                // here made an unrelated edit either re-consent to a widened
-                // payload or delete the grant and the paused badge explaining it.
-                historySyncConsent: historySyncTouched
-                  ? historySync === 'granted'
-                    ? 'granted'
-                    : 'revoked'
-                  : 'unchanged',
-                vaultConsent,
-                // UNTOUCHED means unchanged, not 'no' — the same rule the two
-                // rows above follow. A boolean here would re-stamp this grant's
-                // acknowledgedAt on every unrelated save, and delete it outright
-                // on everyone's next save once its consent version is bumped.
-                webChatCaptureConsent: webChatTouched
-                  ? webChat === 'granted'
-                    ? 'granted'
-                    : 'revoked'
-                  : 'unchanged',
-                webChatAccountConsent: webChatAccountTouched
-                  ? webChatAccount === 'granted'
-                    ? 'granted'
-                    : 'revoked'
-                  : 'unchanged',
-                vaultInlineReveal: inlineReveal,
-                // The horizon is only sent as a number once it parses as one. An
-                // invalid field cannot reach here anyway — Save is disabled while
-                // it is — but falling back to the SAVED value rather than to a
-                // constant means a malformed entry can never quietly rewrite a
-                // horizon the user already chose.
-                bodyRetention: {
-                  enabled: bodyExpiry === 'on',
-                  retainDays: retainDaysValid ? retainDays : settings.bodyRetention.retainDays,
-                },
-              });
-            }}
-          >
-            {busy ? 'Saving…' : 'Save changes'}
-          </Button>
-          {dirty && busy !== true && (
-            <span className="text-xs text-sev-medium-ink" data-slot="settings-unsaved">
-              Unsaved changes
-            </span>
+      <SettingsSection
+        id={dirty ? ALL_SECTIONS : FORM_SECTIONS}
+        // Pinned to the bottom of the window, across the content column: the
+        // app's sidebar and the settings sub-navigation sit to its left.
+        className="fixed inset-x-0 bottom-0 z-20 md:left-[32rem]"
+      >
+        <div
+          className={cn(
+            'flex flex-wrap items-center justify-between gap-3 border-t border-border-strong bg-surface px-6 py-3.5 shadow-[0_-8px_24px_rgba(0,0,0,0.08)] md:px-9',
+            !(dirty || busy === true || saved === true || Boolean(error)) && 'hidden',
           )}
-          {saved && !dirty && <span className="text-xs text-ok-ink">Saved.</span>}
-          {error && <span className="text-xs text-sev-critical-ink">{error}</span>}
+          data-slot="settings-save-bar"
+        >
+          <span className="flex items-center gap-2 text-ui text-text">
+            {dirty && busy !== true && (
+              <>
+                <span aria-hidden className="size-2 rounded-full bg-sev-medium" />
+                <span data-slot="settings-unsaved">Unsaved changes in {editedHere}</span>
+              </>
+            )}
+            {saved && !dirty && <span className="text-ok-ink">Saved.</span>}
+            {error && <span className="text-sev-critical-ink">{error}</span>}
+          </span>
+          <span className="flex gap-2.5">
+            <Button
+              variant="outline"
+              tone="neutral"
+              size="sm"
+              disabled={!dirty || busy === true}
+              onClick={onDiscard}
+            >
+              Discard
+            </Button>
+            <Button
+              variant="solid"
+              tone="primary"
+              size="sm"
+              disabled={!dirty || busy === true || (bodyExpiry === 'on' && !retainDaysValid)}
+              onClick={() => {
+                onSave({
+                  historicalAccess,
+                  redactFallback,
+                  // Just the answers: the server stamps the acknowledgement times
+                  // and the versions the grants are recorded against. UNTOUCHED
+                  // means unchanged, not 'no': this form submits every field on
+                  // every save, so a boolean would re-consent to a widened payload
+                  // or delete a grant on an unrelated edit.
+                  modelJudgeConsent: modelJudgeTouched
+                    ? modelJudge === 'granted'
+                      ? 'granted'
+                      : 'revoked'
+                    : 'unchanged',
+                  historySyncConsent: historySyncTouched
+                    ? historySync === 'granted'
+                      ? 'granted'
+                      : 'revoked'
+                    : 'unchanged',
+                  vaultConsent,
+                  webChatCaptureConsent: webChatTouched
+                    ? webChat === 'granted'
+                      ? 'granted'
+                      : 'revoked'
+                    : 'unchanged',
+                  webChatAccountConsent: webChatAccountTouched
+                    ? webChatAccount === 'granted'
+                      ? 'granted'
+                      : 'revoked'
+                    : 'unchanged',
+                  vaultInlineReveal: inlineReveal,
+                  // The horizon is only sent as a number once it parses as one,
+                  // and falls back to the SAVED value rather than to a constant.
+                  bodyRetention: {
+                    enabled: bodyExpiry === 'on',
+                    retainDays: retainDaysValid ? retainDays : settings.bodyRetention.retainDays,
+                  },
+                });
+              }}
+            >
+              {busy ? 'Saving…' : 'Save changes'}
+            </Button>
+          </span>
         </div>
       </SettingsSection>
     </div>
@@ -1368,6 +1450,10 @@ export function WorkspaceSettingsFormView({
 // ─── Connection ──────────────────────────────────────────────────────────────
 
 export const CONNECTION_SECTION_LABEL = 'Connection';
+export const CONNECTION_DEPLOYMENT_TITLE = 'Deployment';
+export const CONNECTION_DEPLOYMENT_LEAD =
+  'The control plane this machine reports to. Detection, policy and history still run against ' +
+  'the local store under ~/.aka.';
 export const CONNECTION_STANDALONE_LABEL = 'Standalone';
 export const CONNECTION_ATTACHED_LABEL = 'Attached';
 
@@ -1894,134 +1980,234 @@ function ConnectionRow({
   // would turn the ordinary state into a fault.
   const notice = attached ? credentialNotice(credentialState) : null;
 
+  const scoped = attachmentMode === 'scoped';
+  const detachable = attached && !locked && onDetach !== undefined;
+
   return (
-    <div className="px-4 py-3" data-slot="connection-row">
-      <div className="flex items-start gap-3">
-        <span className="flex-1">
-          <span className="block text-sm font-medium text-text">Run mode</span>
-          <span className="mt-0.5 block text-xs text-text-3">
-            {attached ? CONNECTION_ATTACHED_DESCRIPTION : CONNECTION_STANDALONE_DESCRIPTION}
-          </span>
-          {attached && settings.controlPlane && (
-            <span className="mt-1 block text-xs text-text-2" data-slot="control-plane-name">
-              {controlPlaneName(settings.controlPlane)}
+    <div className="flex flex-col" data-slot="connection-row">
+      <section className="overflow-hidden rounded-xl border border-border bg-surface">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-4.5">
+          <div className="flex min-w-0 items-center gap-3.5">
+            <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary-tint text-primary">
+              <svg
+                className="size-5"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                aria-hidden="true"
+              >
+                <rect x="3" y="4" width="14" height="5" rx="1.5" />
+                <rect x="3" y="11" width="14" height="5" rx="1.5" />
+                <circle cx="6" cy="6.5" r=".8" fill="currentColor" />
+                <circle cx="6" cy="13.5" r=".8" fill="currentColor" />
+              </svg>
             </span>
-          )}
-          {/* Only when the host reported a mode: an unreported one is not a
-              machine-wide one, and the row says nothing rather than guess. */}
-          {attached && attachmentMode !== undefined && (
-            <span className="mt-1 block text-xs text-text-2" data-slot="connection-mode">
-              {attachmentMode === 'scoped' ? CONNECTION_MODE_SCOPED : CONNECTION_MODE_MACHINE}
-            </span>
-          )}
-        </span>
-        <span
-          className={cn(
-            'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium',
-            notice !== null
-              ? 'bg-sev-high-fill text-sev-high-ink'
-              : attached
-                ? 'bg-teal-fill text-teal-ink'
-                : 'bg-surface-2 text-text-3',
-          )}
-          data-slot="run-mode-badge"
-        >
-          {notice !== null
-            ? CONNECTION_INACTIVE_BADGE
-            : attached
-              ? CONNECTION_ATTACHED_LABEL
-              : CONNECTION_STANDALONE_LABEL}
-          {locked && ' · locked'}
-        </span>
-      </div>
-
-      {notice !== null && (
-        <p className="mt-3 text-xs text-sev-high-ink" data-slot="connection-credential-notice">
-          {notice}
-        </p>
-      )}
-
-      {/* The scoped notice only for a reported scoped mode; otherwise the
-          machine-wide one, which never claims less is sent than is. */}
-      {attached && (
-        <div className="mt-4 grid gap-6 border-t border-hairline pt-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
-          <ForwardingNotice
-            parts={
-              attachmentMode === 'scoped'
-                ? CONNECTION_FORWARDING_PARTS_SCOPED
-                : CONNECTION_FORWARDING_PARTS
-            }
-          />
-          <div className="xl:sticky xl:top-6 xl:self-start">
-            <ForwardingFlowDiagram mode={attachmentMode === 'scoped' ? 'scoped' : 'machine'} />
+            <div className="min-w-0">
+              {attached && settings.controlPlane ? (
+                <>
+                  <div
+                    className="truncate text-[15px] font-semibold text-text"
+                    data-slot="control-plane-name"
+                  >
+                    {controlPlaneName(settings.controlPlane)}
+                  </div>
+                  <div className="truncate font-mono text-xs text-text-2">
+                    {settings.controlPlane.endpoint}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="text-[15px] font-semibold text-text">Run mode</div>
+                  <div className="text-xs text-text-2">
+                    {attached ? CONNECTION_ATTACHED_DESCRIPTION : 'Not attached to a deployment'}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
+          <span data-slot="run-mode-badge">
+            <Badge variant={notice !== null ? 'high' : attached ? 'success' : 'default'}>
+              {notice !== null
+                ? CONNECTION_INACTIVE_BADGE
+                : attached
+                  ? CONNECTION_ATTACHED_LABEL
+                  : CONNECTION_STANDALONE_LABEL}
+              {locked && ' · locked'}
+            </Badge>
+          </span>
         </div>
+
+        <div className="px-6 py-5">
+          {notice !== null && (
+            <p className="mb-4 text-ui text-sev-high-ink" data-slot="connection-credential-notice">
+              {notice}
+            </p>
+          )}
+
+          {attached ? (
+            <div className="grid gap-x-10 gap-y-6 2xl:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
+              <dl className="grid grid-cols-[minmax(0,11rem)_minmax(0,1fr)] content-start gap-x-5 gap-y-3 text-ui">
+                {/* Only when the host reported a mode: an unreported one is not
+                    a machine-wide one, and the row says nothing rather than guess. */}
+                {attachmentMode !== undefined && (
+                  <>
+                    <dt className="text-text-2">Device type</dt>
+                    <dd className="flex flex-wrap items-center gap-2 text-text">
+                      {scoped ? 'Personal device' : 'Organization device'}
+                      <Badge variant="primary">{scoped ? 'Scoped' : 'Machine-wide'}</Badge>
+                    </dd>
+                    <dt className="text-text-2">Activity sent from</dt>
+                    <dd className="text-text">
+                      <span data-slot="connection-mode">
+                        {scoped ? CONNECTION_MODE_SCOPED : CONNECTION_MODE_MACHINE}
+                      </span>
+                      {scoped && (
+                        <>
+                          {' '}
+                          <a
+                            href="#enrollment"
+                            className="font-medium text-primary hover:underline"
+                          >
+                            Manage enrollment
+                          </a>
+                        </>
+                      )}
+                    </dd>
+                  </>
+                )}
+                <dt className="text-text-2">Policy pull</dt>
+                <dd className="text-text">At session start, at most every 15 minutes</dd>
+                <dt className="text-text-2">Device report</dt>
+                <dd className="text-text">At session start, at most hourly</dd>
+                <dt className="text-text-2">Device commands</dt>
+                <dd className="text-text">Checked at a coding-agent session start</dd>
+              </dl>
+              <div className="max-w-2xl 2xl:self-start">
+                <ForwardingFlowDiagram mode={scoped ? 'scoped' : 'machine'} />
+              </div>
+            </div>
+          ) : (
+            <p className="text-ui text-text-2">{CONNECTION_STANDALONE_DESCRIPTION}</p>
+          )}
+        </div>
+
+        {/* The scoped notice only for a reported scoped mode; otherwise the
+            machine-wide one, which never claims less is sent than is. */}
+        {attached && (
+          <div className="border-t border-border px-6 pb-4.5 pt-3.5">
+            <details className="group" data-slot="connection-details">
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 text-ui font-medium text-primary">
+                What this device sends, and when
+                <svg
+                  className="size-3.5 transition-transform group-open:rotate-180"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  aria-hidden="true"
+                >
+                  <path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </summary>
+              <div className="mt-4">
+                <ForwardingNotice
+                  parts={scoped ? CONNECTION_FORWARDING_PARTS_SCOPED : CONNECTION_FORWARDING_PARTS}
+                />
+              </div>
+            </details>
+          </div>
+        )}
+
+        {locked && (
+          <p
+            className="border-t border-border px-6 py-3.5 text-xs text-text-3"
+            data-slot="connection-managed-notice"
+          >
+            {managedLabel}. {attached ? DETACH_MANAGED_NOTICE : ''}
+          </p>
+        )}
+        {attached && !locked && onDetach === undefined && (
+          // Attached, but this surface supplies no way to leave. Say so rather
+          // than rendering the explanation for a button that is not there.
+          <p
+            className="border-t border-border px-6 py-3.5 text-xs text-text-3"
+            data-slot="detach-unavailable"
+          >
+            {DETACH_UNAVAILABLE_NOTICE}
+          </p>
+        )}
+      </section>
+
+      {detachable && (
+        <>
+          <h3 className="mb-2.5 mt-8 text-label font-semibold uppercase tracking-[0.08em] text-sev-critical-ink">
+            Danger zone
+          </h3>
+          <section className="rounded-xl border border-sev-critical/40 bg-surface">
+            <div className="flex flex-wrap gap-x-8 gap-y-4 px-6 py-5">
+              <div className="min-w-0 flex-[1_1_260px]">
+                <h4 className="text-sm font-semibold text-text">Detach this machine</h4>
+                <p className="mt-1 text-ui leading-relaxed text-text-2">{DETACH_EXPLANATION}</p>
+              </div>
+              <div className="flex items-center">
+                <Button
+                  variant="outline"
+                  tone="danger"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => {
+                    // Clear what was typed BEFORE detaching. The attach form is the
+                    // same component instance and keeps its own state, so without
+                    // this the endpoint of the deployment just left reappears
+                    // pre-filled in the form offering to join a new one.
+                    //
+                    // The key is cleared for a stronger reason than a stale form: a
+                    // key typed and never submitted — the user changed their mind, or
+                    // a concurrent `aka attach` flipped this view to attached under
+                    // them — would otherwise sit in component state across the whole
+                    // detached period and reappear pre-filled afterwards.
+                    //
+                    // The device kind goes too: the next attach is a new decision.
+                    setEndpoint('');
+                    setLabel('');
+                    setAccessKey('');
+                    setMode(null);
+                    onDetach();
+                  }}
+                  data-slot="detach-button"
+                >
+                  {DETACH_LABEL}
+                </Button>
+              </div>
+            </div>
+          </section>
+        </>
       )}
 
-      {locked ? (
-        <p className="mt-3 text-xs text-text-3" data-slot="connection-managed-notice">
-          {managedLabel}. {attached ? DETACH_MANAGED_NOTICE : ''}
-        </p>
-      ) : attached && onDetach ? (
-        <div className="mt-3">
-          <Button
-            variant="outline"
-            tone="danger"
-            size="sm"
-            disabled={busy}
-            onClick={() => {
-              // Clear what was typed BEFORE detaching. The attach form is the
-              // same component instance and keeps its own state, so without
-              // this the endpoint of the deployment just left reappears
-              // pre-filled in the form offering to join a new one.
-              //
-              // The key is cleared for a stronger reason than a stale form: a
-              // key typed and never submitted — the user changed their mind, or
-              // a concurrent `aka attach` flipped this view to attached under
-              // them — would otherwise sit in component state across the whole
-              // detached period and reappear pre-filled afterwards.
-              //
-              // The device kind goes too: the next attach is a new decision.
-              setEndpoint('');
-              setLabel('');
-              setAccessKey('');
-              setMode(null);
-              onDetach();
-            }}
-            data-slot="detach-button"
-          >
-            {DETACH_LABEL}
-          </Button>
-          <p className="mt-2 text-xs text-text-3">{DETACH_EXPLANATION}</p>
-        </div>
-      ) : attached ? (
-        // Attached, but this surface supplies no way to leave. Say so rather
-        // than rendering the explanation for a button that is not there.
-        <p className="mt-3 text-xs text-text-3" data-slot="detach-unavailable">
-          {DETACH_UNAVAILABLE_NOTICE}
-        </p>
-      ) : onAttach ? (
-        // A grid rather than nested flex rows: the endpoint and name share a row
-        // on wide screens, and everything below spans both columns. Flat, so the
-        // two fields that were here before keep their place in the tree.
-        <div className="mt-3 grid gap-2 sm:grid-cols-2" data-slot="attach-form">
-          <Input
-            value={endpoint}
-            placeholder="Deployment endpoint"
-            aria-label="Deployment endpoint"
-            onChange={(e) => {
-              setEndpoint(e.target.value);
-            }}
-          />
-          <Input
-            value={label}
-            placeholder="Name (optional)"
-            aria-label="Deployment name"
-            onChange={(e) => {
-              setLabel(e.target.value);
-            }}
-          />
-          {/*
+      {!attached &&
+        !locked &&
+        (onAttach ? (
+          <section className="mt-6 rounded-xl border border-border bg-surface px-6 py-5">
+            <h3 className="mb-3 text-sm font-semibold text-text">Attach to a deployment</h3>
+            <div className="grid gap-2 sm:grid-cols-2" data-slot="attach-form">
+              <Input
+                value={endpoint}
+                placeholder="Deployment endpoint"
+                aria-label="Deployment endpoint"
+                onChange={(e) => {
+                  setEndpoint(e.target.value);
+                }}
+              />
+              <Input
+                value={label}
+                placeholder="Name (optional)"
+                aria-label="Deployment name"
+                onChange={(e) => {
+                  setLabel(e.target.value);
+                }}
+              />
+              {/*
             `type="password"` for the masking, and three opt-outs because a
             browser offering to SAVE this, or a spellchecker shipping the value to
             a remote dictionary, defeats the masking by another route.
@@ -2032,79 +2218,80 @@ function ConnectionRow({
             suppresses autofill and the save prompt — `off` would have been an
             assertion that passes while the property it names is not obtained.
           */}
-          <Input
-            className="sm:col-span-2"
-            type="password"
-            name="aka-access-key"
-            value={accessKey}
-            placeholder="Access key"
-            aria-label="Access key"
-            autoComplete="new-password"
-            spellCheck={false}
-            autoCorrect="off"
-            onChange={(e) => {
-              setAccessKey(e.target.value);
-            }}
-          />
-          {holdsMachineWide ? (
-            <p className="text-xs text-text-3 sm:col-span-2" data-slot="attach-mode-managed">
-              {ATTACH_MODE_MANAGED_NOTICE}
-            </p>
-          ) : (
-            <div className="sm:col-span-2" data-slot="attach-mode">
-              <span id="attach-mode-label" className="mb-2 block text-xs font-medium text-text">
-                {ATTACH_MODE_LABEL}
-              </span>
-              <ChoiceGroup
-                name="attach-mode"
-                labelledBy="attach-mode-label"
-                choices={ATTACH_MODE_CHOICES}
-                value={selected}
-                onChange={(value) => {
-                  setMode(value);
+              <Input
+                className="sm:col-span-2"
+                type="password"
+                name="aka-access-key"
+                value={accessKey}
+                placeholder="Access key"
+                aria-label="Access key"
+                autoComplete="new-password"
+                spellCheck={false}
+                autoCorrect="off"
+                onChange={(e) => {
+                  setAccessKey(e.target.value);
                 }}
-                disabled={busy === true}
               />
+              {holdsMachineWide ? (
+                <p className="text-xs text-text-3 sm:col-span-2" data-slot="attach-mode-managed">
+                  {ATTACH_MODE_MANAGED_NOTICE}
+                </p>
+              ) : (
+                <div className="sm:col-span-2" data-slot="attach-mode">
+                  <span id="attach-mode-label" className="mb-2 block text-xs font-medium text-text">
+                    {ATTACH_MODE_LABEL}
+                  </span>
+                  <ChoiceGroup
+                    name="attach-mode"
+                    labelledBy="attach-mode-label"
+                    choices={ATTACH_MODE_CHOICES}
+                    value={selected}
+                    onChange={(value) => {
+                      setMode(value);
+                    }}
+                    disabled={busy === true}
+                  />
+                </div>
+              )}
+              <p className="text-xs text-text-3 sm:col-span-2" data-slot="attach-key-hint">
+                {ATTACH_KEY_HINT}
+              </p>
+              <div className="sm:col-span-2">
+                <Button
+                  variant="solid"
+                  tone="primary"
+                  size="sm"
+                  disabled={
+                    busy === true ||
+                    !canAttach(endpoint, accessKey) ||
+                    (!holdsMachineWide && selected === null)
+                  }
+                  onClick={() => {
+                    submitAttach(
+                      {
+                        endpoint,
+                        label,
+                        accessKey,
+                        mode: holdsMachineWide ? undefined : (selected ?? undefined),
+                      },
+                      () => {
+                        setAccessKey('');
+                      },
+                      onAttach,
+                    );
+                  }}
+                  data-slot="attach-button"
+                >
+                  {ATTACH_LABEL}
+                </Button>
+              </div>
             </div>
-          )}
-          <p className="text-xs text-text-3 sm:col-span-2" data-slot="attach-key-hint">
-            {ATTACH_KEY_HINT}
+          </section>
+        ) : (
+          <p className="mt-4 text-xs text-text-3" data-slot="connection-unavailable">
+            {CONNECTION_UNAVAILABLE_NOTICE}
           </p>
-          <div className="sm:col-span-2">
-            <Button
-              variant="solid"
-              tone="primary"
-              size="sm"
-              disabled={
-                busy === true ||
-                !canAttach(endpoint, accessKey) ||
-                (!holdsMachineWide && selected === null)
-              }
-              onClick={() => {
-                submitAttach(
-                  {
-                    endpoint,
-                    label,
-                    accessKey,
-                    mode: holdsMachineWide ? undefined : (selected ?? undefined),
-                  },
-                  () => {
-                    setAccessKey('');
-                  },
-                  onAttach,
-                );
-              }}
-              data-slot="attach-button"
-            >
-              {ATTACH_LABEL}
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <p className="mt-3 text-xs text-text-3" data-slot="connection-unavailable">
-          {CONNECTION_UNAVAILABLE_NOTICE}
-        </p>
-      )}
+        ))}
     </div>
   );
 }

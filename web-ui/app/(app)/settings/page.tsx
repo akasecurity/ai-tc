@@ -1,8 +1,9 @@
 import {
-  PageHead,
   SETTINGS_SECTIONS,
+  type SettingsBadge,
   SettingsLayout,
   SettingsSection,
+  SettingsSectionHeader,
   type SettingsSectionId,
 } from '@akasecurity/dashboard-ui';
 import { readEnrollmentOverview } from '@akasecurity/local-ops';
@@ -18,6 +19,7 @@ import {
   settingsDir,
   webChatWithholding,
 } from '@akasecurity/persistence';
+import { isAttached, isWebChatAccountGrantValid } from '@akasecurity/schema';
 
 import { renderLocale } from '../../lib/render-locale.ts';
 import { renderInstant } from '../../lib/rendered-at.ts';
@@ -32,6 +34,15 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export const metadata = { title: 'Settings' };
+
+/** The host an endpoint names, or the endpoint as written when it does not parse. */
+function hostOf(endpoint: string): string {
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return endpoint;
+  }
+}
 
 export default async function SettingsPage() {
   const { settings, managed } = readEffectiveSettings();
@@ -71,20 +82,45 @@ export default async function SettingsPage() {
   // The enrollment list and the logins detected on this machine; no credential
   // is among them.
   const enrollment = readEnrollmentOverview();
-  // Every section but Sync, which exists only where there is a deployment to
-  // sync with.
-  const available: SettingsSectionId[] = SETTINGS_SECTIONS.map((section) => section.id).filter(
-    (id) => id !== 'sync' || sync !== null,
-  );
+  const attached = isAttached(settings);
+  // Sync and Unsent activity exist only where there is a deployment to send to;
+  // Web chat accounts only on a personal device, or wherever the grant is on so
+  // it can be revoked.
+  const shown: Record<SettingsSectionId, boolean> = {
+    ...(Object.fromEntries(SETTINGS_SECTIONS.map((section) => [section.id, true])) as Record<
+      SettingsSectionId,
+      boolean
+    >),
+    sync: sync !== null,
+    unsent: attached,
+    'web-accounts':
+      attachmentMode === 'scoped' || isWebChatAccountGrantValid(settings.webChatCapture),
+  };
+  const available = SETTINGS_SECTIONS.map((section) => section.id).filter((id) => shown[id]);
   const enrolled = enrollment.available ? enrollment.entries.length : undefined;
+  const badges: Partial<Record<SettingsSectionId, SettingsBadge>> = {
+    connection: attached
+      ? { label: 'Attached', tone: 'ok' }
+      : { label: 'Standalone', tone: 'muted' },
+    ...(enrolled === undefined ? {} : { enrollment: { label: String(enrolled), tone: 'info' } }),
+  };
   return (
     // The page's own children stay a flat list — the shape its route tests
     // read. Each section's content says which section it belongs to, and the
     // layout shows one section at a time beside a grouped sub-navigation.
     <SettingsLayout
-      head={<PageHead title="Settings" sub="Workspace configuration for this machine." />}
+      title="Settings"
+      sub="Workspace configuration for this machine."
       available={available}
-      badges={enrolled === undefined ? {} : { enrollment: `${String(enrolled)} enrolled` }}
+      badges={badges}
+      status={
+        attached && settings.controlPlane ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-ok-fill px-2.5 py-0.5 text-xs font-medium text-ok-ink">
+            <span aria-hidden className="size-1.5 rounded-full bg-ok" />
+            Attached · {hostOf(settings.controlPlane.endpoint)}
+          </span>
+        ) : undefined
+      }
     >
       {/* `settings` reaches the browser whole, its scope record included: the
           repositories this machine enrolled, and the organization and account
@@ -105,6 +141,10 @@ export default async function SettingsPage() {
       <SightingSharingPanel state={sightingSharing} />
       {sync !== null && (
         <SettingsSection id="sync">
+          <SettingsSectionHeader
+            title="Sync status"
+            lead="What this machine has sent to the deployment it is attached to, and what it still owes."
+          />
           <SyncPanel sync={sync} renderedAt={renderedAt} locale={locale} />
         </SettingsSection>
       )}

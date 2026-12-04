@@ -466,7 +466,15 @@ export {
   SETTINGS_SECTIONS,
   type SettingsSectionId,
 } from './settings/settings-sections.ts';
-export { SettingsLayout, SettingsSection } from './settings/SettingsSections.tsx';
+export {
+  reportEditedSections,
+  type SettingsBadge,
+  SettingsLayout,
+  SettingsSection,
+  SettingsSectionHeader,
+  settingsSectionLabel,
+  useActiveSettingsSection,
+} from './settings/SettingsSections.tsx';
 export {
   SIGHTING_SHARE_CHOICES,
   type SightingShareChoice,

@@ -412,6 +412,8 @@ describe('source looks', () => {
     expect(host.textContent).toContain('⏺');
     expect(host.textContent).toContain('Read(src/a.ts)');
     expect(host.textContent).toContain('⎿');
+    const mark = [...host.querySelectorAll('span')].find((el) => el.textContent === '⎿');
+    expect(mark?.parentElement?.className).toContain('grid-cols-[2ch_minmax(0,1fr)]');
   });
 
   it('heads a Codex run of reads or searches as explored, and other calls as ran', () => {

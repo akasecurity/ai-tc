@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -456,6 +456,14 @@ describe('a script that keeps failing', () => {
     expect(sandbox.calls).toHaveLength(0);
     expect(paused.action).toBe('warn');
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'keeps its count where only its owner can read it',
+    async () => {
+      await run(enforcing(FAILS));
+      expect(statSync(join(dir, 'policy-script-health.json')).mode & 0o777).toBe(0o600);
+    },
+  );
 
   it('is run again once the bundle carries a new version of it', async () => {
     const entry = enforcing(FAILS);

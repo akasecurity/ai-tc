@@ -23,7 +23,12 @@ function rulesForMasking(): Rule[] | null {
   return maskingRules;
 }
 
-/** Fail-secure: a scan that cannot run returns a blanket marker, never the text. */
+/**
+ * Fail-secure: returns a blanket marker, never the text, when the rules cannot
+ * load, the scan throws, or `scanForMasking` reports that matches may be
+ * missing (a checked rule stopped at its match ceiling, or one match is about
+ * as long as the regex input limit).
+ */
 export function transcriptMask(text: string): string {
   if (text === '') return text;
   try {

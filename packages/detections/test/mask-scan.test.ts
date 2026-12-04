@@ -147,6 +147,18 @@ describe('scanForMasking', () => {
     expect(scanForMasking(filler(150_000), RULES)).not.toBeNull();
   });
 
+  it('scans every large window after one stops a rule at its ceiling', () => {
+    let large = 0;
+    vi.mocked(Engine.scan).mockImplementation((text, _rules, context) => {
+      if (text.length <= MASKING_CHUNK_LENGTH) return [];
+      large += 1;
+      if (large === 1) context?.onMatchCeiling?.(ruleOf('secret'));
+      return [];
+    });
+    expect(scanForMasking(filler(450_000), RULES)).not.toBeNull();
+    expect(large).toBe(3);
+  });
+
   it('reports one finding for a value that several chunks see', () => {
     const text = `${filler(30_000)} ${SECRET} ${filler(300_000)}`;
     const result = scanForMasking(text, RULES);

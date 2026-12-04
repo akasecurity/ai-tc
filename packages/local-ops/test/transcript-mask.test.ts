@@ -51,8 +51,8 @@ const realScanForMasking = implementationOf(
 );
 const realScan = Detections.scan;
 
-const scanned = (text: string, redactions: unknown[]): Detections.MaskingScan => ({
-  redactions: redactions as Detections.MatchResult[],
+const scanned = (text: string, redactions: Detections.MatchResult[]): Detections.MaskingScan => ({
+  redactions,
   findings: [],
   shieldedText: text,
 });
@@ -125,9 +125,10 @@ describe('transcriptMask', () => {
     expect(transcriptMask('')).toBe('');
   });
 
-  it('leaves a pointer alone unchanged', () => {
+  it('hands the scan the original text, pointers unshielded', () => {
     const text = `use ${POINTER} now`;
-    expect(transcriptMask(text)).toBe(text);
+    transcriptMask(text);
+    expect(vi.mocked(Detections.scanForMasking).mock.calls.at(-1)?.[0]).toBe(text);
   });
 
   it('masks a secret next to a pointer and keeps the pointer', () => {
@@ -264,6 +265,19 @@ describe('transcriptMask past the engine window', () => {
     expect(transcriptMask(`a ${SECRET}`)).toBe('[REDACTED]');
   });
 
+  it('returns the blanket marker for a key about as long as the regex input limit', () => {
+    const DASHES = '-'.repeat(5);
+    const begin = `${DASHES}BEGIN RSA PRIVATE ${['K', 'EY'].join('')}${DASHES}`;
+    const body = Array.from(
+      { length: 3_400 },
+      (_, i) => `${String(i).padStart(6, '0')}${'Qk9Lm2Np4R'.repeat(5)}`,
+    );
+    const block = [begin, ...body].join('\n');
+    expect(block.length).toBeGreaterThan(Detections.MAX_REGEX_INPUT_LENGTH - 10_000);
+    expect(block.length).toBeLessThan(Detections.MAX_REGEX_INPUT_LENGTH);
+    expect(transcriptMask(`${block}\n\n${filler(300_000)}`)).toBe('[REDACTED]');
+  });
+
   it('finishes a 900 KB body and still masks inside it', () => {
     const body = `${SECRET} ${filler(450_000)} ${EMAIL} ${filler(450_000)} ${SECRET_B}`;
     const out = transcriptMask(body);
@@ -314,6 +328,12 @@ describe('transcriptMask categories', () => {
     expect([...TRANSCRIPT_MASKED_CATEGORIES].sort()).toEqual(['financial', 'phi', 'pii', 'secret']);
   });
 
+  it('has every masked category checked against the match ceiling', () => {
+    for (const category of TRANSCRIPT_MASKED_CATEGORIES) {
+      expect(Detections.CEILING_CHECKED_CATEGORIES).toContain(category);
+    }
+  });
+
   it('masks a real phi value and a real financial value', () => {
     const out = transcriptMask(`${MRN} paid with ${CARD}`);
     expect(out).not.toContain('A1B2C3D4E5');
@@ -355,6 +375,7 @@ describe('transcriptMask against a rule that stops at its match ceiling', () => 
     ],
   ])('masks a valid card among 10,000 failing the checksum, %s', (_where, place) => {
     const out = transcriptMask(place(cardRun(10_000), CARD));
+    expect(out).not.toBe('[REDACTED]');
     expect(out).not.toContain(CARD);
   });
 
@@ -367,11 +388,13 @@ describe('transcriptMask against a rule that stops at its match ceiling', () => 
     ],
   ])('masks a labelled birth date among 10,000 ungated dates, %s', (_where, place) => {
     const out = transcriptMask(place(dobRun(10_000), `date of birth ${DOB}`));
+    expect(out).not.toBe('[REDACTED]');
     expect(out).not.toContain(DOB);
   });
 
   it('masks a value after 10,000 short keyword hits', () => {
     const out = transcriptMask(`${'"full_name": "'.repeat(10_000)} ${CARD}`);
+    expect(out).not.toBe('[REDACTED]');
     expect(out).not.toContain(CARD);
   });
 
@@ -523,8 +546,16 @@ describe('transcriptMask against each scan pass on its own', () => {
       }
       text = text.slice(0, 120_000);
       const out = transcriptMask(text);
-      const small = reference(text, 40_000, 20_000);
-      const whole = reference(text, 200_000, 200_000);
+      const small = reference(
+        text,
+        Detections.MASKING_CHUNK_LENGTH,
+        Detections.MASKING_CHUNK_LENGTH - Detections.MASKING_CHUNK_OVERLAP,
+      );
+      const whole = reference(
+        text,
+        Detections.MAX_REGEX_INPUT_LENGTH,
+        Detections.MAX_REGEX_INPUT_LENGTH,
+      );
       for (const hit of [...small, ...whole]) {
         if (out.includes(hit)) missed.push(`${String(body)}: ${hit.slice(0, 20)}`);
       }

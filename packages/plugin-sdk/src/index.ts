@@ -262,7 +262,7 @@ export {
   tokenizeValue,
 } from './tokenize.ts';
 export { toolUseIdOf } from './tool-use-id.ts';
-export { truncateTarget } from './truncate-target.ts';
+export { TARGET_SCAN_MAX_CHARS, truncateTarget } from './truncate-target.ts';
 export type {
   AkaPluginAdapter,
   BlockedDetectionRef,

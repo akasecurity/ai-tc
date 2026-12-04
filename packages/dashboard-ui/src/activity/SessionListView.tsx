@@ -4,7 +4,11 @@
 // (the @akasecurity/schema `ActivitySessionSummary[]`); this view groups by day
 // (viewer-local) and derives the row's time/duration labels. Renders its own
 // loading / error / empty states so both apps share one behaviour.
-import type { ActivitySessionSummary, Harness } from '@akasecurity/schema';
+import type {
+  ActivitySessionSparkline,
+  ActivitySessionSummary,
+  Harness,
+} from '@akasecurity/schema';
 import { Button, cn, Skeleton } from '@akasecurity/ui-kit';
 
 import { formatDateTime } from '../lib/dateFormat.ts';
@@ -27,14 +31,43 @@ const STARTED_AT_TITLE: Intl.DateTimeFormatOptions = {
   second: '2-digit',
 };
 
+const MIN_BAR_PCT = 8;
+
+function barHeight(count: number, peak: number): string {
+  if (peak <= 0 || count <= 0) return '0%';
+  return `${String(Math.max(MIN_BAR_PCT, Math.round((count / peak) * 100)))}%`;
+}
+
+function Sparkline({ activity }: { activity: ActivitySessionSparkline }) {
+  const peak = Math.max(...activity.buckets);
+  return (
+    <span
+      aria-hidden="true"
+      data-slot="session-sparkline"
+      className="ml-auto flex h-3.5 w-18 shrink-0 items-end gap-px"
+    >
+      {activity.buckets.map((count, i) => (
+        <span
+          key={i}
+          data-slot="session-sparkline-bar"
+          className="flex-1 rounded-[1px] bg-text-3"
+          style={{ height: barHeight(count, peak) }}
+        />
+      ))}
+    </span>
+  );
+}
+
 function SessionRow({
   session,
   selected,
   onSelect,
   renderedAt,
   locale,
+  activity,
 }: {
   session: ActivitySessionSummary;
+  activity: ActivitySessionSparkline | undefined;
   selected: boolean;
   onSelect: () => void;
   renderedAt: number;
@@ -90,6 +123,7 @@ function SessionRow({
             {session.findings}
           </span>
         )}
+        {activity && <Sparkline activity={activity} />}
       </div>
     </button>
   );
@@ -126,6 +160,7 @@ export function SessionListView({
   onToggleEmpty,
   renderedAt,
   locale,
+  activity,
 }: {
   sessions: ActivitySessionSummary[];
   selectedId: string;
@@ -162,6 +197,9 @@ export function SessionListView({
    * this request. Required for the reason `renderedAt` is. See ../lib/locale.ts.
    */
   locale: string;
+  /** Each listed session's activity over its lifetime, by session id. A session
+   * absent from it draws no sparkline. */
+  activity?: Record<string, ActivitySessionSparkline>;
 }) {
   const days = groupSessionsByDay(sessions, new Date(renderedAt));
   const filtersActive = query.trim() !== '' || harness.length > 0;
@@ -240,6 +278,11 @@ export function SessionListView({
                     <SessionRow
                       key={session.id}
                       session={session}
+                      activity={
+                        activity && Object.hasOwn(activity, session.id)
+                          ? activity[session.id]
+                          : undefined
+                      }
                       renderedAt={renderedAt}
                       locale={locale}
                       selected={session.id === selectedId}

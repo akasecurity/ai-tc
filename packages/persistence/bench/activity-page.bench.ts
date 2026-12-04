@@ -29,6 +29,20 @@ import { createTempStore } from '../test/helpers/temp-store.ts';
 
 const asStored = (text: string): string => text;
 
+const MASK_PATTERNS: readonly RegExp[] = [
+  /\b(?:sk|pk|ghp|xox[bp])[-_][A-Za-z0-9_-]{16,}/g,
+  /\bAKIA[0-9A-Z]{16}\b/g,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+  /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
+  /\b\d{3}-\d{2}-\d{4}\b/g,
+  /\b(?:\d[ -]?){13,16}\b/g,
+  /\b[A-Za-z0-9+/]{40,}={0,2}/g,
+];
+
+/** Stand-in for the dashboard's masker: several global regex passes, replacing each match. */
+const standInMask = (text: string): string =>
+  MASK_PATTERNS.reduce((out, pattern) => out.replace(pattern, '[REDACTED]'), text);
+
 /** Captures per corpus; the larger is the real store's size, the smaller a tenth of it. */
 const SCALES = [20_000, 200_000] as const;
 
@@ -114,6 +128,14 @@ const READS: readonly (readonly [string, (s: Surfaces) => Promise<unknown>])[] =
   [
     'transcript: largest',
     (s) => s.transcripts.getTranscript(s.corpus.largestSessionId, {}, asStored),
+  ],
+  [
+    'transcript: median, stand-in mask',
+    (s) => s.transcripts.getTranscript(s.corpus.medianSessionId, {}, standInMask),
+  ],
+  [
+    'transcript: largest, stand-in mask',
+    (s) => s.transcripts.getTranscript(s.corpus.largestSessionId, {}, standInMask),
   ],
 ];
 

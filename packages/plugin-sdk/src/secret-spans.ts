@@ -1,15 +1,10 @@
 import type { MatchResult } from '@akasecurity/detections';
-import {
-  clipShieldedFindings,
-  dropShieldedFindings,
-  scanForMasking,
-} from '@akasecurity/detections';
+import { scanForMasking } from '@akasecurity/detections';
 import type { DetectionCategory, Rule } from '@akasecurity/schema';
 
 import type { BoundedScanRequest, GuardedScanner, GuardedScanPartition } from './guarded-scan.ts';
 import { createGuardedScanner } from './guarded-scan.ts';
 import { ISOLATED_SCAN_BUDGET_MS, ISOLATED_START_BUDGET_MS } from './isolated-scan.ts';
-import { shieldPointers } from './pointer-shield.ts';
 import { bundledDetections } from './rule-packs.ts';
 import { ruleProbeKey } from './rule-quarantine.ts';
 
@@ -84,14 +79,21 @@ export function findSecretSpans(text: string): SecretSpan[] {
   return scanAllOf(text, bundledSecretRules());
 }
 
-// Every secret span in `text`, however long it is; see scanForMasking. Only a
-// whole finding names a value: a piece a pointer split off and a match cut at a
-// chunk edge are masked without one.
+// Every secret span in `text`, however long it is; see scanForMasking.
 function scanAllOf(text: string, rules: Rule[]): SecretSpan[] {
   const scanned = scanForMasking(text, rules);
   if (scanned === null) throw new Error('secret scan could not cover the whole text');
-  const valued = new Set(scanned.findings);
-  return disjointSecretSpans(text, [...scanned.redactions, ...scanned.findings], valued);
+  return maskedSpans(text, scanned.redactions, scanned.findings);
+}
+
+// Only a whole finding names a value: a piece a pointer split off and a match
+// cut at a chunk edge are masked without one.
+function maskedSpans(
+  text: string,
+  redactions: readonly MatchResult[],
+  findings: readonly MatchResult[],
+): SecretSpan[] {
+  return disjointSecretSpans(text, [...redactions, ...findings], new Set(findings));
 }
 
 /**
@@ -138,7 +140,9 @@ export const DEFAULT_SECRET_SCAN_BOUND: BoundedScanRequest = {
 
 /**
  * A scanner over `partition`: in-process when every rule is verified, and
- * otherwise the whole ruleset in a worker under `bound`.
+ * otherwise the whole ruleset in a worker under `bound`. Both scan for masking,
+ * so both cover the whole text, past the regex input limit and past a rule's
+ * match ceiling, and both cover a value beside a vault pointer.
  */
 export function createSecretSpanScanner(
   partition: GuardedScanPartition,
@@ -150,16 +154,11 @@ export function createSecretSpanScanner(
       if (partition.unverified.length === 0) {
         return scanAllOf(text, partition.verified);
       }
-      const shielded = shieldPointers(text);
       // A bounded scan never quarantines, so the verdict store is never written.
       guarded ??= createGuardedScanner(partition, NO_VERDICT_STORE);
-      const outcome = await guarded.scanBounded(shielded.text, undefined, bound);
+      const outcome = await guarded.scanBoundedForMasking(text, bound);
       if (outcome.status !== 'ok') throw new Error(`secret scan ${outcome.status}`);
-      return disjointSecretSpans(
-        text,
-        clipShieldedFindings(outcome.findings, shielded.spans, text),
-        new Set(dropShieldedFindings(outcome.findings, shielded.spans)),
-      );
+      return maskedSpans(text, outcome.redactions, outcome.findings);
     },
     async close() {
       await guarded?.close();

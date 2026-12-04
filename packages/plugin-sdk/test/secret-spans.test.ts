@@ -243,6 +243,59 @@ describe('secret spans for forwarding, beside a pointer and past the engine wind
       await scanner.close();
     }
   });
+
+  describe('with an unverified regex rule installed', () => {
+    const installed: Rule = {
+      specVersion: 1,
+      id: 'acme/internal-regex',
+      name: 'Internal token by pattern',
+      category: 'secret',
+      severity: 'high',
+      matcher: { type: 'regex', pattern: `${['ACME', 'TOK'].join('')}[0-9]{10}`, flags: 'g' },
+    };
+    const partition = secretRulePartition([installed]);
+
+    it('takes the bounded path', () => {
+      expect(partition.unverified.map((r) => r.id)).toEqual(['acme/internal-regex']);
+    });
+
+    it('covers a token past character 200,000', async () => {
+      const value = patShaped(17);
+      const text = `${filler(216_000)} ${value}`;
+      const scanner = createSecretSpanScanner(partition);
+      try {
+        const spans = await scanner.find(text);
+        expect(covers(spans, text, value)).toBe(true);
+        expect(spans.find((s) => s.value === value)?.ruleId).toBe('secrets/github-pat');
+      } finally {
+        await scanner.close();
+      }
+    });
+
+    it('covers a connection-string password that ends in a pointer, and not the pointer', async () => {
+      const text = `postgres://admin:${password}${pointer}@db.internal:5432/app`;
+      const scanner = createSecretSpanScanner(partition);
+      try {
+        const spans = await scanner.find(text);
+        expect(covers(spans, text, password)).toBe(true);
+        const at = text.indexOf(pointer);
+        for (const s of spans) expect(s.end <= at || s.start >= at + pointer.length).toBe(true);
+      } finally {
+        await scanner.close();
+      }
+    });
+
+    it('names no value for a match a pointer cuts short', async () => {
+      const text = `postgres://admin:${password}${pointer}@db.internal:5432/app`;
+      const scanner = createSecretSpanScanner(partition);
+      try {
+        const spans = await scanner.find(text);
+        expect(spans.find((s) => covers([s], text, password))?.value).toBeUndefined();
+      } finally {
+        await scanner.close();
+      }
+    });
+  });
 });
 
 describe('secret spans for a match a pointer splits', () => {

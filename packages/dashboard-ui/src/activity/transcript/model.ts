@@ -18,9 +18,20 @@ function recount(turn: TranscriptTurn): TranscriptTurn {
   return { ...turn, findingCount };
 }
 
+// Where a held step sits: its turn's index, and its place in that turn's steps,
+// or -1 for the turn's opener.
+interface Place {
+  turn: number;
+  at: number;
+}
+
 /**
  * Adds the next page's turns to those already held. A turn cut at a page edge is
- * rejoined, and a step read twice keeps one place, holding its newest copy.
+ * rejoined, and a step read twice keeps one place, holding its newest copy. A
+ * step whose rows include a held step's id takes that step's place, and a turn
+ * without a prompt of its own joins the held turn its steps paired into. A new turn
+ * read after a held one is placed after it, and one read before any held one
+ * goes before the first held turn read after it. Each step is looked up once by id.
  */
 export function appendTurns(
   held: readonly TranscriptTurn[],
@@ -28,71 +39,143 @@ export function appendTurns(
 ): TranscriptTurn[] {
   const out: TranscriptTurn[] = [...held];
   const copied = new Set<number>();
-  const copyOf = (index: number, turn: TranscriptTurn): TranscriptTurn => {
-    if (copied.has(index)) return turn;
+  const turnAt = new Map<string, number>();
+  const placeOf = new Map<string, Place>();
+  const dropped = new Set<string>();
+  const insertAfter = new Map<number, TranscriptTurn[]>();
+  const insertBefore = new Map<number, TranscriptTurn[]>();
+  let lead: TranscriptTurn[] = [];
+
+  const index = (turn: TranscriptTurn, at: number): void => {
+    turnAt.set(turn.id, at);
+    if (turn.opener !== null) placeOf.set(turn.opener.id, { turn: at, at: -1 });
+    turn.steps.forEach((step, i) => placeOf.set(step.id, { turn: at, at: i }));
+  };
+  held.forEach(index);
+
+  const copyOf = (at: number): TranscriptTurn => {
+    const turn = out[at];
+    if (turn === undefined) throw new RangeError(`no turn at ${String(at)}`);
+    if (copied.has(at)) return turn;
     const copy = { ...turn, steps: [...turn.steps] };
-    out[index] = copy;
-    copied.add(index);
+    out[at] = copy;
+    copied.add(at);
     return copy;
   };
 
-  const replaceHeld = (step: TranscriptStep): boolean => {
-    for (const [index, turn] of out.entries()) {
-      if (turn.opener?.id === step.id) {
-        copyOf(index, turn).opener = step;
-        return true;
+  // The turn the step was put in, or -1 when no held step has its id or rows.
+  const replaceHeld = (step: TranscriptStep): number => {
+    let place: Place | undefined;
+    for (const id of [step.id, ...step.sourceEventIds]) {
+      const found = placeOf.get(id);
+      if (found === undefined) continue;
+      if (place === undefined) {
+        place = found;
+        continue;
       }
-      const at = turn.steps.findIndex((s) => s.id === step.id);
-      if (at >= 0) {
-        copyOf(index, turn).steps[at] = step;
-        return true;
-      }
+      if (found.turn === place.turn && found.at === place.at) continue;
+      copyOf(found.turn);
+      dropped.add(id);
+      placeOf.delete(id);
     }
-    return false;
+    if (place === undefined) return -1;
+    const turn = copyOf(place.turn);
+    const replaced = place.at < 0 ? turn.opener : turn.steps[place.at];
+    if (replaced !== undefined && replaced !== null && replaced.id !== step.id) {
+      placeOf.delete(replaced.id);
+    }
+    if (place.at < 0) turn.opener = step;
+    else turn.steps[place.at] = step;
+    placeOf.set(step.id, place);
+    return place.turn;
   };
 
-  next.forEach((incoming, index) => {
-    const isLast = index === next.length - 1;
-    const opener =
-      incoming.opener !== null && replaceHeld(incoming.opener) ? null : incoming.opener;
+  let before = -1;
+  next.forEach((incoming, i) => {
+    const isLast = i === next.length - 1;
+    let matched = -1;
+    const note = (at: number): void => {
+      if (at >= 0 && matched < 0) matched = at;
+    };
+    let opener = incoming.opener;
+    if (opener !== null) {
+      const at = replaceHeld(opener);
+      note(at);
+      if (at >= 0) opener = null;
+    }
     const steps: TranscriptStep[] = [];
     const seen = new Set<string>();
     for (const step of incoming.steps) {
       if (seen.has(step.id)) continue;
       seen.add(step.id);
-      if (!replaceHeld(step)) steps.push(step);
+      const at = replaceHeld(step);
+      note(at);
+      if (at < 0) steps.push(step);
     }
 
-    const sameId = out.findIndex((t) => t.id === incoming.id);
-    const last = out[out.length - 1];
+    const sameId = turnAt.get(incoming.id) ?? -1;
+    const lastAt = out.length - 1;
+    const last = out[lastAt];
     const rejoins =
-      sameId < 0 &&
-      last !== undefined &&
-      last.continued &&
-      incoming.continued &&
-      incoming.opener === null;
-    const target = sameId >= 0 ? sameId : rejoins ? out.length - 1 : -1;
+      last !== undefined && last.continued && incoming.continued && incoming.opener === null;
+    // A turn that brings a prompt of its own is a new turn, whatever its steps pair with.
+    const folds = matched >= 0 && opener === null;
+    const target = sameId >= 0 ? sameId : folds ? matched : rejoins ? lastAt : -1;
     const base = target >= 0 ? out[target] : undefined;
 
     if (base === undefined) {
       if (opener === null && steps.length === 0) return;
-      out.push(recount({ ...incoming, opener, steps, continued: incoming.continued }));
+      const added = recount({ ...incoming, opener, steps, continued: incoming.continued });
+      if (before >= 0 && before < lastAt) {
+        const list = insertAfter.get(before) ?? [];
+        list.push(added);
+        insertAfter.set(before, list);
+        return;
+      }
+      if (before < 0 && held.length > 0) {
+        lead.push(added);
+        return;
+      }
+      out.push(added);
+      index(added, out.length - 1);
+      before = out.length - 1;
       return;
     }
 
-    const known = new Set(base.steps.map((s) => s.id));
-    const added = steps.filter((s) => !known.has(s.id));
-    out[target] = recount({
-      ...base,
-      opener: base.opener ?? opener,
-      steps: [...base.steps, ...added],
-      startedAt: earlier(base.startedAt, incoming.startedAt),
-      endedAt: later(base.endedAt, incoming.endedAt),
-      continued: sameId >= 0 || isLast ? incoming.continued : false,
-    });
+    if (lead.length > 0) {
+      insertBefore.set(target, lead);
+      lead = [];
+    }
+    const turn = copyOf(target);
+    const from = turn.steps.length;
+    turn.steps.push(...steps);
+    steps.forEach((step, k) => placeOf.set(step.id, { turn: target, at: from + k }));
+    if (turn.opener === null && opener !== null) {
+      turn.opener = opener;
+      placeOf.set(opener.id, { turn: target, at: -1 });
+    }
+    turn.startedAt = earlier(base.startedAt, incoming.startedAt);
+    turn.endedAt = later(base.endedAt, incoming.endedAt);
+    turn.continued = sameId >= 0 || isLast ? incoming.continued : false;
+    before = target;
   });
 
-  return out.map((turn, index) => (copied.has(index) ? recount(turn) : turn));
+  // A copied turn left with no prompt and no steps is dropped.
+  const settle = (turn: TranscriptTurn, at: number): TranscriptTurn[] => {
+    if (!copied.has(at)) return [turn];
+    if (dropped.size === 0) return [recount(turn)];
+    const opener = turn.opener !== null && dropped.has(turn.opener.id) ? null : turn.opener;
+    const steps = turn.steps.filter((s) => !dropped.has(s.id));
+    return opener === null && steps.length === 0 ? [] : [recount({ ...turn, opener, steps })];
+  };
+  return [
+    ...out.flatMap((turn, at) => [
+      ...(insertBefore.get(at) ?? []),
+      ...settle(turn, at),
+      ...(insertAfter.get(at) ?? []),
+    ]),
+    ...lead,
+  ];
 }
 
 export type StepGroup =

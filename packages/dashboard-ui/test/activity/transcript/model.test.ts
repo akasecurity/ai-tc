@@ -200,6 +200,95 @@ describe('appendTurns', () => {
     expect(stepIds(out[2])).toEqual(['c', 'd']);
   });
 
+  it('pairs a call read after its result into the place of the step that held the result', () => {
+    const held = [turn('t', ['a', 'result']), turn('u', ['b'])];
+    const paired = step('call', { sourceEventIds: ['call', 'result'], status: 'error' });
+    const out = appendTurns(held, [{ ...turn('call', []), opener: null, steps: [paired] }]);
+    expect(out.map((t) => t.id)).toEqual(['t', 'u']);
+    expect(stepIds(out[0])).toEqual(['a', 'call']);
+    expect(out[0]?.steps[1]?.status).toBe('error');
+    expect(out[1]).toBe(held[1]);
+  });
+
+  it('keeps a turn with its own prompt as a new turn when one of its steps pairs with a held one', () => {
+    const held = [{ ...turn('p1', ['result']), opener: step('p1', { kind: 'user' }) }];
+    const paired = step('call', { sourceEventIds: ['call', 'result'] });
+    const out = appendTurns(held, [
+      {
+        ...turn('p2', []),
+        opener: step('p2', { kind: 'user' }),
+        steps: [paired, step('x')],
+      },
+    ]);
+    expect(out.map((t) => [t.opener?.id, stepIds(t)])).toEqual([
+      ['p1', ['call']],
+      ['p2', ['x']],
+    ]);
+  });
+
+  it('drops every other held step a paired step now covers', () => {
+    const held = [turn('t', ['call', 'result'])];
+    const paired = step('call', { sourceEventIds: ['call', 'result'] });
+    const out = appendTurns(held, [{ ...turn('x', []), opener: null, steps: [paired] }]);
+    expect(stepIds(out[0])).toEqual(['call']);
+  });
+
+  it('drops a held turn left with no prompt and no steps once its step is paired away', () => {
+    const held = [turn('p1', ['call']), { ...turn('r', ['result']), opener: null }];
+    const paired = step('call', { sourceEventIds: ['call', 'result'] });
+    const out = appendTurns(held, [{ ...turn('x', []), opener: null, steps: [paired] }]);
+    expect(out.map((t) => [t.id, stepIds(t)])).toEqual([['p1', ['call']]]);
+  });
+
+  it('adds a new step of a held turn, read again mid-session, to that turn', () => {
+    const held = [turn('t', ['a', 'b']), turn('u', ['c'])];
+    const out = appendTurns(held, [turn('b', ['b', 'b2'], { opener: null })]);
+    expect(out.map((t) => t.id)).toEqual(['t', 'u']);
+    expect(stepIds(out[0])).toEqual(['a', 'b', 'b2']);
+    expect(out[1]).toBe(held[1]);
+  });
+
+  it('places a new turn read between held ones after the one read before it', () => {
+    const held = [turn('t1', ['a']), turn('t2', ['b'])];
+    const out = appendTurns(held, [turn('t1', ['a']), turn('t1b', ['n']), turn('t2', ['b'])]);
+    expect(out.map((t) => t.id)).toEqual(['t1', 't1b', 't2']);
+  });
+
+  it('reads each step a bounded number of times, however many are held', () => {
+    function counted(n: number): number {
+      let reads = 0;
+      const watch = <T extends object>(target: T): T =>
+        new Proxy(target, {
+          get(object, key, receiver) {
+            reads += 1;
+            return Reflect.get(object, key, receiver) as unknown;
+          },
+        });
+      const watched = (base: TranscriptTurn): TranscriptTurn =>
+        watch({
+          ...base,
+          opener: base.opener === null ? null : watch(base.opener),
+          steps: base.steps.map((s) => watch(s)),
+        });
+      const ids = (t: number) => Array.from({ length: 10 }, (_, i) => `s${String(t)}-${String(i)}`);
+      const turns = n / 10;
+      const held = Array.from({ length: turns }, (_, t) => watched(turn(`t${String(t)}`, ids(t))));
+      const next = [
+        ...Array.from({ length: turns }, (_, t) =>
+          watched(turn(`t${String(t)}`, ids(t), {}, { status: 'error' })),
+        ),
+        ...Array.from({ length: turns }, (_, t) => watched(turn(`n${String(t)}`, ids(turns + t)))),
+      ];
+      reads = 0;
+      const out = appendTurns(held, next);
+      expect(out).toHaveLength(2 * turns);
+      return reads;
+    }
+    const small = counted(1500);
+    const large = counted(3000);
+    expect(large / small).toBeLessThan(2.5);
+  });
+
   it('does not change its inputs', () => {
     const held = [turn('t', ['a'], { continued: true })];
     const next = [turn('c', ['b'], { continued: true, opener: null })];

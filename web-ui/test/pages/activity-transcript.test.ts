@@ -162,6 +162,41 @@ interface Call {
   fail: () => Promise<void>;
 }
 
+function memoryStorage(): Storage {
+  const items = new Map<string, string>();
+  return {
+    get length() {
+      return items.size;
+    },
+    clear: () => {
+      items.clear();
+    },
+    getItem: (key) => items.get(key) ?? null,
+    key: (index) => [...items.keys()][index] ?? null,
+    removeItem: (key) => {
+      items.delete(key);
+    },
+    setItem: (key, value) => {
+      items.set(key, value);
+    },
+  };
+}
+
+// Newer Node defines a `localStorage` global of its own, which is undefined
+// without a storage file and shadows the test page's. A page with none gets one
+// held in memory.
+function pageStorage(): Storage {
+  let current: Storage | undefined;
+  try {
+    current = Reflect.get(window, 'localStorage');
+  } catch {
+    current = undefined;
+  }
+  if (current !== undefined) return current;
+  vi.stubGlobal('localStorage', memoryStorage());
+  return window.localStorage;
+}
+
 let calls: Call[];
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -194,7 +229,7 @@ beforeEach(() => {
     });
     return promise;
   });
-  localStorage.clear();
+  pageStorage().clear();
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -286,7 +321,7 @@ describe('opening a session on its transcript', () => {
   ])(
     'reads nothing while the %s view is remembered, and reads once Transcript is chosen',
     async (mode) => {
-      localStorage.setItem('aka-activity-view', mode);
+      pageStorage().setItem('aka-activity-view', mode);
       show(session('a'), true);
       show(session('a', 2), true);
       expect(calls).toHaveLength(0);
@@ -390,7 +425,7 @@ describe('a page hydrated with a view remembered', () => {
     ['raw', 0],
     ['transcript', 1],
   ])('reads as the %s view shows after hydration: %i reads', async (mode, reads) => {
-    localStorage.setItem('aka-activity-view', mode);
+    pageStorage().setItem('aka-activity-view', mode);
     const host = document.createElement('div');
     host.innerHTML = renderToString(route(session('a')));
     document.body.append(host);
@@ -814,85 +849,86 @@ describe('a session that grows', () => {
       show(session('a', count), false, renderedAt);
     };
     const threePages = () => loaded(page(['t1'], 'c1'), page(['t2'], 'c2'), page(['t3']));
-    async function rereadThree(from: number): Promise<void> {
-      await call(from).answer(page(['t1'], 'c1'));
-      await call(from + 1).answer(page(['t2'], 'c2'));
-      await call(from + 2).answer(page(['t3']));
+    // A re-read of three held pages starts at the second.
+    async function rereadTail(from: number): Promise<void> {
+      expect(queries()[from]).toEqual({ sessionId: 'a', cursor: 'c1' });
+      await call(from).answer(page(['t2'], 'c2'));
+      await call(from + 1).answer(page(['t3']));
     }
 
     it('re-reads an active session at most once per 15 s while the page renders', async () => {
       await threePages();
       rerender();
       expect(calls).toHaveLength(4);
-      await rereadThree(3);
+      await rereadTail(3);
       for (let i = 0; i < 40; i += 1) {
         rerender();
         wait(300);
       }
-      expect(calls).toHaveLength(6);
+      expect(calls).toHaveLength(5);
       wait(3000);
-      expect(calls).toHaveLength(7);
-      await rereadThree(6);
+      expect(calls).toHaveLength(6);
+      await rereadTail(5);
       rerender();
       wait(14_000);
-      expect(calls).toHaveLength(9);
+      expect(calls).toHaveLength(7);
       wait(1000);
-      expect(calls).toHaveLength(10);
-      await rereadThree(9);
+      expect(calls).toHaveLength(8);
+      await rereadTail(7);
       wait(60_000);
-      expect(calls).toHaveLength(12);
+      expect(calls).toHaveLength(9);
     });
 
     it('runs a render’s pending re-read only once the transcript is shown', async () => {
       await threePages();
       rerender();
-      await rereadThree(3);
+      await rereadTail(3);
       rerender();
       pick('Audit log');
       wait(20_000);
-      expect(calls).toHaveLength(6);
+      expect(calls).toHaveLength(5);
       pick('Transcript');
-      expect(calls).toHaveLength(7);
+      expect(calls).toHaveLength(6);
     });
 
     it('reads once for a render that changes the count outside the window', async () => {
       await threePages();
       rerender(2);
       expect(calls).toHaveLength(4);
-      await rereadThree(3);
+      await rereadTail(3);
       wait(60_000);
-      expect(calls).toHaveLength(6);
+      expect(calls).toHaveLength(5);
     });
 
     it('re-reads at once when the count changes inside the window, and starts the window there', async () => {
       await threePages();
       rerender();
-      await rereadThree(3);
+      await rereadTail(3);
       wait(5000);
       rerender(2);
-      expect(calls).toHaveLength(7);
-      await rereadThree(6);
+      expect(calls).toHaveLength(6);
+      await rereadTail(5);
       wait(10_000);
-      expect(calls).toHaveLength(9);
+      expect(calls).toHaveLength(7);
       rerender(2);
       wait(4999);
-      expect(calls).toHaveLength(9);
+      expect(calls).toHaveLength(7);
       wait(1);
-      expect(calls).toHaveLength(10);
+      expect(calls).toHaveLength(8);
     });
 
     it('drops a render waiting for the window once the count changes', async () => {
       await threePages();
       rerender();
-      await rereadThree(3);
+      await rereadTail(3);
       wait(2000);
       rerender();
       wait(3000);
       rerender(2);
-      expect(calls).toHaveLength(7);
-      await rereadThree(6);
+      expect(calls).toHaveLength(6);
+      await rereadTail(5);
       wait(60_000);
-      expect(calls).toHaveLength(9);
+      expect(calls).toHaveLength(7);
     });
 
     it('reads once when an active session finishes with no new events', async () => {
@@ -901,22 +937,155 @@ describe('a session that grows', () => {
       renderedAt += 1;
       show(finished(), false, renderedAt);
       expect(calls).toHaveLength(4);
-      await rereadThree(3);
+      await rereadTail(3);
       renderedAt += 1;
       show(finished(), false, renderedAt);
       wait(60_000);
-      expect(calls).toHaveLength(6);
+      expect(calls).toHaveLength(5);
     });
 
     it('asks for nothing after the session is left with a re-read pending', async () => {
       await threePages();
       rerender();
-      await rereadThree(3);
+      await rereadTail(3);
       rerender();
       show(session('b'));
       expect(vi.getTimerCount()).toBe(0);
       wait(20_000);
-      expect(queries().slice(6)).toEqual([{ sessionId: 'b' }]);
+      expect(queries().slice(5)).toEqual([{ sessionId: 'b' }]);
+    });
+  });
+
+  describe('with five pages held', () => {
+    const cursors = ['c1', 'c2', 'c3', 'c4'];
+    async function fivePages(): Promise<void> {
+      await loaded(
+        ...['t1', 't2', 't3', 't4', 't5'].map((id, i) => page([id], cursors[i] ?? null)),
+      );
+    }
+
+    it('re-reads only from the second-to-last page, in two reads', async () => {
+      await fivePages();
+      show(session('a', 2));
+      expect(queries()[5]).toEqual({ sessionId: 'a', cursor: 'c3' });
+      await call(5).answer(page(['t4'], 'c4'));
+      expect(queries()[6]).toEqual({ sessionId: 'a', cursor: 'c4' });
+      await call(6).answer(page(['t5']));
+      expect(calls).toHaveLength(7);
+      expect(turnIds()).toEqual(['t1', 't2', 't3', 't4', 't5']);
+    });
+
+    it('reads on past a moved page edge, three reads at most', async () => {
+      await fivePages();
+      show(session('a', 2));
+      await call(5).answer(page(['t3b'], 'c3b'));
+      await call(6).answer(page(['t4'], 'c4'));
+      await call(7).answer(page(['t5']));
+      expect(calls).toHaveLength(8);
+      expect(turnIds()).toEqual(['t1', 't2', 't3', 't3b', 't4', 't5']);
+    });
+
+    it('reads at most one page past those held when a held row never comes back', async () => {
+      // 5 of a longer session are held. Page 4 holds a result read before its
+      // call; the call is then recorded on page 3, which the re-read does not
+      // reach, so the result row is on no page the re-read reads. Its stale
+      // step stays until a reload.
+      await loaded(
+        page(['t1'], 'c1'),
+        page(['t2'], 'c2'),
+        page(['t3'], 'c3'),
+        { turns: [turn('t4', { steps: [step('result', { kind: 'tool' })] })], nextCursor: 'c4' },
+        page(['t5'], 'c5'),
+      );
+      show(session('a', 2));
+      expect(queries()[5]).toEqual({ sessionId: 'a', cursor: 'c3' });
+      await call(5).answer(page(['t4'], 'c4'));
+      await call(6).answer(page(['t5'], 'c5'));
+      await call(7).answer(page(['t6'], 'c6'));
+      expect(calls).toHaveLength(8);
+      expect(turnIds()).toEqual(['t1', 't2', 't3', 't4', 't5', 't6']);
+      expect(stepIds()).toContain('result');
+      expect(controls('Load more')).toHaveLength(1);
+      press(controls('Load more')[0]);
+      expect(queries()[8]).toEqual({ sessionId: 'a', cursor: 'c6' });
+    });
+
+    it('pairs a late result for a step in the last two pages in place', async () => {
+      const callStep = (text: string) =>
+        step('call', {
+          kind: 'tool',
+          tool: 'Bash',
+          parts: [
+            {
+              eventId: 'call',
+              role: 'output',
+              text,
+              absence: null,
+              truncatedFrom: null,
+              label: null,
+              format: 'text',
+              textIndex: 0,
+            },
+          ],
+        });
+      await loaded(
+        page(['t1'], 'c1'),
+        page(['t2'], 'c2'),
+        { turns: [turn('t3', { steps: [callStep('waiting')] })], nextCursor: 'c3' },
+        page(['t4']),
+      );
+      show(session('a', 2));
+      expect(queries()[4]).toEqual({ sessionId: 'a', cursor: 'c2' });
+      await call(4).answer({
+        turns: [turn('t3', { steps: [callStep('the late result')] })],
+        nextCursor: 'c3',
+      });
+      await call(5).answer(page(['t4', 't5']));
+      expect(stepIds()).toEqual(['t1', 't2', 't3', 'call', 't4', 't5']);
+      expect(container.textContent).toContain('the late result');
+      expect(container.textContent).not.toContain('waiting');
+    });
+
+    it('keeps every held turn when the re-read finds them unchanged', async () => {
+      const seen: (ReturnType<typeof useTranscript> | undefined)[] = [];
+      function Probe({ detail }: { detail: ActivitySession }) {
+        const handed = useTranscript(detail, 0);
+        seen.push(handed);
+        const onShown = handed?.onShown;
+        useEffect(() => onShown?.(), [onShown]);
+        return null;
+      }
+      const render = (detail: ActivitySession) => {
+        act(() => {
+          root.render(createElement(Probe, { detail }));
+        });
+      };
+      render(session('a'));
+      for (const [i, id] of ['t1', 't2', 't3', 't4', 't5'].entries()) {
+        if (i > 0) {
+          act(() => {
+            seen.at(-1)?.onLoadMore();
+          });
+        }
+        await call(i).answer(page([id], cursors[i] ?? null));
+      }
+      const held = seen.at(-1)?.turns;
+      render(session('a', 2));
+      await call(5).answer(page(['t4'], 'c4'));
+      const stringify = vi.spyOn(JSON, 'stringify');
+      await call(6).answer(page(['t5']));
+      const compared = stringify.mock.calls.filter(([value]) =>
+        held?.some((kept) => kept.id === (value as { id?: unknown } | null)?.id),
+      );
+      stringify.mockRestore();
+      expect(calls).toHaveLength(7);
+      expect(seen.at(-1)?.turns).toBe(held);
+      expect(compared.map(([value]) => (value as { id: string }).id).sort()).toEqual([
+        't4',
+        't4',
+        't5',
+        't5',
+      ]);
     });
   });
 

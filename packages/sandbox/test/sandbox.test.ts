@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 
 import { afterAll, describe, expect, it, vi } from 'vitest';
@@ -385,6 +386,42 @@ describe('sandbox: console', PATIENT_TEST, () => {
     );
     expect(result).toMatchObject({ status: 'ok' });
     expect(result.console).toHaveLength(1);
+  });
+});
+
+describe('sandbox: the interpreter file', PATIENT_TEST, () => {
+  const wasmUrl = new URL(import.meta.resolve('@jitl/quickjs-wasmfile-release-sync/wasm'));
+
+  it('runs from an interpreter file at the URL it is given', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'sandbox-wasm-'));
+    try {
+      const copy = join(dir, 'engine.wasm');
+      await copyFile(wasmUrl, copy);
+      const moved = createSandbox({ pool: PATIENT_POOL, wasmUrl: pathToFileURL(copy) });
+      try {
+        expect(
+          await moved.run({ source: 'function run() { return 7 }', entry: 'run', args: [] }),
+        ).toMatchObject({ status: 'ok', value: 7 });
+      } finally {
+        await moved.close();
+      }
+    } finally {
+      await rm(dir, { recursive: true });
+    }
+  });
+
+  it('reports an interpreter file that is not there as unavailable', async () => {
+    const missing = createSandbox({
+      pool: PATIENT_POOL,
+      wasmUrl: pathToFileURL(join(tmpdir(), 'no-such-dir', 'engine.wasm')),
+    });
+    try {
+      expect(
+        await missing.run({ source: 'function run() { return 7 }', entry: 'run', args: [] }),
+      ).toMatchObject({ status: 'failed', failure: { kind: 'unavailable' } });
+    } finally {
+      await missing.close();
+    }
   });
 });
 

@@ -6,7 +6,9 @@ import type {
   PluginRuntimeOptions,
 } from '@akasecurity/plugin-sdk';
 import { createPluginRuntime, loadConfig } from '@akasecurity/plugin-sdk';
+import type { PolicyScriptKeySet } from '@akasecurity/schema';
 
+import { createPolicyScriptSandbox } from './policy-script-sandbox.ts';
 import { resolveDataGateway } from './resolve.ts';
 
 /**
@@ -46,19 +48,28 @@ export async function handleCapture(
   input: CaptureInput,
   config: PluginConfig = loadConfig(),
   opts: CaptureOptions = {},
-  runtimeOpts: Pick<PluginRuntimeOptions, 'largeInput'> = {},
+  runtimeOpts: Pick<PluginRuntimeOptions, 'largeInput'> & {
+    /** The keys signed policy scripts are checked against; scripts are ignored without them. */
+    policyScripts?: { keys: PolicyScriptKeySet };
+  } = {},
 ): Promise<CaptureResult> {
   try {
     const gateway = resolveDataGateway(config);
+    const scripts =
+      runtimeOpts.policyScripts === undefined
+        ? undefined
+        : { keys: runtimeOpts.policyScripts.keys, sandbox: createPolicyScriptSandbox() };
     const runtime = createPluginRuntime(gateway, config.settings, {
       dataDir: config.dataDir,
       largeInput: runtimeOpts.largeInput,
+      ...(scripts === undefined ? {} : { policyScripts: scripts }),
     });
     let result: CaptureResult;
     try {
       result = await runtime.capture(input, opts);
     } finally {
       await runtime.close();
+      await scripts?.sandbox.close();
     }
     return result;
   } catch {

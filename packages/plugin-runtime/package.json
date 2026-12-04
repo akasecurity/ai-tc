@@ -9,12 +9,14 @@
   "scripts": {
     "lint": "eslint src test *.config.*",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "measure": "node --experimental-transform-types test/measure/policy-scripts.measure.ts"
   },
   "dependencies": {
     "@akasecurity/persistence": "workspace:*",
     "@akasecurity/plugin-sdk": "workspace:*",
     "@akasecurity/remote": "workspace:*",
+    "@akasecurity/sandbox": "workspace:*",
     "@akasecurity/schema": "workspace:*"
   },
   "devDependencies": {

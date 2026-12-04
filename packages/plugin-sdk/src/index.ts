@@ -352,6 +352,20 @@ export type { RecordProjectEgressInput } from '@akasecurity/schema';
 // Read-projection DTOs now live in @akasecurity/schema; re-exported so the SDK's public
 // surface is unchanged for the renderers that consume them.
 export type {
+  EntryVerdict,
+  PolicyScriptOptions,
+  PolicyScriptRun,
+  PolicyScripts,
+  PolicyScriptSandbox,
+  ScriptAnswer,
+} from './policy-scripts/index.ts';
+export {
+  canonicalJson,
+  loadPolicyScripts,
+  POLICY_SCRIPT_START_ALLOWANCE_MS,
+  verifyScriptEntry,
+} from './policy-scripts/index.ts';
+export type {
   DayActivity,
   FindingView,
   HealthSummary,

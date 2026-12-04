@@ -5,6 +5,7 @@ import { defineConfig } from 'tsup';
 
 import { pathGateScript } from './src/hooks/credential-name-hints.ts';
 import { hookClientScript } from './src/hooks/hook-server/client-script.ts';
+import { shipInterpreterFile } from './src/ship-interpreter.ts';
 
 // esbuild (on releases predating node:sqlite in its builtin list) externalizes
 // the import but strips the `node:` prefix, emitting a bare `sqlite` specifier —
@@ -93,6 +94,8 @@ export default defineConfig({
     // SDK starts it by path from whichever hook is running, and every hook
     // script lands in this same directory. See src/scan-worker.ts.
     'scan-worker': 'src/scan-worker.ts',
+    // The thread a policy script runs in. The runtime starts it by path, like the scan worker.
+    'script-worker': '../../packages/sandbox/src/worker.ts',
     // Detached token-usage reconcile worker, spawned by the Stop hook (off the hot path)
     reconcile: 'src/reconcile.ts',
     // The detached policy-sync child, spawned by SessionStart when a machine is
@@ -129,9 +132,11 @@ export default defineConfig({
   outDir: 'scripts',
   splitting: false,
   // Hook scripts must be self-contained: the user's machine has no node_modules
-  noExternal: [/^@akasecurity\//, 'zod'],
+  noExternal: [/^@akasecurity\//, 'zod', 'quickjs-emscripten-core', /^@jitl\/quickjs-/],
   onSuccess: async () => {
     normalizeSqliteSpecifier('scripts');
+    // The interpreter's WebAssembly file, which script-worker.js reads from beside itself.
+    shipInterpreterFile('scripts');
     // Ship the locked triage rubric next to apply-suppressions.js. runJudge's
     // default path is not in the package `files`, so the adapter reads
     // scripts/triage-rubric.md at runtime — copied here from the single source,

@@ -7,7 +7,7 @@ import { enrollAccount, enrollRepository, setWorkSubscriptions, unenroll } from 
 
 const UNSENT: EnrollmentResult = {
   ok: false,
-  error: 'The change could not be sent — check your connection and try again.',
+  error: 'That change could not be sent — check that the dashboard is still running and try again.',
 };
 
 /** Runs a Server Action, answering a failed round trip as a refusal. */

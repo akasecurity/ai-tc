@@ -83,7 +83,7 @@ export default async function SettingsPage() {
     <SettingsLayout
       head={<PageHead title="Settings" sub="Workspace configuration for this machine." />}
       available={available}
-      badges={enrolled === undefined ? {} : { enrollment: String(enrolled) }}
+      badges={enrolled === undefined ? {} : { enrollment: `${String(enrolled)} enrolled` }}
     >
       {/* `settings` reaches the browser whole, its scope record included: the
           repositories this machine enrolled, and the organization and account

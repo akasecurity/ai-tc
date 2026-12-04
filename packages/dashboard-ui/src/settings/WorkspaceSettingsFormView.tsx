@@ -28,11 +28,11 @@ import {
 } from '@akasecurity/schema';
 import { Button, cn, Input } from '@akasecurity/ui-kit';
 import type { ReactNode } from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import type { Choice } from '../shared/ChoiceGroup.tsx';
 import { ChoiceGroup } from '../shared/ChoiceGroup.tsx';
-import type { SettingsSectionId } from './settings-sections.ts';
+import { SETTINGS_SECTIONS, type SettingsSectionId } from './settings-sections.ts';
 import { SettingsSection } from './SettingsSections.tsx';
 
 // Enforcement is NOT configured here, and this section exists to say so rather
@@ -711,6 +711,8 @@ const FORM_SECTIONS: readonly SettingsSectionId[] = [
   'storage',
 ];
 
+const ALL_SECTIONS: readonly SettingsSectionId[] = SETTINGS_SECTIONS.map((section) => section.id);
+
 /** `1 setting` / `3 settings`, so the sentence below reads in either case. */
 const settings = (count: number): string =>
   count === 1 ? '1 setting' : `${String(count)} settings`;
@@ -1007,6 +1009,19 @@ export function WorkspaceSettingsFormView({
     webChatTouched ||
     webChatAccountTouched;
 
+  // An unsaved answer is lost on a reload or a navigation away, so the browser
+  // asks first while there is one.
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const ask = (event: BeforeUnloadEvent): void => {
+      event.preventDefault();
+    };
+    window.addEventListener('beforeunload', ask);
+    return () => {
+      window.removeEventListener('beforeunload', ask);
+    };
+  }, [dirty]);
+
   return (
     // No width of its own: the host decides how wide the settings column is. A
     // cap here could never make the form NARROWER than a host that already
@@ -1272,8 +1287,10 @@ export function WorkspaceSettingsFormView({
         </SettingGroup>
       </SettingsSection>
 
-      <SettingsSection id={FORM_SECTIONS}>
-        <div className="flex items-center gap-3">
+      {/* While an answer is unsaved, the bar follows the user to every section,
+          so leaving the section it was changed in never hides it. */}
+      <SettingsSection id={dirty ? ALL_SECTIONS : FORM_SECTIONS}>
+        <div className="flex items-center gap-3" data-slot="settings-save-bar">
           <Button
             variant="solid"
             tone="primary"
@@ -1334,6 +1351,11 @@ export function WorkspaceSettingsFormView({
           >
             {busy ? 'Saving…' : 'Save changes'}
           </Button>
+          {dirty && busy !== true && (
+            <span className="text-xs text-sev-medium-ink" data-slot="settings-unsaved">
+              Unsaved changes
+            </span>
+          )}
           {saved && !dirty && <span className="text-xs text-ok-ink">Saved.</span>}
           {error && <span className="text-xs text-sev-critical-ink">{error}</span>}
         </div>

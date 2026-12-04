@@ -433,9 +433,12 @@ function workingDir(deps: EnrollmentDeps): string {
   return deps.cwd ?? homedir();
 }
 
-function claudeCodeNow(ready: Ready): ClaudeCodeLoginView {
+function claudeCodeNow(
+  ready: Ready,
+  identity: AttachedIdentity | undefined = heldIdentityOf(ready),
+): ClaudeCodeLoginView {
   return claudeCodeLoginView({
-    identity: heldIdentityOf(ready),
+    identity,
     scope: ready.target.settings.attachmentScope,
     endpoint: ready.target.connection.endpoint,
     cwd: workingDir(ready.deps),
@@ -443,9 +446,12 @@ function claudeCodeNow(ready: Ready): ClaudeCodeLoginView {
   });
 }
 
-function codexNow(ready: Ready): CodexLoginView {
+function codexNow(
+  ready: Ready,
+  identity: AttachedIdentity | undefined = heldIdentityOf(ready),
+): CodexLoginView {
   return codexLoginView({
-    identity: heldIdentityOf(ready),
+    identity,
     scope: ready.target.settings.attachmentScope,
     endpoint: ready.target.connection.endpoint,
     codexHome: 'codexHome' in ready.deps ? ready.deps.codexHome : codexHomeDir(),
@@ -473,8 +479,9 @@ export function readEnrollmentOverview(deps: EnrollmentDeps = {}): EnrollmentOve
   const on = workSubscriptionsOn(scope);
   const identity = heldIdentityOf(ready);
   const webAccountsRecorded = isWebChatAccountGrantValid(webChatCaptureOf(settings));
-  const claude = claudeCodeNow(ready);
-  const codex = codexNow(ready);
+  // Read once: both logins are checked against the same record.
+  const claude = claudeCodeNow(ready, identity);
+  const codex = codexNow(ready, identity);
   return {
     available: true,
     deployment: ready.name,
@@ -744,7 +751,7 @@ export function unenroll(
     return { next, changed: removed };
   });
   if (edit.kind !== 'saved') {
-    return { ok: false, error: EDIT_ERRORS[edit.kind === 'unreadable' ? 'failed' : edit.kind] };
+    return { ok: false, error: EDIT_ERRORS[edit.kind] };
   }
   if (edit.changed.length === 0) {
     return { ok: true, message: `${typed} is not enrolled with ${ready.name}; nothing changed.` };
@@ -777,7 +784,7 @@ export function setWorkSubscriptions(on: boolean, deps: EnrollmentDeps = {}): En
     return { next, changed: changed ? ['workSubscriptions'] : [] };
   });
   if (edit.kind !== 'saved') {
-    return { ok: false, error: EDIT_ERRORS[edit.kind === 'unreadable' ? 'failed' : edit.kind] };
+    return { ok: false, error: EDIT_ERRORS[edit.kind] };
   }
   if (on) {
     return {

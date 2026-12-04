@@ -33,7 +33,11 @@ import {
 } from '@akasecurity/ui-kit';
 import { type ReactNode, useState } from 'react';
 
-export const ENROLLMENT_SECTION_LABEL = 'Enrollment';
+import { SETTINGS_SECTIONS } from './settings-sections.ts';
+
+/** The section's heading: the name the sub-navigation lists it under. */
+export const ENROLLMENT_SECTION_LABEL =
+  SETTINGS_SECTIONS.find((section) => section.id === 'enrollment')?.label ?? 'Enrollment';
 
 export const ENROLLMENT_SECTION_DESCRIPTION =
   'On a personal device, activity is sent to your deployment only from the repositories and ' +

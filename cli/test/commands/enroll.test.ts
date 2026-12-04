@@ -49,7 +49,7 @@ import {
 import { removeTree } from '../../../test/helpers/remove-tree.ts';
 import { COMMAND_SPECS } from '../../src/command-manifest.ts';
 import { runAttach, runStatus } from '../../src/commands/attach.ts';
-import { defaultLabel, quotedForShell, runEnroll, runUnenroll } from '../../src/commands/enroll.ts';
+import { quotedForShell, runEnroll, runUnenroll } from '../../src/commands/enroll.ts';
 import type { ExternalSpawn } from '../../src/lib/external-dispatch.ts';
 import type { Prompter } from '../../src/lib/prompter.ts';
 import { main } from '../../src/main.ts';
@@ -122,8 +122,6 @@ const SECOND_REPO = 'github.com/acme/billing-worker';
 // the schema; nothing here reads it as an address.
 const MEMBER = { tenantName: 'Acme', userEmail: 'member-of-acme' } as const;
 const ESC = String.fromCharCode(0x1b);
-const ZERO_WIDTH_SPACE = String.fromCharCode(0x200b);
-const GRINNING_FACE = String.fromCodePoint(0x1f600);
 
 let base: string;
 let work: string;
@@ -3367,26 +3365,6 @@ describe('aka status — the Codex login, through the command', () => {
     const io = recorder();
     expect(await runEnroll(['--list-detected'], { ...deps(io), codexHome: undefined })).toBe(0);
     expect(io.output()).toContain('Codex — signed in now:\n  none (no login file)\n');
-  });
-});
-
-describe('defaultLabel', () => {
-  it('uses the slug as it is when it fits', () => {
-    expect(defaultLabel('payments-api')).toBe('payments-api');
-  });
-
-  it('cuts a long name to the eighty characters a label may hold', () => {
-    expect(defaultLabel('r'.repeat(100))).toBe('r'.repeat(80));
-  });
-
-  it('never splits a character at the cut', () => {
-    expect(defaultLabel(`${'r'.repeat(79)}${GRINNING_FACE}`)).toBe('r'.repeat(79));
-  });
-
-  it('omits a label the schema refuses, and one there is nothing to make from', () => {
-    expect(defaultLabel(`pay${ZERO_WIDTH_SPACE}ments`)).toBeUndefined();
-    expect(defaultLabel('')).toBeUndefined();
-    expect(defaultLabel(undefined)).toBeUndefined();
   });
 });
 

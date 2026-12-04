@@ -247,6 +247,108 @@ describe('EnrollmentView (interaction)', () => {
   });
 });
 
+describe('EnrollmentView (work subscriptions, detected, empty)', () => {
+  const switchEl = (): HTMLButtonElement => {
+    const el = document.querySelector<HTMLButtonElement>('[role="switch"]');
+    if (el === null) throw new Error('no switch');
+    return el;
+  };
+
+  it('turns recognition off through the switch, and shows a refusal', async () => {
+    const sent: boolean[] = [];
+    renderRoot(
+      mounted.root,
+      <EnrollmentView
+        {...props({
+          onSetWorkSubscriptions: (on) => {
+            sent.push(on);
+            return Promise.resolve({ ok: false, error: 'The record is busy.' });
+          },
+        })}
+      />,
+    );
+    await openTab('Work subscriptions');
+    expect(switchEl().getAttribute('aria-checked')).toBe('true');
+    expect(switchEl().disabled).toBe(false);
+    await click(switchEl());
+    expect(sent).toEqual([false]);
+    expect(document.querySelector('[data-slot="enrollment-notice"]')?.textContent).toBe(
+      'The record is busy.',
+    );
+  });
+
+  it('locks the switch while an administrator manages the connection', async () => {
+    const sent: boolean[] = [];
+    renderRoot(
+      mounted.root,
+      <EnrollmentView
+        {...props({
+          overview: overview({ recognitionLocked: true }),
+          onSetWorkSubscriptions: (on) => {
+            sent.push(on);
+            return ok();
+          },
+        })}
+      />,
+    );
+    await openTab('Work subscriptions');
+    expect(switchEl().disabled).toBe(true);
+    expect(document.querySelector('[data-slot="work-subscriptions-locked"]')).not.toBeNull();
+    await click(switchEl());
+    expect(sent).toEqual([]);
+  });
+
+  it('lists the detected logins and offers to enroll only the one that does not forward', async () => {
+    renderRoot(mounted.root, <EnrollmentView {...props()} />);
+    await openTab('Detected on this machine');
+    const panel = document.querySelector('[data-slot="detected"]');
+    expect(panel?.textContent).toContain('Claude Code login');
+    expect(panel?.textContent).toContain('Codex login');
+    expect(panel?.textContent).toContain('Personal plan');
+    expect([...(panel?.querySelectorAll('button') ?? [])].map((b) => b.textContent)).toEqual([
+      'Enroll…',
+    ]);
+    expect(document.querySelector('[data-slot="web-accounts-off"]')).not.toBeNull();
+  });
+
+  it('lists a web chat account seen by the extension when accounts are recorded', async () => {
+    renderRoot(
+      mounted.root,
+      <EnrollmentView
+        {...props({
+          overview: overview({
+            webAccountsRecorded: true,
+            detectedWebAccounts: [
+              { identity: 'claude:web-1', lastSeenAt: '2026-11-20T10:00:00.000Z', enrolled: false },
+            ],
+          }),
+        })}
+      />,
+    );
+    await openTab('Detected on this machine');
+    const panel = document.querySelector('[data-slot="detected"]');
+    expect(panel?.textContent).toContain('claude:web-1');
+    expect(panel?.textContent).toContain('Last seen 2026-11-20');
+    expect(document.querySelector('[data-slot="web-accounts-off"]')).toBeNull();
+  });
+
+  it('says so when nothing is enrolled', async () => {
+    renderRoot(
+      mounted.root,
+      <EnrollmentView
+        {...props({ overview: overview({ entries: [], learnedWorkAccounts: [] }) })}
+      />,
+    );
+    expect(document.querySelector('[data-slot="enrolled-repositories"]')?.textContent).toContain(
+      'No repository is enrolled.',
+    );
+    await openTab('Accounts');
+    expect(document.querySelector('[data-slot="enrolled-accounts"]')?.textContent).toContain(
+      'No account is enrolled.',
+    );
+  });
+});
+
 describe('SettingsLayout', () => {
   afterEach(() => {
     window.history.replaceState(null, '', '/');

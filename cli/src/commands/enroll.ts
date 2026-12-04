@@ -1548,6 +1548,3 @@ function detectedAccountLines(base: string, settings: WorkspaceSettings, name: s
   });
   return `Web chat accounts seen on this machine, for ${name}:\n${rows.join('')}`;
 }
-
-/** The label an enrollment gets when the user names none. */
-export const defaultLabel = defaultEnrollmentLabel;

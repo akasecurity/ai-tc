@@ -448,6 +448,35 @@ describe('setWorkSubscriptions', () => {
   });
 });
 
+describe('a stored list this build cannot read', () => {
+  // A record that names this deployment, with entries in a shape a newer build
+  // may write: not a list, so this build cannot tell what it enrolls.
+  const future = () => ({ ...fresh(), entries: { shape: 'future' }, futureField: true });
+
+  it('refuses an enrollment, saying the stored list is the problem', () => {
+    attach({ scope: future() });
+    const result = enrollRepository({ source: 'repo', value: WORK_REPO }, deps());
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('cannot read the list');
+  });
+
+  it('still answers an unenroll, editing nothing it cannot read', () => {
+    attach({ scope: future() });
+    const result = unenroll({ kind: 'repo', key: WORK_REPO }, deps());
+    expect(result).toMatchObject({ ok: true });
+    expect(result.message).toContain('not enrolled');
+    expect((storedScope() as { futureField?: boolean }).futureField).toBe(true);
+  });
+
+  it('still turns recognition off in it, keeping every other field', () => {
+    attach({ scope: future() });
+    expect(setWorkSubscriptions(false, deps()).ok).toBe(true);
+    const stored = storedScope() as { workSubscriptions?: string; futureField?: boolean };
+    expect(stored.workSubscriptions).toBe('off');
+    expect(stored.futureField).toBe(true);
+  });
+});
+
 describe('editAttachmentScope', () => {
   it('writes nothing when the endpoint in force moved', () => {
     attach({ scope: fresh() });
@@ -470,10 +499,22 @@ describe('editAttachmentScope', () => {
 });
 
 describe('entries', () => {
-  it('cuts a long label and drops one the schema refuses', () => {
-    expect(defaultEnrollmentLabel(undefined)).toBeUndefined();
-    expect(defaultEnrollmentLabel('a'.repeat(100))).toHaveLength(80);
+  it('uses the slug as it is when it fits, and cuts a long one to eighty characters', () => {
+    expect(defaultEnrollmentLabel('payments-api')).toBe('payments-api');
+    expect(defaultEnrollmentLabel('a'.repeat(100))).toBe('a'.repeat(80));
+  });
+
+  it('never splits a character at the cut', () => {
+    expect(defaultEnrollmentLabel(`${'r'.repeat(79)}${String.fromCodePoint(0x1f600)}`)).toBe(
+      'r'.repeat(79),
+    );
+  });
+
+  it('omits a label the schema refuses, and one there is nothing to make from', () => {
     expect(defaultEnrollmentLabel('bad\u0007')).toBeUndefined();
+    expect(defaultEnrollmentLabel(`pay${String.fromCharCode(0x200b)}ments`)).toBeUndefined();
+    expect(defaultEnrollmentLabel('')).toBeUndefined();
+    expect(defaultEnrollmentLabel(undefined)).toBeUndefined();
   });
 
   it('builds no entry for a time that is not a date', () => {

@@ -1197,7 +1197,12 @@ function SettingsForm({
         section="web-chat"
         title={WEB_CHAT_SECTION_LABEL}
         lead="ChatGPT and Claude.ai, through the AKA browser extension."
-        tag={historyScoped ? <Badge variant="primary">Enrolled accounts only</Badge> : undefined}
+        // The alert says the same where a grant is in force on a personal device.
+        tag={
+          historyScoped && !(webChatInert && webChatWithheld === 'personal-device') ? (
+            <Badge variant="primary">Enrolled accounts only</Badge>
+          ) : undefined
+        }
         question="May the extension record what it sees on a web chat?"
         short="Whether the browser extension may record what it sees on a web chat."
         name="webChatCaptureConsent"

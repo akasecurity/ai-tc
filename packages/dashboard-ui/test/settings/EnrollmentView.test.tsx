@@ -46,6 +46,7 @@ const overview = (over: Partial<Available> = {}): Available => ({
       codingAgents: true,
     },
   ],
+  listUnreadable: false,
   workSubscriptions: true,
   recognitionLocked: false,
   learnedWorkAccounts: ['chatgpt:ws-learned'],
@@ -107,6 +108,31 @@ describe('EnrollmentView (server render)', () => {
       />,
     );
     expect(html).toContain(ENROLLMENT_GOVERNED_NOTICE.slice(0, 30));
+  });
+
+  it("gives a governed machine held standalone the administrator's sentence, not machine-wide", () => {
+    const html = renderToStaticMarkup(
+      <EnrollmentView
+        {...props({
+          overview: {
+            available: false,
+            reason: 'not-attached',
+            governed: true,
+            governedMessage: 'Acme IT keeps this machine standalone.',
+          },
+        })}
+      />,
+    );
+    expect(html).toContain('Acme IT keeps this machine standalone.');
+    expect(html).not.toContain('machine-wide');
+  });
+
+  it('says the list cannot be read rather than that it is empty', () => {
+    const html = renderToStaticMarkup(
+      <EnrollmentView {...props({ overview: overview({ entries: [], listUnreadable: true }) })} />,
+    );
+    expect(html).toContain('data-slot="enrollment-list-unreadable"');
+    expect(html).not.toContain('No repository is enrolled.');
   });
 });
 
@@ -337,6 +363,77 @@ describe('EnrollmentView (work subscriptions, detected, empty)', () => {
     expect([...(panel?.querySelectorAll('button') ?? [])].map((b) => b.textContent)).toEqual([
       'Enroll…',
     ]);
+  });
+
+  it('offers the login of an account enrolled for its chats only, to add its sessions', async () => {
+    renderRoot(
+      mounted.root,
+      <EnrollmentView
+        {...props({
+          overview: overview({
+            entries: [
+              { kind: 'account', identity: 'claude:org-1', enrolledAt: '2026-11-04T09:00:00.000Z' },
+            ],
+            claudeCode: {
+              key: 'claude:org-1',
+              status: 'not-recognised',
+              plan: 'work',
+              detail: 'plan not shown',
+            },
+          }),
+        })}
+      />,
+    );
+    await openTab('Detected on this machine');
+    const panel = document.querySelector('[data-slot="detected"]');
+    expect(panel?.querySelectorAll('[data-slot="detected-account-enrolled"]')).toHaveLength(0);
+    const enroll = panel?.querySelector('button');
+    if (!(enroll instanceof HTMLButtonElement)) throw new Error('no Enroll…');
+    await click(enroll);
+    const picked = document.querySelector<HTMLInputElement>('input[type="radio"]:checked');
+    expect(picked?.closest('label')?.textContent).toContain('claude:org-1');
+  });
+
+  it('starts the account dialog afresh each time it opens, never on a key just enrolled', async () => {
+    const sent: EnrollAccountInput[] = [];
+    const view = (over: Partial<Available>) => (
+      <EnrollmentView
+        {...props({
+          overview: overview(over),
+          onEnrollAccount: (input) => {
+            sent.push(input);
+            return ok('Enrolled.');
+          },
+        })}
+      />
+    );
+    renderRoot(mounted.root, view({}));
+    await click(button('Enroll account'));
+    const submit = buttons('Enroll account').at(-1);
+    if (submit === undefined) throw new Error('no submit');
+    await click(submit);
+    expect(sent).toEqual([{ key: 'chatgpt:ws-personal', confirmPersonal: false }]);
+    // The page re-renders with the key enrolled; nothing else is on offer.
+    renderRoot(
+      mounted.root,
+      view({
+        entries: [
+          ...overview().entries,
+          {
+            kind: 'account',
+            identity: 'chatgpt:ws-personal',
+            enrolledAt: '2026-11-05T09:00:00.000Z',
+            codingAgents: true,
+          },
+        ],
+      }),
+    );
+    await click(buttons('Enroll account')[0] ?? button('Enroll account'));
+    expect(
+      document.querySelector('[data-slot="equivalent-command"]')?.textContent ?? '',
+    ).not.toContain('chatgpt:ws-personal');
+    const again = buttons('Enroll account').at(-1);
+    expect(again?.disabled).toBe(true);
   });
 
   it('lists a web chat account seen by the extension when accounts are recorded', async () => {

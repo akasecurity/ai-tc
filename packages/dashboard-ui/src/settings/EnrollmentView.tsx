@@ -11,7 +11,9 @@ import type {
   EnrollmentUnavailableReason,
   EnrollRepositoryInput,
   UnenrollInput,
+  WebAccountProvider,
 } from '@akasecurity/schema';
+import { parseWebAccountKey, WEB_ACCOUNT_PROVIDER } from '@akasecurity/schema';
 import {
   Badge,
   type BadgeProps,
@@ -60,6 +62,19 @@ export const ENROLLMENT_UNAVAILABLE_NOTICES: Record<EnrollmentUnavailableReason,
 export const ENROLLMENT_GOVERNED_NOTICE =
   "An administrator manages this machine's connection, so it stays attached machine-wide and has no enrollment list.";
 
+/**
+ * The first sentence for a machine with nothing to enroll into while an
+ * administrator governs its connection; the administrator's own sentence follows.
+ */
+export const ENROLLMENT_GOVERNED_LEADS: Record<EnrollmentUnavailableReason, string> = {
+  'not-attached': 'This machine is not attached to a deployment, so there is nothing to enroll.',
+  'credential-unusable': 'The stored credential for this deployment cannot be used.',
+  'machine-wide': ENROLLMENT_GOVERNED_NOTICE,
+};
+
+export const ENROLLMENT_LIST_UNREADABLE_NOTICE =
+  'This version of AKA cannot read the list enrolled with this deployment; a newer version may have written it. Nothing is shown here, and enrolling is refused until it can be read, so the list is left as it is.';
+
 const STATUS_LABELS: Record<CodingLoginStatus, string> = {
   enrolled: 'Enrolled',
   validated: 'Recognised',
@@ -94,15 +109,39 @@ export interface EnrollmentViewProps {
 
 type Notice = { tone: 'ok' | 'error'; text: string } | null;
 
-/** The provider an account key names, for a badge: its prefix. */
-const providerOf = (key: string): string =>
-  key.startsWith('chatgpt:') ? 'ChatGPT' : key.startsWith('claude:') ? 'Claude' : 'Account';
+const PROVIDER_NAMES: Record<WebAccountProvider, string> = {
+  [WEB_ACCOUNT_PROVIDER.Claude]: 'Claude',
+  [WEB_ACCOUNT_PROVIDER.ChatGpt]: 'ChatGPT',
+};
+
+/** The coding agent that signs in with each provider's accounts. */
+const AGENT_NAMES: Record<WebAccountProvider, string> = {
+  [WEB_ACCOUNT_PROVIDER.Claude]: 'Claude Code',
+  [WEB_ACCOUNT_PROVIDER.ChatGpt]: 'Codex',
+};
+
+const providerKeyOf = (key: string): WebAccountProvider | undefined =>
+  parseWebAccountKey(key)?.provider;
+
+/** The provider an account key names, for a badge. */
+const providerOf = (key: string): string => {
+  const provider = providerKeyOf(key);
+  return provider === undefined ? 'Account' : PROVIDER_NAMES[provider];
+};
+
+/** The coding agent an account key's sessions come from. */
+const agentOf = (key: string): string =>
+  AGENT_NAMES[providerKeyOf(key) ?? WEB_ACCOUNT_PROVIDER.Claude];
 
 /** What an account entry forwards. */
 function coversOf(entry: AttachmentScopeEntry): string {
-  if (entry.identity.startsWith('chatgpt:')) return 'New Codex threads';
+  if (providerKeyOf(entry.identity) === WEB_ACCOUNT_PROVIDER.ChatGpt) return 'New Codex threads';
   return entry.codingAgents === true ? 'Claude Code sessions · claude.ai chats' : 'claude.ai chats';
 }
+
+/** Whether an entry covers the coding-agent sessions signed in to its account. */
+const coversSessions = (entry: AttachmentScopeEntry): boolean =>
+  entry.kind === 'account' && entry.codingAgents === true;
 
 /** The day an entry was enrolled, as stored: no clock and no locale is read. */
 const dayOf = (iso: string): string => iso.slice(0, 10);
@@ -113,6 +152,14 @@ function Stat({ label, children }: { label: string; children: ReactNode }) {
       <p className="text-xs text-text-2">{label}</p>
       <div className="mt-1 font-display text-2xl font-semibold text-text">{children}</div>
     </div>
+  );
+}
+
+function Unreadable() {
+  return (
+    <p className="px-5 py-9 text-center text-ui text-text-2" data-slot="enrollment-list-unreadable">
+      {ENROLLMENT_LIST_UNREADABLE_NOTICE}
+    </p>
   );
 }
 
@@ -342,6 +389,8 @@ export function EnrollmentView({
   const [repoOpen, setRepoOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [accountPreset, setAccountPreset] = useState<string | undefined>(undefined);
+  // Counted so each opening starts the dialog afresh, on whatever was just enrolled.
+  const [accountOpens, setAccountOpens] = useState(0);
 
   const run = async (call: () => Promise<EnrollmentResult>): Promise<EnrollmentResult> => {
     setBusy(true);
@@ -366,8 +415,10 @@ export function EnrollmentView({
           className="rounded-xl border border-border bg-surface px-4 py-4 text-ui text-text-2"
           data-slot="enrollment-unavailable"
         >
-          {overview.governed && overview.reason !== 'credential-unusable'
-            ? ENROLLMENT_GOVERNED_NOTICE
+          {overview.governed
+            ? overview.reason === 'machine-wide' || overview.governedMessage === undefined
+              ? ENROLLMENT_GOVERNED_NOTICE
+              : `${ENROLLMENT_GOVERNED_LEADS[overview.reason]} ${overview.governedMessage}`
             : ENROLLMENT_UNAVAILABLE_NOTICES[overview.reason]}
         </div>
       </section>
@@ -376,12 +427,15 @@ export function EnrollmentView({
 
   const repos = overview.entries.filter((entry) => entry.kind === 'repo');
   const accounts = overview.entries.filter((entry) => entry.kind === 'account');
-  const enrolledKeys = new Set(accounts.map((entry) => entry.identity));
+  // An account enrolled for its claude.ai chats only does not cover the login's
+  // sessions yet, so its login can still be enrolled.
+  const sessionKeys = new Set(accounts.filter(coversSessions).map((entry) => entry.identity));
   const byHand = new Set(accounts.map((entry) => entry.identity));
   const learned = overview.learnedWorkAccounts.filter((key) => !byHand.has(key));
 
   const openAccount = (preset?: string): void => {
     setAccountPreset(preset);
+    setAccountOpens((n) => n + 1);
     setAccountOpen(true);
   };
 
@@ -478,7 +532,9 @@ export function EnrollmentView({
         </TabsList>
 
         <TabsContent value="repositories" data-slot="enrolled-repositories">
-          {repos.length === 0 ? (
+          {overview.listUnreadable ? (
+            <Unreadable />
+          ) : repos.length === 0 ? (
             <Empty>
               No repository is enrolled.{' '}
               <button
@@ -517,7 +573,9 @@ export function EnrollmentView({
         </TabsContent>
 
         <TabsContent value="accounts" data-slot="enrolled-accounts">
-          {accounts.length + learned.length === 0 ? (
+          {overview.listUnreadable && learned.length === 0 ? (
+            <Unreadable />
+          ) : accounts.length + learned.length === 0 ? (
             <Empty>
               No account is enrolled.{' '}
               <button
@@ -558,7 +616,9 @@ export function EnrollmentView({
                     <span className="truncate font-mono text-ui text-text">{key}</span>
                   </span>
                   <span className="text-text-2">
-                    {key.startsWith('chatgpt:') ? 'New Codex threads' : 'Claude Code sessions'}
+                    {providerKeyOf(key) === WEB_ACCOUNT_PROVIDER.ChatGpt
+                      ? 'New Codex threads'
+                      : 'Claude Code sessions'}
                   </span>
                   <span className="text-text-3">
                     Validated automatically as a work subscription
@@ -629,7 +689,7 @@ export function EnrollmentView({
                   {learned.map((key) => (
                     <Row key={key} columns={WORK_COLUMNS}>
                       <span className="truncate font-mono text-ui text-text">{key}</span>
-                      <span>{key.startsWith('chatgpt:') ? 'Codex' : 'Claude Code'}</span>
+                      <span>{agentOf(key)}</span>
                     </Row>
                   ))}
                 </Table>
@@ -652,7 +712,7 @@ export function EnrollmentView({
               where="Claude Code login"
               login={overview.claudeCode}
               enrolled={
-                overview.claudeCode.key !== undefined && enrolledKeys.has(overview.claudeCode.key)
+                overview.claudeCode.key !== undefined && sessionKeys.has(overview.claudeCode.key)
               }
               busy={busy}
               onEnroll={openAccount}
@@ -660,7 +720,7 @@ export function EnrollmentView({
             <DetectedLoginRow
               where="Codex login"
               login={overview.codex}
-              enrolled={overview.codex.key !== undefined && enrolledKeys.has(overview.codex.key)}
+              enrolled={overview.codex.key !== undefined && sessionKeys.has(overview.codex.key)}
               busy={busy}
               onEnroll={openAccount}
             />
@@ -715,7 +775,7 @@ export function EnrollmentView({
         onSubmit={(input) => run(() => onEnrollRepository(input))}
       />
       <EnrollAccountDialog
-        key={accountPreset ?? ''}
+        key={accountOpens}
         open={accountOpen}
         onOpenChange={setAccountOpen}
         busy={busy}
@@ -949,11 +1009,17 @@ interface AccountOption {
   plan: CodingLoginPlan | undefined;
 }
 
-/** The accounts the dialog offers: the logins signed in now and the web chat accounts seen, not yet enrolled. */
+/**
+ * The accounts the dialog offers: the logins signed in now and the web chat
+ * accounts seen, not yet enrolled for their sessions. An account enrolled for
+ * its claude.ai chats only is offered, since enrolling it adds its sessions.
+ * `preset`, when given, is always offered, so the pick is always on screen.
+ */
 function accountOptions(
   overview: Extract<EnrollmentOverview, { available: true }>,
+  preset: string | undefined,
 ): AccountOption[] {
-  const enrolled = new Set(overview.entries.map((entry) => entry.identity));
+  const enrolled = new Set(overview.entries.filter(coversSessions).map((entry) => entry.identity));
   const options: AccountOption[] = [];
   const add = (option: AccountOption): void => {
     if (enrolled.has(option.key) || options.some((o) => o.key === option.key)) return;
@@ -980,6 +1046,9 @@ function accountOptions(
       });
     }
   }
+  if (preset !== undefined && !options.some((option) => option.key === preset)) {
+    options.unshift({ key: preset, where: 'Account chosen', plan: undefined });
+  }
   return options;
 }
 
@@ -1000,7 +1069,7 @@ function EnrollAccountDialog({
   preset: string | undefined;
   onSubmit: (input: EnrollAccountInput) => Promise<EnrollmentResult>;
 }) {
-  const options = accountOptions(overview);
+  const options = accountOptions(overview, preset);
   const [picked, setPicked] = useState<string>(preset ?? options[0]?.key ?? MANUAL);
   const [typed, setTyped] = useState('');
   const [question, setQuestion] = useState<string | null>(null);

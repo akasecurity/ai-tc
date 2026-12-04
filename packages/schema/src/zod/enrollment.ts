@@ -49,13 +49,23 @@ export type EnrollmentOverview =
       reason: EnrollmentUnavailableReason;
       /** An administrator governs the connection, so no scoped attach is on offer. */
       governed: boolean;
+      /**
+       * The administrator's own sentence for why, when one governs the
+       * connection: the hold's, for a machine held standalone.
+       */
+      governedMessage?: string;
     }
   | {
       available: true;
       /** The deployment's name: its label, else its endpoint. */
       deployment: string;
-      /** The enrolled repositories and accounts, as stored for this deployment. */
+      /** The enrolled repositories and accounts, as stored for this deployment, each once. */
       entries: AttachmentScopeEntry[];
+      /**
+       * A list for this deployment is stored but this version cannot read it, so
+       * `entries` is empty without the list being so.
+       */
+      listUnreadable: boolean;
       /** Work-subscription recognition is on for this device. */
       workSubscriptions: boolean;
       /** Recognition cannot be changed here: an administrator manages the connection. */

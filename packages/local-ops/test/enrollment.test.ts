@@ -237,6 +237,20 @@ describe('readEnrollmentOverview', () => {
     expect(overview.historySync).toBe(false);
   });
 
+  it('lists an identity stored twice once', () => {
+    attach({ scope: fresh([repoEntry(), repoEntry()]) });
+    const overview = readEnrollmentOverview(deps());
+    if (!overview.available) throw new Error('not available');
+    expect(overview.entries.map((entry) => entry.identity)).toEqual([WORK_REPO]);
+    expect(overview.listUnreadable).toBe(false);
+  });
+
+  it("carries the administrator's sentence for a governed machine that cannot enroll", () => {
+    const overview = readEnrollmentOverview(deps({ managed: governed() }));
+    expect(overview).toMatchObject({ available: false, governed: true });
+    expect(!overview.available && overview.governedMessage).toContain('Acme IT');
+  });
+
   it('lists no detected web account without the account grant', () => {
     attach({ scope: fresh() });
     recordDetectedWebAccount(dataDirOf(base), CLAUDE_KEY, SOURCE_TOOL.ClaudeAi);
@@ -313,6 +327,32 @@ describe('enrollRepository', () => {
     );
   });
 
+  it('refuses a relative folder path that would read as a key whose host has no dot', () => {
+    attach({ scope: fresh() });
+    const result = enrollRepository({ source: 'repo', value: 'code/acme/payments-api' }, deps());
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('reads as a folder path, not a repository key');
+    expect(identities()).toEqual([]);
+  });
+
+  it('refuses text naming a folder here that is not that repository, even with a dotted host', () => {
+    attach({ scope: fresh() });
+    mkdirSync(join(work, 'git.example.com', 'acme', 'thing'), { recursive: true });
+    const result = enrollRepository(
+      { source: 'repo', value: 'git.example.com/acme/thing' },
+      deps(),
+    );
+    expect(result.error).toContain('is a folder on this machine');
+    expect(identities()).toEqual([]);
+  });
+
+  it('refuses a clone URL of a repository kept at the top of its host', () => {
+    attach({ scope: fresh() });
+    expect(
+      enrollRepository({ source: 'repo', value: 'git@git.example.com:payments.git' }, deps()).error,
+    ).toContain('top of its host');
+  });
+
   it('refuses on a machine that cannot enroll, naming the administrator where one governs', () => {
     expect(enrollRepository({ source: 'repo', value: WORK_REPO }, deps()).error).toContain(
       'not attached',
@@ -324,6 +364,15 @@ describe('enrollRepository', () => {
     expect(
       enrollRepository({ source: 'repo', value: WORK_REPO }, deps({ managed: governed() })).error,
     ).toContain('Acme IT');
+  });
+
+  it("ends the first sentence once before the administrator's own", () => {
+    const error = enrollRepository(
+      { source: 'repo', value: WORK_REPO },
+      deps({ managed: governed() }),
+    ).error;
+    expect(error).toContain('nothing to enroll with. ');
+    expect(error).not.toContain('..');
   });
 
   it('says nothing earlier needed queueing under a history-sync grant with no store', () => {
@@ -357,7 +406,11 @@ describe('enrollAccount', () => {
 
   it('marks an account enrolled for its chats alone in place', () => {
     attach({ scope: fresh([{ kind: 'account', identity: CLAUDE_KEY, enrolledAt: NOW }]) });
-    expect(enrollAccount({ key: CLAUDE_KEY, confirmPersonal: false }, deps()).ok).toBe(true);
+    const marked = enrollAccount({ key: CLAUDE_KEY, confirmPersonal: false }, deps());
+    expect(marked.ok).toBe(true);
+    expect(marked.message).toBe(
+      `${CLAUDE_KEY} was enrolled for its claude.ai chats; it now also covers Claude Code sessions.`,
+    );
     expect(storedScope().entries).toEqual([
       expect.objectContaining({ identity: CLAUDE_KEY, codingAgents: true }),
     ]);
@@ -452,6 +505,15 @@ describe('a stored list this build cannot read', () => {
   // A record that names this deployment, with entries in a shape a newer build
   // may write: not a list, so this build cannot tell what it enrolls.
   const future = () => ({ ...fresh(), entries: { shape: 'future' }, futureField: true });
+
+  it('is reported as unreadable by the overview, not as an empty list', () => {
+    attach({ scope: future() });
+    expect(readEnrollmentOverview(deps())).toMatchObject({
+      available: true,
+      entries: [],
+      listUnreadable: true,
+    });
+  });
 
   it('refuses an enrollment, saying the stored list is the problem', () => {
     attach({ scope: future() });

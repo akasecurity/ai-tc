@@ -27,3 +27,9 @@ export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]['id'];
 
 /** The section shown when the URL names none, or names one this page does not show. */
 export const DEFAULT_SETTINGS_SECTION: SettingsSectionId = 'connection';
+
+/** Where a section sits, as prose names it: its group, then its label. */
+export function settingsSectionPlace(id: SettingsSectionId): string {
+  const section = SETTINGS_SECTIONS.find((candidate) => candidate.id === id);
+  return section === undefined ? id : `${section.group} › ${section.label}`;
+}

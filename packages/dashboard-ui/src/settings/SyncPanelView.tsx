@@ -15,6 +15,7 @@ import {
 import { COLORS } from '../lib/colors.ts';
 import { formatNumber } from '../lib/numberFormat.ts';
 import { relativeTime } from '../lib/relativeTime.ts';
+import { settingsSectionPlace } from './settings-sections.ts';
 
 /** One counted lane, as the store reports it. */
 export interface SyncKindRow {
@@ -282,8 +283,8 @@ export function SyncPanelView({
         )}
         {state.status === 'consent-stale' && (
           <p className="text-ui text-text-2">
-            Paused: your grant predates a change to what is sent. Review it under Data access to
-            resume.
+            Paused: your grant predates a change to what is sent. Review it under{' '}
+            {settingsSectionPlace('unsent')} to resume.
           </p>
         )}
         {state.status === 'credential-unusable' && (

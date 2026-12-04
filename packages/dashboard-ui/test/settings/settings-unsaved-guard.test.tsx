@@ -101,4 +101,44 @@ describe('an unsaved answer under the sub-navigation', () => {
     expect(webChatLink?.textContent).toContain('Edited');
     expect(leaveIsAsked()).toBe(true);
   });
+
+  it('reads as saved, not unsaved, once a save that touched a consent succeeds', () => {
+    const render = (props: { busy?: boolean; saved?: boolean }): void => {
+      renderRoot(
+        mounted.root,
+        <SettingsLayout available={SETTINGS_SECTIONS.map((section) => section.id)}>
+          <WorkspaceSettingsFormView
+            settings={settings}
+            attachmentMode="scoped"
+            onSave={() => undefined}
+            {...props}
+          />
+        </SettingsLayout>,
+      );
+    };
+    const description = WEB_CHAT_CHOICES.find((c) => c.value === 'granted')?.description ?? '';
+    const card = [...document.querySelectorAll('label')].find((el) =>
+      el.textContent.includes(description),
+    );
+    const radio = card?.querySelector<HTMLInputElement>('input[type="radio"]');
+    if (radio == null) throw new Error('no web chat choice');
+    act(() => {
+      radio.click();
+    });
+    const save = [...document.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Save changes',
+    );
+    if (save === undefined) throw new Error('no Save button');
+    act(() => {
+      save.click();
+    });
+    render({ busy: true });
+    render({ busy: false, saved: true });
+    expect(document.querySelector('[data-slot="settings-unsaved"]')).toBeNull();
+    expect(document.querySelector('[data-slot="settings-save-bar"]')?.textContent).toContain(
+      'Saved.',
+    );
+    expect(document.querySelector('a[href="#web-chat"]')?.textContent).not.toContain('Edited');
+    expect(leaveIsAsked()).toBe(false);
+  });
 });

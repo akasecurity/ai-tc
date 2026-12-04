@@ -29,6 +29,7 @@ export {
   enrollmentEntryOf,
   enrollRepository,
   holdsCodingAccount,
+  namesTopOfHostRepository,
   readEnrollmentOverview,
   scopedAttachmentOf,
   setWorkSubscriptions,

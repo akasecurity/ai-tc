@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 
@@ -24,6 +25,7 @@ import {
   settingsDir as settingsDirOf,
   turnWorkSubscriptionsOff,
   turnWorkSubscriptionsOn,
+  typedRepoKey,
   UnreadableAttachmentScopeError,
 } from '@akasecurity/persistence';
 import { resolveRepoAttribution } from '@akasecurity/plugin-sdk';
@@ -45,9 +47,12 @@ import type {
   ControlPlaneConnection,
   CredentialUnusableReason,
   DetectedCodingLogin,
+  EnrollAccountInput,
   EnrollmentOverview,
   EnrollmentResult,
+  EnrollRepositoryInput,
   ManagedSettings,
+  UnenrollInput,
   WebAccountProvider,
   WorkspaceSettings,
 } from '@akasecurity/schema';
@@ -358,6 +363,12 @@ const PLAN_OF: Record<AccountPlanState, CodingLoginPlan> = {
   absent: 'unknown',
 };
 
+/** The states that mean no login is there at all, rather than one AKA cannot use. */
+const NO_LOGIN: ReadonlySet<ClaudeCodeLoginState | CodexLoginState> = new Set([
+  'absent',
+  'signed-out',
+]);
+
 function detectedLogin(
   view: ClaudeCodeLoginView | CodexLoginView,
   status: CodingLoginStatus,
@@ -365,7 +376,8 @@ function detectedLogin(
 ): DetectedCodingLogin {
   return {
     ...(view.key === undefined ? {} : { key: view.key }),
-    status: view.key === undefined ? 'none' : status,
+    status:
+      view.key === undefined ? (NO_LOGIN.has(view.state) ? 'none' : 'not-recognised') : status,
     plan: PLAN_OF[view.planState ?? 'absent'],
     detail,
   };
@@ -405,21 +417,46 @@ const UNAVAILABLE_ERRORS: Record<Exclude<ScopedAttachment['kind'], 'scoped'>, st
     'This machine is attached machine-wide, so activity from anywhere on it is sent and nothing is enrolled. Re-attach it as a personal device to send only what you enroll.',
 };
 
+/** The first sentence of each refusal, said where an administrator governs the connection. */
+const GOVERNED_LEADS: Record<Exclude<ScopedAttachment['kind'], 'scoped'>, string> = {
+  'not-attached':
+    'This machine is not attached to a deployment, so there is nothing to enroll with.',
+  'credential-unusable': 'The stored credential for this deployment cannot be used.',
+  'machine-wide':
+    'This machine is attached machine-wide, so activity from anywhere on it is sent and nothing is enrolled.',
+};
+
+/**
+ * The administrator's refusal that explains a machine with nothing to enroll
+ * into, or null when none governs it. A machine held standalone is told about
+ * the hold, not that it stays attached machine-wide.
+ */
+function governingRefusal(
+  target: Exclude<ScopedAttachment, { kind: 'scoped' }>,
+): ConnectionRefusal | null {
+  if (target.governed === null) return null;
+  return target.kind === 'not-attached' && target.hold?.reason === 'held-standalone'
+    ? target.hold
+    : target.governed;
+}
+
 function prepare(deps: EnrollmentDeps): Ready | { error: string } {
   const base = deps.base ?? defaultDataDir();
   const managed = deps.managed === undefined ? readManagedSettings() : deps.managed;
   const target = scopedAttachmentOf(base, managed);
   if (target.kind !== 'scoped') {
-    const refusal = target.governed;
+    const refusal = governingRefusal(target);
     return {
       error:
-        refusal === null || target.kind === 'credential-unusable'
+        refusal === null
           ? UNAVAILABLE_ERRORS[target.kind]
-          : `${UNAVAILABLE_ERRORS[target.kind].split('. ')[0] ?? ''}. ${connectionRefusalMessage(refusal)}`,
+          : `${GOVERNED_LEADS[target.kind]} ${connectionRefusalMessage(refusal)}`,
     };
   }
   return { base, managed, target, name: controlPlaneName(target.connection), deps };
 }
+
+const nowOf = (deps: EnrollmentDeps): Date => (deps.now ?? (() => new Date()))();
 
 function heldIdentityOf(ready: Ready): AttachedIdentity | undefined {
   return readBoundAttachedIdentity(
@@ -468,14 +505,35 @@ export function readEnrollmentOverview(deps: EnrollmentDeps = {}): EnrollmentOve
   const managed = deps.managed === undefined ? readManagedSettings() : deps.managed;
   const target = scopedAttachmentOf(base, managed);
   if (target.kind !== 'scoped') {
-    return { available: false, reason: target.kind, governed: target.governed !== null };
+    const refusal = governingRefusal(target);
+    return {
+      available: false,
+      reason: target.kind,
+      governed: target.governed !== null,
+      ...(refusal === null ? {} : { governedMessage: connectionRefusalMessage(refusal) }),
+    };
   }
   const ready: Ready = { base, managed, target, name: controlPlaneName(target.connection), deps };
   const { settings, connection } = target;
   const scope = settings.attachmentScope;
-  const entries = isAttachmentScopeValid(scope, connection.endpoint)
-    ? (parseAttachmentScope(scope)?.entries ?? [])
-    : [];
+  const valid = isAttachmentScopeValid(scope, connection.endpoint);
+  const stored = valid ? (parseAttachmentScope(scope)?.entries ?? []) : [];
+  // Each identity once, the first as stored: a list edited by hand, or by
+  // another version, can hold one twice.
+  const entries = stored.filter(
+    (entry, index) =>
+      stored.findIndex(
+        (other) => other.kind === entry.kind && other.identity === entry.identity,
+      ) === index,
+  );
+  // A record naming this deployment that does not parse is a list this version
+  // cannot read, not an empty one.
+  const listUnreadable =
+    !valid &&
+    typeof scope === 'object' &&
+    scope !== null &&
+    'endpoint' in scope &&
+    scope.endpoint === connection.endpoint;
   const on = workSubscriptionsOn(scope);
   const identity = heldIdentityOf(ready);
   const webAccountsRecorded = isWebChatAccountGrantValid(webChatCaptureOf(settings));
@@ -486,6 +544,7 @@ export function readEnrollmentOverview(deps: EnrollmentDeps = {}): EnrollmentOve
     available: true,
     deployment: ready.name,
     entries,
+    listUnreadable,
     workSubscriptions: on,
     recognitionLocked: target.governed !== null,
     learnedWorkAccounts: on
@@ -537,6 +596,7 @@ function finishEnroll(
   edit: ScopeEdit,
   what: string,
   seed: boolean,
+  markedInPlace = false,
 ): EnrollmentResult {
   if (edit.kind !== 'saved') return { ok: false, error: EDIT_ERRORS[edit.kind] };
   if (edit.changed.length === 0) {
@@ -545,12 +605,46 @@ function finishEnroll(
       message: `${what} is already enrolled with ${ready.name}; nothing changed.`,
     };
   }
+  if (markedInPlace) {
+    // Its chats, and the captures they had recorded, were enrolled the first
+    // time; only the coding-agent sessions are added, so nothing is queued.
+    return {
+      ok: true,
+      message: `${what} was enrolled for its claude.ai chats; it now also covers Claude Code sessions.`,
+    };
+  }
   return {
     ok: true,
     message:
       `Enrolled ${what}. Its activity is sent to ${ready.name} from now on.` +
       (seed ? earlierActivityLine(ready, edit.committed, edit.changed) : ''),
   };
+}
+
+function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether `typed` is a clone URL for a repository kept at the top of its host:
+ * one path segment after the host, as in `git@git.example.com:payments.git`.
+ *
+ * The two-segment rule refuses such a key by name, because from the text alone
+ * it cannot be told from an owner (`https://github.com/acme` keys the same way).
+ * So this answers only where the text cannot be an owner's page: an scp, ssh://
+ * or other non-web address, or an http(s) address that ends in `.git`. A bare
+ * http(s) address with one path segment may be an owner and is not taken for a
+ * repository. The checkout of such a repository resolves its key for itself,
+ * which is where it is enrolled. Pure.
+ */
+export function namesTopOfHostRepository(typed: string): boolean {
+  const key = canonicalRepoUrl(typed);
+  if (key?.split('/').length !== 2) return false;
+  return !/^https?:\/\//i.test(typed) || /\.git\/?$/i.test(typed);
 }
 
 /** The repository a folder is in, or the one a clone URL or key names. */
@@ -586,7 +680,19 @@ function repositoryOf(
       error: `${typed} is a folder, not a repository key. Enroll it as a local folder instead.`,
     };
   }
-  const accepted = enrollableRepoKey(typed);
+  // A folder here is refused unless it is the checkout of the repository the
+  // text names: a relative path can read as a key.
+  const directory = resolve(workingDir(deps), typed);
+  const accepted = typedRepoKey(typed);
+  if (
+    isDirectory(directory) &&
+    (accepted === undefined ||
+      resolveRepoAttribution(directory, { cache: false }).scopeKey !== accepted)
+  ) {
+    return {
+      error: `${typed} is a folder on this machine, not a repository key. Enroll it as a local folder instead.`,
+    };
+  }
   if (accepted !== undefined) {
     return {
       key: accepted,
@@ -597,6 +703,17 @@ function repositoryOf(
   if (respelled !== undefined) {
     return { error: `${typed} is not how that repository is keyed; its key is ${respelled}.` };
   }
+  if (enrollableRepoKey(typed) !== undefined) {
+    // Accepted only as a key whose host has no dot, which a relative path reads as too.
+    return {
+      error: `${typed} reads as a folder path, not a repository key: a key starts with its host, as in github.com/acme/payments-api. Enroll a folder as a local folder, or give the clone URL.`,
+    };
+  }
+  if (namesTopOfHostRepository(typed)) {
+    return {
+      error: `${typed} names a repository kept at the top of its host. Such a repository is enrolled from inside its checkout: enroll that folder as a local folder.`,
+    };
+  }
   return {
     error: `${typed} does not name a repository that can be enrolled. Give its clone URL, or its key, as in github.com/acme/payments-api.`,
   };
@@ -604,17 +721,14 @@ function repositoryOf(
 
 /** `aka enroll [path]` / `aka enroll --repo <url | key>`, for the dashboard. */
 export function enrollRepository(
-  input: { source: 'path' | 'repo'; value: string },
+  input: EnrollRepositoryInput,
   deps: EnrollmentDeps = {},
 ): EnrollmentResult {
   const ready = prepare(deps);
   if ('error' in ready) return { ok: false, error: ready.error };
   const repo = repositoryOf(input.source, input.value, deps);
   if ('error' in repo) return { ok: false, error: repo.error };
-  const entry = enrollmentEntryOf(
-    { kind: 'repo', key: repo.key, label: repo.label },
-    (deps.now ?? (() => new Date()))(),
-  );
+  const entry = enrollmentEntryOf({ kind: 'repo', key: repo.key, label: repo.label }, nowOf(deps));
   if (entry === undefined) {
     return {
       ok: false,
@@ -663,7 +777,7 @@ function personalPlanQuestion(
 
 /** `aka enroll --account <key>` (with `--yes` as `confirmPersonal`), for the dashboard. */
 export function enrollAccount(
-  input: { key: string; confirmPersonal: boolean },
+  input: EnrollAccountInput,
   deps: EnrollmentDeps = {},
 ): EnrollmentResult {
   const ready = prepare(deps);
@@ -685,7 +799,7 @@ export function enrollAccount(
   }
   const built = enrollmentEntryOf(
     { kind: 'account', key, label: ACCOUNT_ENTRY_LABELS[provider] },
-    (deps.now ?? (() => new Date()))(),
+    nowOf(deps),
   );
   if (built === undefined) {
     return {
@@ -704,21 +818,23 @@ export function enrollAccount(
     );
     if (question !== undefined) return { ok: false, confirm: question };
   }
+  // Set by the updater when the account was stored for its chats only and gains
+  // the coding-agent marker in place rather than being added.
+  const marking = { inPlace: false };
   const edit = editAttachmentScope(ready.base, ready.managed, endpoint, (raw) => {
     const { next, added } = addAttachmentScopeEntries(raw, endpoint, [entry]);
     if (added.length > 0) return { next, changed: added };
     const marked = markCodingAgentEntries(next, endpoint, [key]);
+    marking.inPlace = marked.marked.length > 0;
     return { next: marked.next, changed: marked.marked };
   });
   // A ChatGPT workspace has no earlier captures to queue: its web chat carries no key.
-  return finishEnroll(ready, edit, key, provider === WEB_ACCOUNT_PROVIDER.Claude);
+  const claude = provider === WEB_ACCOUNT_PROVIDER.Claude;
+  return finishEnroll(ready, edit, key, claude && !marking.inPlace, claude && marking.inPlace);
 }
 
 /** `aka unenroll --repo <key>` / `aka unenroll --account <key>`, for the dashboard. */
-export function unenroll(
-  input: { kind: 'repo' | 'account'; key: string },
-  deps: EnrollmentDeps = {},
-): EnrollmentResult {
+export function unenroll(input: UnenrollInput, deps: EnrollmentDeps = {}): EnrollmentResult {
   const ready = prepare(deps);
   if ('error' in ready) return { ok: false, error: ready.error };
   const typed = input.key.trim();

@@ -851,12 +851,28 @@ export interface WorkspaceSettingsFormViewProps {
  * three thousand characters of prose.
  */
 export function WorkspaceSettingsFormView(props: WorkspaceSettingsFormViewProps) {
-  // Discarding starts the form again from the stored settings.
+  // Discarding starts the form again from the stored settings, and so does a
+  // save once it succeeds: the answers it sent are saved, so none is unsaved,
+  // and the touched consents must read as untouched against what was written.
   const [generation, setGeneration] = useState(0);
+  const busy = props.busy === true;
+  const [saving, setSaving] = useState(false);
+  const [wasBusy, setWasBusy] = useState(busy);
+  if (busy !== wasBusy) {
+    setWasBusy(busy);
+    if (!busy && saving) {
+      setSaving(false);
+      if (props.saved === true) setGeneration((n) => n + 1);
+    }
+  }
   return (
     <SettingsForm
       key={generation}
       {...props}
+      onSave={(changes) => {
+        setSaving(true);
+        props.onSave(changes);
+      }}
       onDiscard={() => {
         setGeneration((n) => n + 1);
       }}
@@ -1055,8 +1071,8 @@ function SettingsForm({
         ? settingsSectionLabel(edited[0])
         : `${String(edited.length)} sections`;
 
-  // An unsaved answer is lost on a reload or a navigation away, so the browser
-  // asks first while there is one.
+  // An unsaved answer is lost when the page unloads (a reload, or leaving the
+  // dashboard), so the browser asks first while there is one.
   useEffect(() => {
     if (!dirty) return undefined;
     const ask = (event: BeforeUnloadEvent): void => {

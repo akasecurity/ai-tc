@@ -575,6 +575,66 @@ describe('createIsolatedScanner.scan', () => {
   });
 });
 
+describe('createIsolatedScanner.scanForMasking', () => {
+  const key = ['AK', 'IA', 'Q'.repeat(16)].join('');
+  const pointer = `[[aka:secret:AE.${'A'.repeat(26)}.${'B'.repeat(16)}]]`;
+
+  it('returns the redactions and findings of the whole ruleset, pointers excluded', async () => {
+    const scanner = isolated({ verified: [], unverified: [BENIGN] });
+    try {
+      const text = `a ${key} b ${pointer} c`;
+      const outcome = await scanner.scanForMasking(text);
+      expect(outcome.status).toBe('ok');
+      if (outcome.status !== 'ok') return;
+      expect(outcome.findings.map((f) => f.rawMatch)).toEqual([key]);
+      expect(new Set(outcome.redactions.map((f) => f.rawMatch))).toEqual(new Set([key]));
+    } finally {
+      await scanner.close();
+    }
+  });
+
+  it('scans past the regex input limit', async () => {
+    const scanner = isolated({ verified: [], unverified: [BENIGN] });
+    try {
+      const text = `${'.'.repeat(216_000)} ${key}`;
+      const outcome = await scanner.scanForMasking(text);
+      expect(outcome.status).toBe('ok');
+      if (outcome.status !== 'ok') return;
+      expect(outcome.findings.map((f) => f.span.start)).toEqual([text.indexOf(key)]);
+    } finally {
+      await scanner.close();
+    }
+  });
+
+  it('answers unavailable when a checked rule stops at its match ceiling', async () => {
+    const everyChar: Rule = { ...regexRule('pulled/every-char', 'a'), category: 'secret' };
+    const scanner = isolated({ verified: [], unverified: [everyChar] });
+    try {
+      const outcome = await scanner.scanForMasking('a'.repeat(15_000));
+      expect(outcome.status).toBe('unavailable');
+      if (outcome.status !== 'unavailable') return;
+      expect(outcome.reason).toContain('could not cover the whole text');
+    } finally {
+      await scanner.close();
+    }
+  });
+
+  it('ends a rule that never returns at the deadline', async () => {
+    const scanner = isolated({ verified: [], unverified: [HOSTILE] }, { budgetMs: BUDGET_MS });
+    try {
+      expect((await scanner.scanForMasking(BATTERY_BLIND_TEXT)).status).toBe('timeout');
+    } finally {
+      await scanner.close();
+    }
+  });
+
+  it('answers nothing once closed', async () => {
+    const scanner = isolated({ verified: [BENIGN], unverified: [] });
+    await scanner.close();
+    expect((await scanner.scanForMasking('anything')).status).toBe('unavailable');
+  });
+});
+
 describe('createIsolatedScanner.onWorkerStart', () => {
   // Everything asserting a worker COUNT elsewhere leans on this seam reporting
   // one thread per construction and nothing else. That claim is about a real

@@ -2,7 +2,7 @@
   "specVersion": 1,
   "id": "secrets-infra",
   "name": "Infrastructure Secrets",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "rules": [
     "ssh-private-key",
     "db-connection-string",

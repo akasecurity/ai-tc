@@ -1084,6 +1084,43 @@ function SettingsForm({
     };
   }, [dirty]);
 
+  // The dashboard's own links change pages without unloading this one, so the
+  // browser never asks for them. While an answer is unsaved, a click on a link
+  // to another page of the dashboard asks here first, and stays if told to. A
+  // link within this page (a section of Settings) changes nothing the form holds.
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const leave = (event: MouseEvent): void => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+      if (!(link instanceof HTMLAnchorElement)) return;
+      if (link.target !== '' && link.target !== '_self') return;
+      if (link.hasAttribute('download')) return;
+      const to = new URL(link.href, window.location.href);
+      const here = window.location;
+      // Another site unloads this page, which the browser itself asks about.
+      if (to.origin !== here.origin) return;
+      if (to.pathname === here.pathname && to.search === here.search) return;
+      if (window.confirm(LEAVE_WITH_UNSAVED_QUESTION)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    // Capture, so the answer is in before the router's own handler runs.
+    document.addEventListener('click', leave, true);
+    return () => {
+      document.removeEventListener('click', leave, true);
+    };
+  }, [dirty]);
+
   return (
     // No width of its own: the host decides how wide the settings column is. A
     // cap here could never make the form NARROWER than a host that already
@@ -1471,6 +1508,10 @@ function SettingsForm({
 // ─── Connection ──────────────────────────────────────────────────────────────
 
 export const CONNECTION_SECTION_LABEL = 'Connection';
+
+/** Asked before a link leaves Settings while an answer is unsaved. */
+export const LEAVE_WITH_UNSAVED_QUESTION =
+  'You have unsaved changes in Settings. Leave this page without saving them?';
 export const CONNECTION_DEPLOYMENT_TITLE = 'Deployment';
 export const CONNECTION_DEPLOYMENT_LEAD =
   'The control plane this machine reports to. Detection, policy and history still run against ' +

@@ -1,6 +1,7 @@
 import type * as NodeOs from 'node:os';
 import { join } from 'node:path';
 
+import { SettingsSection } from '@akasecurity/dashboard-ui';
 import type * as Persistence from '@akasecurity/persistence';
 import {
   applyOnboarding,
@@ -94,6 +95,17 @@ async function renderPage(): Promise<ClientProps> {
 }
 
 describe('the settings route', () => {
+  it('mounts the Enrollment and Updates sections, which old links and the sub-navigation open', async () => {
+    // A fragment naming a section the page does not mount falls back to the
+    // default section, so a dropped section would fail silently without this.
+    const element = (await SettingsPage()) as ReactElement;
+    const children = (element.props as { children: (ReactElement | false)[] }).children;
+    const ids = children
+      .filter((child): child is ReactElement => child !== false && child.type === SettingsSection)
+      .map((child) => (child.props as { id: string }).id);
+    expect(ids).toEqual(expect.arrayContaining(['enrollment', 'updates']));
+  });
+
   it('hands the client both the settings and the managed context', async () => {
     const props = await renderPage();
     expect(props.settings).toBeDefined();

@@ -335,6 +335,17 @@ describe('enrollRepository', () => {
     expect(identities()).toEqual([]);
   });
 
+  it('judges typed text from the text alone, even where a folder of that name exists', () => {
+    attach({ scope: fresh() });
+    mkdirSync(join(work, 'git.example.com', 'acme', 'thing'), { recursive: true });
+    const result = enrollRepository(
+      { source: 'repo', value: 'git.example.com/acme/thing' },
+      deps(),
+    );
+    expect(result.ok).toBe(true);
+    expect(identities()).toEqual(['git.example.com/acme/thing']);
+  });
+
   it('refuses a clone URL of a repository kept at the top of its host', () => {
     attach({ scope: fresh() });
     expect(

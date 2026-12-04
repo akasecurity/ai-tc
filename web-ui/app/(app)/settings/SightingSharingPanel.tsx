@@ -22,7 +22,9 @@ export function SightingSharingPanel({ state }: { state: SightingSharing }) {
               const result = await setSightingShareConsent({ choice });
               setError(result.ok ? null : (result.error ?? 'Could not save.'));
             } catch {
-              setError('The change could not be sent — check your connection and try again.');
+              setError(
+                'The change could not be sent — check that the dashboard is still running and try again.',
+              );
             }
           });
         }}

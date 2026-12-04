@@ -5,11 +5,12 @@
 // first. Neither holds for a form with nothing to save.
 import type { WorkspaceSettings } from '@akasecurity/schema';
 import { act } from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SETTINGS_SECTIONS } from '../../src/settings/settings-sections.ts';
 import { SettingsLayout } from '../../src/settings/SettingsSections.tsx';
 import {
+  LEAVE_WITH_UNSAVED_QUESTION,
   WEB_CHAT_CHOICES,
   WorkspaceSettingsFormView,
 } from '../../src/settings/WorkspaceSettingsFormView.tsx';
@@ -140,5 +141,60 @@ describe('an unsaved answer under the sub-navigation', () => {
     );
     expect(document.querySelector('a[href="#web-chat"]')?.textContent).not.toContain('Edited');
     expect(leaveIsAsked()).toBe(false);
+  });
+
+  describe('a link to another page of the dashboard', () => {
+    // As the app shell's client-side links are: a same-origin anchor whose
+    // click the router would turn into a page change with no unload.
+    const clickLink = (href: string): MouseEvent => {
+      const link = document.createElement('a');
+      link.href = href;
+      document.body.append(link);
+      const event = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+      link.dispatchEvent(event);
+      link.remove();
+      return event;
+    };
+    const makeDirty = (): void => {
+      const description = WEB_CHAT_CHOICES.find((c) => c.value === 'granted')?.description ?? '';
+      const card = [...document.querySelectorAll('label')].find((el) =>
+        el.textContent.includes(description),
+      );
+      const radio = card?.querySelector<HTMLInputElement>('input[type="radio"]');
+      if (radio == null) throw new Error('no web chat choice');
+      act(() => {
+        radio.click();
+      });
+    };
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('is followed without a question while the form is clean', () => {
+      const confirm = vi.spyOn(window, 'confirm');
+      expect(clickLink('/findings').defaultPrevented).toBe(false);
+      expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it('asks first while an answer is unsaved, and stays when told to', () => {
+      makeDirty();
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      expect(clickLink('/findings').defaultPrevented).toBe(true);
+      expect(confirm).toHaveBeenCalledWith(LEAVE_WITH_UNSAVED_QUESTION);
+    });
+
+    it('is followed once the user agrees to leave', () => {
+      makeDirty();
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      expect(clickLink('/findings').defaultPrevented).toBe(false);
+    });
+
+    it('asks nothing for a link to a section of this page', () => {
+      makeDirty();
+      const confirm = vi.spyOn(window, 'confirm');
+      expect(clickLink('/settings#connection').defaultPrevented).toBe(false);
+      expect(confirm).not.toHaveBeenCalled();
+    });
   });
 });

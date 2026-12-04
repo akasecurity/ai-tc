@@ -58,6 +58,18 @@ interface Probe {
 
 const STATS_PROBES: readonly Probe[] = [
   {
+    name: 'sessionsToday',
+    statement: (sql) => sql.includes('UNION') && sql.includes('started_at < ?'),
+    // Each root sought by primary key from the ids today's rows name, both
+    // arms ranged on today, never a walk of every session root in the store.
+    mustUse: [
+      /SEARCH audit_events USING INDEX sqlite_autoindex_audit_events_1 \(id=\?\)/,
+      /SEARCH audit_events USING INDEX idx_audit_type_t \(event_type=\? AND started_at>\? AND started_at<\?\)/,
+      /SEARCH audit_events USING INDEX idx_audit_started_at \(started_at>\? AND started_at<\?\)/,
+    ],
+    mustNotUse: [/\bSCAN\b/, /CORRELATED SCALAR SUBQUERY/],
+  },
+  {
     name: 'liveNow',
     statement: (sql) => sql.includes('ended_at IS NULL') && sql.includes('count(*)'),
     // The three arms through their ranges, AND the outer driven from the list

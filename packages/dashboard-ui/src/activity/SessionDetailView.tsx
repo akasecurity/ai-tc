@@ -37,7 +37,7 @@ function AuditRecord(props: RecordProps) {
           {rawOpen ? 'Raw events' : 'Audit log'}
           <span className="text-text-3">·</span>
           <span className="font-mono text-label font-medium normal-case tracking-normal text-text-3">
-            {props.session.events.length} events
+            {props.session.events.length} {props.session.events.length === 1 ? 'event' : 'events'}
           </span>
         </div>
         <RecordedEvents raw={rawOpen} {...props} />

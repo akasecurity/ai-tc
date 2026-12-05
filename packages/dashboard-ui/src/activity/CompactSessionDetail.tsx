@@ -246,7 +246,8 @@ function Tools({
         <b className="font-medium tabular-nums text-text">
           {formatNumber(toolTotal(session.tools), locale)}
         </b>{' '}
-        tool calls{tools.length > 0 && ':'}
+        {toolTotal(session.tools) === 1 ? 'tool call' : 'tool calls'}
+        {tools.length > 0 && ':'}
       </span>
       {tools.slice(0, TOP_TOOLS).map((t, index) => {
         const label = `${t.name} ${formatNumber(t.n, locale)}`;

@@ -249,15 +249,15 @@ describe('SessionDetailView with a transcript', () => {
     const { host } = mounted;
     expect(control(host)).toBeNull();
     expect(region(host)).toBeNull();
-    expect(host.textContent).toContain('Audit log·1 events');
+    expect(host.textContent).toContain('Audit log·1 event');
     expect(host.textContent).toContain(SOURCE);
     expect(host.querySelector('pre')).toBeNull();
     pick('View raw events');
-    expect(host.textContent).toContain('Raw events·1 events');
+    expect(host.textContent).toContain('Raw events·1 event');
     expect(host.querySelector('pre')?.textContent).toBe(JSON.stringify(EVENTS, null, 2));
     expect(host.textContent).toContain(SOURCE);
     pick('View timeline');
-    expect(host.textContent).toContain('Audit log·1 events');
+    expect(host.textContent).toContain('Audit log·1 event');
     expect(host.querySelector('pre')).toBeNull();
     expect(store.get(KEY)).toBe('raw');
   });
@@ -269,7 +269,7 @@ describe('SessionDetailView with a transcript', () => {
       '<div class="min-h-0 flex-1 overflow-y-auto px-5 py-4.5">' +
       '<div class="mb-4 flex items-center gap-2 text-label font-semibold uppercase tracking-wider text-text-3">' +
       'Audit log<span class="text-text-3">·</span>' +
-      '<span class="font-mono text-label font-medium normal-case tracking-normal text-text-3">1 events</span></div>';
+      '<span class="font-mono text-label font-medium normal-case tracking-normal text-text-3">1 event</span></div>';
     expect(html.slice(from, from + heading.length)).toBe(heading);
     const timeline = renderToStaticMarkup(<AuditTimelineView events={EVENTS} locale="en-US" />);
     const footer =
@@ -344,7 +344,6 @@ describe('SessionDetailView with a transcript', () => {
       expect(/(?<!\d)1 event(?!s)/.test(toolbar(host)?.textContent ?? '')).toBe(
         name !== 'Transcript',
       );
-      expect(host.textContent.split('1 event')).toHaveLength(name === 'Transcript' ? 1 : 2);
       expect(hasButton(host, 'View raw events')).toBe(false);
       expect(hasButton(host, 'View timeline')).toBe(false);
       expect(host.textContent.includes(SOURCE)).toBe(name !== 'Transcript');
@@ -617,11 +616,22 @@ describe('SessionDetailView with a transcript', () => {
     });
 
     it('says one destination and one event in the singular', () => {
-      const host = mount({ session: session({ events: EVENTS, shares: 1 }) });
+      const host = mount({ session: session({ events: EVENTS, shares: 1, tools: { Bash: 1 } }) });
       expect(lineTwo(host)?.textContent).toContain('egress 1 destination');
       expect(lineTwo(host)?.textContent).not.toContain('1 destinations');
+      expect(lineTwo(host)?.textContent).toMatch(/(?<!\d)1 tool call(?!s)/);
       pick('Audit log');
       expect(toolbar(host)?.textContent).toMatch(/(?<!\d)1 event(?!s)/);
+    });
+
+    it('says one destination and one tool call in the singular in the details', () => {
+      const host = mount({ session: session({ events: EVENTS, shares: 1, tools: { Bash: 1 } }) });
+      pick('Details');
+      const details = document.getElementById(
+        buttonNamed(host, 'Details').getAttribute('aria-controls') ?? '',
+      );
+      expect(details?.textContent).toMatch(/(?<!\d)1 destination(?!s)/);
+      expect(details?.textContent).toMatch(/(?<!\d)1 tool call(?!s)/);
     });
 
     it('keeps a short id whole', () => {

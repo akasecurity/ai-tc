@@ -24,7 +24,7 @@ import { compareSemver, isNewer, isSemver } from './semver.ts';
 // ledger, with no @akasecurity/plugin-sdk dependency (so the report logic stays unit-
 // testable without dragging in the env-reading config layer). Cache + passive-notice
 // persistence lives in ./update-cache.ts. The report DTOs live in
-// @akasecurity/schema (zod/updates.ts), shared with the web-ui's Updates page.
+// @akasecurity/schema (zod/updates.ts), shared with the web-ui's Updates settings section.
 
 // The npm package the global `aka` CLI is published as. `npm view` resolves its
 // latest version through the user's own npm configuration — the same toolchain

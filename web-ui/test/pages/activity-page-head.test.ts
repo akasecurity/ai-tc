@@ -6,16 +6,18 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { RangeSelect } from '../../app/components/RangeSelect';
 
+const STATS = {
+  sessionsToday: 1234,
+  liveNow: 2,
+  toolCallsToday: 24,
+  findingsToday: 0,
+  egressToday: 5,
+};
+let stats = STATS;
+
 const fakeStore = {
   activity: {
-    stats: () =>
-      Promise.resolve({
-        sessionsToday: 1234,
-        liveNow: 2,
-        toolCallsToday: 24,
-        findingsToday: 0,
-        egressToday: 5,
-      }),
+    stats: () => Promise.resolve(stats),
     listSessions: () => Promise.resolve({ items: [], nextCursor: null, emptyCount: 0 }),
     tokenReports: () => Promise.resolve([]),
     harnessFacets: () => Promise.resolve([]),
@@ -88,6 +90,18 @@ describe('the activity page head', () => {
       '24 tool calls',
       '0 findings triggered',
       '5 egress events',
+    ]);
+    stats = { sessionsToday: 1, liveNow: 1, toolCallsToday: 1, findingsToday: 1, egressToday: 1 };
+    const one = elements(await head()).find((el) => el.type === 'ul');
+    stats = STATS;
+    const singular = document.createElement('div');
+    singular.innerHTML = renderToStaticMarkup(one);
+    expect([...singular.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+      '1 session active today',
+      '1 live now',
+      '1 tool call',
+      '1 finding triggered',
+      '1 egress event',
     ]);
     const values = [...host.querySelectorAll('b')];
     expect(values.map((b) => b.className.includes('text-ok-ink'))).toEqual([

@@ -237,6 +237,13 @@ describe('SessionListView in compact density', () => {
     expect(trigger?.textContent).toBe('Claude Code');
   });
 
+  it('says one turn in the singular in both densities', () => {
+    for (const density of ['comfortable', 'compact'] as const) {
+      const html = render({ density, sessions: [session({ turns: 1 })] });
+      expect(html).toMatch(/(?<!\d)1 turn(?!s)/);
+    }
+  });
+
   it('draws as before without a density', () => {
     expect(render({ density: 'comfortable' })).toBe(render());
     expect(render({ density: 'compact' })).not.toBe(render());

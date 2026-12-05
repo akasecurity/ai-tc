@@ -8,6 +8,7 @@ import type { ActivitySession, SessionTokenReport } from '@akasecurity/schema';
 import { Button, cn, Skeleton } from '@akasecurity/ui-kit';
 import { useState } from 'react';
 
+import { formatNumber } from '../lib/numberFormat.ts';
 import { ListIcon } from '../shared/icons.tsx';
 import { Provider, PROVIDERS } from '../shared/Provider.tsx';
 import { WidgetEmpty, WidgetError } from '../shared/widget-state.tsx';
@@ -37,7 +38,8 @@ function AuditRecord(props: RecordProps) {
           {rawOpen ? 'Raw events' : 'Audit log'}
           <span className="text-text-3">·</span>
           <span className="font-mono text-label font-medium normal-case tracking-normal text-text-3">
-            {props.session.events.length} {props.session.events.length === 1 ? 'event' : 'events'}
+            {formatNumber(props.session.events.length, props.locale)}{' '}
+            {props.session.events.length === 1 ? 'event' : 'events'}
           </span>
         </div>
         <RecordedEvents raw={rawOpen} {...props} />

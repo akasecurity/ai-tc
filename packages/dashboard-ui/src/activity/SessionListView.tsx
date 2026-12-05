@@ -117,7 +117,9 @@ function SessionRow({
         <Metric icon={ClockIcon}>
           {durationLabel(session.startedAt, session.endedAt, session.status, renderedAt)}
         </Metric>
-        <Metric icon={ListIcon}>{session.turns} turns</Metric>
+        <Metric icon={ListIcon}>
+          {formatNumber(session.turns, locale)} {session.turns === 1 ? 'turn' : 'turns'}
+        </Metric>
         {flagged && (
           <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-sev-critical-ink">
             <ShieldCheckIcon aria-hidden focusable={false} className="size-3" />

@@ -118,12 +118,36 @@ export default async function ActivityPage({
       : null;
 
   const today = [
-    { value: stats.sessionsToday, label: 'sessions active today', live: false },
-    { value: stats.liveNow, label: 'live now', live: true },
-    { value: stats.toolCallsToday, label: 'tool calls', live: false },
-    { value: stats.findingsToday, label: 'findings triggered', live: false },
-    { value: stats.egressToday, label: 'egress events', live: false },
-  ];
+    {
+      key: 'sessions',
+      value: stats.sessionsToday,
+      one: 'session active today',
+      many: 'sessions active today',
+      live: false,
+    },
+    { key: 'live', value: stats.liveNow, one: 'live now', many: 'live now', live: true },
+    {
+      key: 'tools',
+      value: stats.toolCallsToday,
+      one: 'tool call',
+      many: 'tool calls',
+      live: false,
+    },
+    {
+      key: 'findings',
+      value: stats.findingsToday,
+      one: 'finding triggered',
+      many: 'findings triggered',
+      live: false,
+    },
+    {
+      key: 'egress',
+      value: stats.egressToday,
+      one: 'egress event',
+      many: 'egress events',
+      live: false,
+    },
+  ].map(({ value, one, many, ...rest }) => ({ ...rest, value, label: value === 1 ? one : many }));
   return (
     <div className="flex min-h-full flex-col p-6 min-[820px]:h-full min-[820px]:min-h-0">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pb-3">
@@ -138,8 +162,8 @@ export default async function ActivityPage({
           aria-label="Today"
           className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm text-text-3"
         >
-          {today.map(({ value, label, live }) => (
-            <li key={label} className="whitespace-nowrap">
+          {today.map(({ key, value, label, live }) => (
+            <li key={key} className="whitespace-nowrap">
               <b className={cn('font-semibold tabular-nums', live ? 'text-ok-ink' : 'text-text')}>
                 {formatNumber(value, locale)}
               </b>{' '}

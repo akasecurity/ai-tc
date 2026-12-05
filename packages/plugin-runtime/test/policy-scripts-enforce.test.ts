@@ -471,14 +471,20 @@ describe('a script that keeps failing', () => {
       const file = join(dir, 'policy-script-health.json');
       const staging = `${file}.${String(process.pid)}.tmp`;
       writeFileSync(staging, 'stale', { mode: 0o644 });
+      const failures = () =>
+        (JSON.parse(readFileSync(file, 'utf8')) as Record<string, { failures: number }>)['script-1']
+          ?.failures;
       await run(enforcing(FAILS));
       expect(statSync(file).mode & 0o777).toBe(0o600);
+      expect(failures()).toBe(1);
 
       const target = join(dir, 'victim');
       writeFileSync(target, 'untouched');
       symlinkSync(target, staging);
       await run(enforcing(FAILS));
       expect(readFileSync(target, 'utf8')).toBe('untouched');
+      // The count advanced, so this second publish happened and was not swallowed.
+      expect(failures()).toBe(2);
       expect(statSync(file).mode & 0o777).toBe(0o600);
     },
   );

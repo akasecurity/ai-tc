@@ -37,8 +37,8 @@ beforeEach(() => {
   raw = store.openRaw();
 });
 
-function activity(): SqliteActivityRepository {
-  return new SqliteActivityRepository(raw, () => NOW);
+function activity(now: () => number = () => NOW): SqliteActivityRepository {
+  return new SqliteActivityRepository(raw, now);
 }
 
 function insertSession(opts: {
@@ -235,6 +235,50 @@ describe('stats', () => {
     expect(stats.toolCallsToday).toBe(4); // A: 3, B: 1
     expect(stats.findingsToday).toBe(1); // A7's finding
     expect(stats.egressToday).toBe(2); // distinct {newrelic.com, vault.globex.com}
+  });
+
+  it('counts a session started before today that is active today', async () => {
+    // Running since yesterday, with a prompt today: live now, so active today too.
+    insertSession({ id: 'Y', startedAt: NOW - DAY_MS, attributes: {} });
+    insertEvent({ id: 'Y1', sessionId: 'Y', type: 'prompt', startedAt: NOW });
+    // Started before today, active only before today.
+    insertSession({ id: 'Z', startedAt: NOW - DAY_MS, attributes: {} });
+    insertEvent({ id: 'Z1', sessionId: 'Z', type: 'prompt', startedAt: NOW - DAY_MS + 1 });
+    // Started before today, with only bookkeeping today, outside the live window.
+    insertSession({ id: 'K', startedAt: NOW - DAY_MS, attributes: {} });
+    insertEvent({ id: 'K1', sessionId: 'K', type: 'prompt', startedAt: NOW - DAY_MS + 1 });
+    insertEvent({ id: 'K2', sessionId: 'K', type: 'hook', startedAt: NOW - 2 * HOUR_MS });
+    insertEvent({ id: 'K3', sessionId: 'K', type: 'capture_status', startedAt: NOW - 2 * HOUR_MS });
+    insertEvent({ id: 'K4', sessionId: 'K', type: 'config_scan', startedAt: NOW - 2 * HOUR_MS });
+    const stats = await activity().stats('UTC');
+    expect(stats.sessionsToday).toBe(1);
+    expect(stats.liveNow).toBe(1);
+  });
+
+  it('counts a session whose only work today is a tool call that crossed midnight', async () => {
+    const midnight = Date.parse('2026-06-29T00:00:00.000Z');
+    insertSession({ id: 'M', startedAt: midnight - 2 * HOUR_MS, attributes: {} });
+    insertEvent({ id: 'M1', sessionId: 'M', type: 'prompt', startedAt: midnight - 2 * HOUR_MS });
+    insertEvent({
+      id: 'M2',
+      sessionId: 'M',
+      type: 'tool_call',
+      startedAt: midnight - 10 * 60_000,
+      endedAt: midnight + 5 * 60_000,
+      attributes: { tool: 'Bash' },
+    });
+    const stats = await activity(() => midnight + 10 * 60_000).stats('UTC');
+    expect(stats.liveNow).toBe(1);
+    expect(stats.sessionsToday).toBe(1);
+  });
+
+  it('a hook alone neither re-arms liveNow nor makes a session active today', async () => {
+    insertSession({ id: 'H', startedAt: NOW - DAY_MS, attributes: {} });
+    insertEvent({ id: 'H1', sessionId: 'H', type: 'prompt', startedAt: NOW - DAY_MS + 1 });
+    insertEvent({ id: 'H2', sessionId: 'H', type: 'hook', startedAt: NOW });
+    const stats = await activity().stats('UTC');
+    expect(stats.liveNow).toBe(0);
+    expect(stats.sessionsToday).toBe(0);
   });
 
   it('counts a bare-attribute session row too (defensive defaults)', async () => {

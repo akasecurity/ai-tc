@@ -31,8 +31,7 @@ function RunHead({ tool }: { tool: string }) {
 
 export const CODEX: TranscriptTheme = {
   id: 'codex',
-  shell:
-    'bg-src-codex-bg px-5 py-4.5 font-mono text-xs text-src-codex-text max-sm:px-3 [&>*]:mx-auto [&>*]:w-full [&>*]:max-w-3xl',
+  shell: 'bg-src-codex-bg px-4 py-3 font-mono text-xs text-src-codex-text max-sm:px-3',
   turn: 'flex flex-col gap-2.5 pb-6',
   run: 'text-xs text-src-codex-muted',
   RunHead,

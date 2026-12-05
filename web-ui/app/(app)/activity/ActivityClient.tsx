@@ -207,6 +207,7 @@ export function ActivityClient({
     >
       <Card className="flex h-96 w-full shrink-0 flex-col overflow-hidden shadow-sm min-[820px]:h-auto min-[820px]:w-85">
         <SessionListView
+          density="compact"
           renderedAt={renderClock}
           locale={locale}
           sessions={sessions}
@@ -266,7 +267,7 @@ export function ActivityClient({
           <SheetTitle className="sr-only">
             {detail ? `Session ${detail.title}` : 'Session'}
           </SheetTitle>
-          <SessionDetailView {...detailProps} overlayClose summaryBeside />
+          <SessionDetailView {...detailProps} overlayClose inspector />
         </SheetContent>
       </Sheet>
     </div>

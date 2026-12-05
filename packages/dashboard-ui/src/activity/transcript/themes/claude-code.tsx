@@ -27,8 +27,7 @@ const CallHeadOf: CallHead = ({ view }) => {
 
 export const CLAUDE_CODE: TranscriptTheme = {
   id: 'claude-code',
-  shell:
-    'bg-src-claudecode-bg px-5 py-4.5 font-mono text-xs text-src-claudecode-text max-sm:px-3 [&>*]:mx-auto [&>*]:w-full [&>*]:max-w-3xl',
+  shell: 'bg-src-claudecode-bg px-4 py-3 font-mono text-xs text-src-claudecode-text max-sm:px-3',
   turn: 'flex flex-col gap-2.5 pb-6',
   run: 'text-xs text-src-claudecode-muted',
   Step: cliStep({

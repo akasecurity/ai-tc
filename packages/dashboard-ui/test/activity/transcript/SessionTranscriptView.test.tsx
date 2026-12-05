@@ -115,7 +115,7 @@ describe('steps', () => {
       turns: one({ kind: 'context', parts: [part({ text: null, absence: 'not_recorded' })] }),
     });
     expect(host.textContent).toContain('Context added by the tool');
-    expect(buttons(bodyOf(host))).toEqual([]);
+    expect(buttons(bodyOf(host)).filter((b) => b.dataset.slot !== 'capture-note')).toEqual([]);
   });
 
   it('folds injected context inside the prompt it came with', () => {
@@ -689,5 +689,75 @@ describe('states', () => {
     render({ onShown });
     render({ onShown, turns: [A] });
     expect(onShown).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('in a compact toolbar', () => {
+  const TURNS = [
+    turn({ id: 'first', steps: [step({ id: 'a' })] }),
+    turn({ id: 'second', steps: [step({ id: 'b' })] }),
+  ];
+  const group = (within: ParentNode) => within.querySelector('[role="group"][aria-label="Turns"]');
+  let slot: HTMLDivElement;
+
+  beforeEach(() => {
+    slot = document.createElement('div');
+    document.body.append(slot);
+    Element.prototype.scrollTo = () => undefined;
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  });
+
+  afterEach(() => {
+    slot.remove();
+    Reflect.deleteProperty(Element.prototype, 'scrollTo');
+    vi.unstubAllGlobals();
+  });
+
+  it('says what its source records in one line, whole on hover and once expanded', () => {
+    const host = render({ harness: 'codex' });
+    const note = host.querySelector<HTMLButtonElement>('[data-slot="capture-note"]');
+    if (note === null) throw new Error('no note');
+    expect(bodyOf(host).firstElementChild).toBe(note);
+    expect(note.className).toContain('truncate');
+    expect(note.title).toBe(captureNote('codex'));
+    expect(note.getAttribute('aria-expanded')).toBe('false');
+    click(note);
+    expect(note.className).not.toContain('truncate');
+    expect(note.getAttribute('aria-expanded')).toBe('true');
+    expect(note.textContent).toBe(captureNote('codex'));
+    click(note);
+    expect(note.className).toContain('truncate');
+  });
+
+  it('draws the turn strip in the host’s slot, inline and 22 px tall', () => {
+    const host = render({ turns: TURNS, stripSlot: slot });
+    expect(group(host)).toBeNull();
+    const segments = buttons(group(slot) ?? slot);
+    expect(segments).toHaveLength(2);
+    expect(segments[0]?.className).toContain('h-5.5');
+    expect(slot.firstElementChild?.className).not.toContain('border-b');
+    expect(segments.map((s) => s.tabIndex)).toEqual([0, -1]);
+  });
+
+  it('brings a turn into view from a segment in the slot', () => {
+    const host = render({ turns: TURNS, stripSlot: slot });
+    const [, second] = buttons(group(slot) ?? slot);
+    if (second === undefined) throw new Error('no segment');
+    click(second);
+    expect(document.activeElement).toBe(host.querySelector('[data-turn-id="second"]'));
+  });
+
+  it('draws no strip until the host’s slot is there', () => {
+    const host = render({ turns: TURNS, stripSlot: null });
+    expect(group(host)).toBeNull();
+    expect(group(slot)).toBeNull();
+    render({ turns: TURNS, stripSlot: slot });
+    expect(group(slot)).not.toBeNull();
+  });
+
+  it('draws the strip above the transcript when no slot is given', () => {
+    const host = render({ turns: TURNS });
+    expect(group(host)?.parentElement?.className).toContain('border-b');
+    expect(buttons(group(host) ?? host)[0]?.className).toContain('h-6');
   });
 });

@@ -208,3 +208,72 @@ describe('useActivityViewMode', () => {
     host.remove();
   });
 });
+
+describe('the remembered toggles', () => {
+  function Flags() {
+    const [details, setDetails] = mode.useActivityDetailsOpen();
+    const [inPane, setInPane] = mode.useActivitySummaryOpen(false);
+    const [inInspector, setInInspector] = mode.useActivitySummaryOpen(true);
+    const flags: [string, boolean, (open: boolean) => void][] = [
+      ['details', details, setDetails],
+      ['pane', inPane, setInPane],
+      ['inspector', inInspector, setInInspector],
+    ];
+    return flags.map(([name, open, set]) => (
+      <button
+        key={name}
+        type="button"
+        data-name={name}
+        onClick={() => {
+          set(!open);
+        }}
+      >
+        {String(open)}
+      </button>
+    ));
+  }
+  const shown = () => ['details', 'pane', 'inspector'].map((name) => probe(name)?.textContent);
+
+  it('closes the details and the pane’s summary, and opens the inspector’s, by default', () => {
+    renderRoot(mounted.root, <Flags />);
+    expect(shown()).toEqual(['false', 'false', 'true']);
+  });
+
+  it('reads and stores each under its own key', () => {
+    store.set('aka-activity-details', 'shown');
+    store.set('aka-activity-summary-inspector', 'hidden');
+    renderRoot(mounted.root, <Flags />);
+    expect(shown()).toEqual(['true', 'false', 'false']);
+    choose('pane');
+    expect(shown()).toEqual(['true', 'true', 'false']);
+    expect(store.get('aka-activity-summary-pane')).toBe('shown');
+    expect(store.get('aka-activity-summary-inspector')).toBe('hidden');
+    choose('details');
+    expect(store.get('aka-activity-details')).toBe('hidden');
+  });
+
+  it.each(['', 'true', 'open', 'toString'])('reads a stored %j as the default', (stored) => {
+    for (const key of ['details', 'summary-pane', 'summary-inspector']) {
+      store.set(`aka-activity-${key}`, stored);
+    }
+    renderRoot(mounted.root, <Flags />);
+    expect(shown()).toEqual(['false', 'false', 'true']);
+  });
+
+  it('keeps a choice that could not be stored for the life of the page', () => {
+    blocked.write = true;
+    renderRoot(mounted.root, <Flags />);
+    choose('inspector');
+    expect(shown()).toEqual(['false', 'false', 'false']);
+    expect(store.size).toBe(0);
+  });
+
+  it('follows a change made in another tab', () => {
+    renderRoot(mounted.root, <Flags />);
+    store.set('aka-activity-details', 'shown');
+    elsewhere('aka-activity-view');
+    expect(shown()).toEqual(['false', 'false', 'true']);
+    elsewhere('aka-activity-details');
+    expect(shown()).toEqual(['true', 'false', 'true']);
+  });
+});

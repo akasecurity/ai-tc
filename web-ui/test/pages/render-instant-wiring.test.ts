@@ -307,17 +307,45 @@ describe('a Server Component formats its own values in the request’s locale', 
       .filter((v): v is string => typeof v === 'string');
   }
 
-  it.each([
-    { name: 'activity', load: () => import('../../app/(app)/activity/page.tsx') },
-    { name: 'detections', load: () => import('../../app/(app)/detections/page.tsx') },
-  ])('the $name summary strip', async ({ name, load }) => {
-    const values = stripValues(await renderElement({ name, prepare: () => undefined, load }));
-    expect(values.length).toBeGreaterThan(0);
+  /** The text of every bold element in the tree. */
+  function boldValues(node: unknown, into: string[] = []): string[] {
+    if (Array.isArray(node)) {
+      for (const child of node) boldValues(child, into);
+      return into;
+    }
+    if (node === null || typeof node !== 'object') return into;
+    const { type, props } = node as { type?: unknown; props?: { children?: unknown } };
+    if (type === 'b' && typeof props?.children === 'string') into.push(props.children);
+    if (props !== undefined) boldValues(props.children, into);
+    return into;
+  }
+
+  it('the activity page head’s counts', async () => {
+    const values = boldValues(
+      await renderElement({
+        name: 'activity',
+        prepare: () => undefined,
+        load: () => import('../../app/(app)/activity/page.tsx'),
+      }),
+    );
+    expect(values).toHaveLength(5);
     for (const value of values) {
       expect(value).toMatch(ARABIC_DIGIT);
       expect(value).not.toMatch(LATIN);
     }
   });
+
+  it.each([{ name: 'detections', load: () => import('../../app/(app)/detections/page.tsx') }])(
+    'the $name summary strip',
+    async ({ name, load }) => {
+      const values = stripValues(await renderElement({ name, prepare: () => undefined, load }));
+      expect(values.length).toBeGreaterThan(0);
+      for (const value of values) {
+        expect(value).toMatch(ARABIC_DIGIT);
+        expect(value).not.toMatch(LATIN);
+      }
+    },
+  );
 
   it('the security chart’s date labels', async () => {
     const security = ROUTES.find((route) => route.name === 'security');

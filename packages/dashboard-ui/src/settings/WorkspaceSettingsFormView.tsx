@@ -1092,8 +1092,9 @@ function SettingsForm({
   // through history, which raises neither `beforeunload` nor `click`, so an
   // unsaved answer is still lost there without a question. A `popstate` guard
   // cannot live here, since this form is unmounted by the traversal it would
-  // stop; it belongs in the app's layout, above the routed page. `window.confirm` because the answer is
-  // needed synchronously, before the click reaches the router.
+  // stop; it belongs in the app's layout, above the routed page.
+  // `window.confirm` because the answer is needed synchronously, before the
+  // click reaches the router.
   useEffect(() => {
     if (!dirty) return undefined;
     const leave = (event: MouseEvent): void => {

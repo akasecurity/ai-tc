@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { TranscriptTurn } from '@akasecurity/schema';
-import { act } from 'react';
+import { act, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -432,7 +432,33 @@ describe('the summary beside a transcript', () => {
     return mounted.host;
   }
 
-  const disclosure = (host: ParentNode) => buttonNamed(host, 'Session summary');
+  const panel = (host: ParentNode) => host.querySelector('[data-slot="summary-panel"]');
+  const column = (host: ParentNode) => host.querySelector('[data-slot="summary-column"]');
+
+  function Toggled({
+    place,
+    ...props
+  }: Partial<SessionTranscriptViewProps> & { place: 'beside' | 'above' }) {
+    const [open, setOpen] = useState(true);
+    return (
+      <SessionTranscriptView
+        harness="claudecode"
+        turns={TURNS}
+        hasMore={false}
+        state="ready"
+        loadingMore={false}
+        locale="en-US"
+        onLoadMore={NOTHING}
+        onRetry={NOTHING}
+        readWhole={READ_NOTHING}
+        summary={open ? place : undefined}
+        onSummaryClose={() => {
+          setOpen(false);
+        }}
+        {...props}
+      />
+    );
+  }
 
   it('draws no summary unless asked', () => {
     const host = transcript();
@@ -440,44 +466,32 @@ describe('the summary beside a transcript', () => {
     expect(host.querySelector('[aria-label="Session summary"]')).toBeNull();
   });
 
-  it('starts the narrow summary closed', () => {
-    const host = transcript({ summary: 'collapsed' });
-    expect(disclosure(host).getAttribute('aria-expanded')).toBe('false');
-    expect(hasButton(host, 'Card number')).toBe(false);
-    act(() => {
-      disclosure(host).click();
-    });
-    expect(disclosure(host).getAttribute('aria-expanded')).toBe('true');
-    expect(hasButton(host, 'Card number')).toBe(true);
+  it('draws one summary: a column beside the transcript, or a panel above it', () => {
+    const beside = transcript({ summary: 'beside', summaryId: 'the-summary' });
+    expect(panel(beside)).toBeNull();
+    expect(column(beside)?.getAttribute('aria-label')).toBe('Session summary');
+    expect(column(beside)?.id).toBe('the-summary');
+    expect(column(beside)?.className).toContain('w-75');
+    expect(beside.querySelectorAll('[aria-label="Session summary"]')).toHaveLength(1);
+
+    const above = transcript({ summary: 'above', summaryId: 'the-summary' });
+    expect(column(above)).toBeNull();
+    expect(panel(above)?.id).toBe('the-summary');
+    const body = above.querySelector('[aria-label="Session transcript"]');
+    expect(panel(above)?.compareDocumentPosition(body as Node)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(above.querySelectorAll('[aria-label="Session summary"]')).toHaveLength(1);
+    expect(hasButton(panel(above) ?? above, 'Card number')).toBe(true);
   });
 
-  it('points the disclosure at what it opens', () => {
-    const host = transcript({ summary: 'collapsed' });
-    const id = disclosure(host).getAttribute('aria-controls');
-    expect(id).toBeTruthy();
-    const region = document.getElementById(id ?? '');
-    expect(region?.hidden).toBe(true);
+  it('closes the panel above on a selection, then brings the step into view in the page', () => {
+    renderRoot(mounted.root, <Toggled place="above" />);
+    const host = mounted.host;
     act(() => {
-      disclosure(host).click();
+      buttonNamed(panel(host) ?? host, 'Card number').click();
     });
-    expect(region?.hidden).toBe(false);
-    expect(region?.contains(buttonNamed(host, 'Card number'))).toBe(true);
-  });
-
-  it('shows the disclosure at every width when there is no column', () => {
-    const host = transcript({ summary: 'collapsed' });
-    expect(disclosure(host).parentElement?.className).not.toContain('min-[1180px]:hidden');
-  });
-
-  it('closes the disclosure on a selection and brings the step into view in the page', () => {
-    const host = transcript({ summary: 'collapsed' });
-    act(() => {
-      disclosure(host).click();
-    });
-    act(() => {
-      buttonNamed(host, 'Card number').click();
-    });
-    expect(disclosure(host).getAttribute('aria-expanded')).toBe('false');
+    expect(panel(host)).toBeNull();
     expect(document.activeElement?.getAttribute('data-step-id')).toBe('b4');
     expect(scrolled).toEqual([
       { label: 'Session transcript', options: { top: 600, behavior: 'smooth' } },
@@ -485,11 +499,21 @@ describe('the summary beside a transcript', () => {
     ]);
   });
 
+  it('keeps the column open on a selection', () => {
+    renderRoot(mounted.root, <Toggled place="beside" />);
+    const host = mounted.host;
+    act(() => {
+      buttonNamed(column(host) ?? host, 'Card number').click();
+    });
+    expect(column(host)).not.toBeNull();
+    expect(document.activeElement?.getAttribute('data-step-id')).toBe('b4');
+  });
+
   it('brings a step into view without motion under reduced motion', () => {
     reducedMotion = true;
     const host = transcript({ summary: 'beside' });
     act(() => {
-      buttonNamed(host.querySelector('aside') ?? host, 'Card number').click();
+      buttonNamed(column(host) ?? host, 'Card number').click();
     });
     expect(scrolled.map((s) => s.options)).toEqual([
       { top: 600, behavior: 'instant' },
@@ -501,11 +525,11 @@ describe('the summary beside a transcript', () => {
     vi.useFakeTimers();
     try {
       const host = transcript({ summary: 'beside' });
-      const column = host.querySelector('aside') ?? host;
+      const inColumn = column(host) ?? host;
       const timeouts = vi.spyOn(window, 'setTimeout');
       act(() => {
-        buttonNamed(column, 'Card number').click();
-        buttonNamed(column, 'Hostname').click();
+        buttonNamed(inColumn, 'Card number').click();
+        buttonNamed(inColumn, 'Hostname').click();
       });
       expect(timeouts.mock.calls.filter(([, ms]) => (ms ?? 0) > 0)).toEqual([]);
       timeouts.mockRestore();
@@ -534,7 +558,7 @@ describe('the summary beside a transcript', () => {
       expect(this).toBe(body);
     };
     act(() => {
-      buttonNamed(host.querySelector('aside') ?? host, 'Card number').click();
+      buttonNamed(column(host) ?? host, 'Card number').click();
     });
     expect(topWhenPaged).toBe(600);
     expect(body.scrollTop).toBe(600);
@@ -552,37 +576,28 @@ describe('the summary beside a transcript', () => {
     transcript({ summary: 'beside', linkHref, loadingMore: true });
     transcript({ summary: 'beside', linkHref, loadingMore: false, state: 'loading' });
     expect(linkHref.mock.calls.length).toBe(calls);
-    expect(host.querySelector('aside')).not.toBeNull();
+    expect(column(host)).not.toBeNull();
   });
 
   it('passes the read’s state to the summary while no turn is held', () => {
-    const column = (host: ParentNode) => host.querySelector('aside') ?? host;
+    const inColumn = (host: ParentNode) => column(host) ?? host;
     expect(
-      column(transcript({ summary: 'beside', turns: [], state: 'error' })).textContent,
+      inColumn(transcript({ summary: 'beside', turns: [], state: 'error' })).textContent,
     ).toContain('Not read');
-    const loading = column(transcript({ summary: 'beside', turns: [], state: 'loading' }));
+    const loading = inColumn(transcript({ summary: 'beside', turns: [], state: 'loading' }));
     expect(loading.querySelector('[data-slot="skeleton"]')).not.toBeNull();
-    expect(column(transcript({ summary: 'beside', state: 'error' })).textContent).not.toContain(
+    expect(inColumn(transcript({ summary: 'beside', state: 'error' })).textContent).not.toContain(
       'Not read',
     );
   });
 
-  it('draws a column only when the summary goes beside the transcript', () => {
-    const column = (host: ParentNode) => host.querySelector('aside[aria-label="Session summary"]');
-    expect(column(transcript({ summary: 'collapsed' }))).toBeNull();
-    const host = transcript({ summary: 'beside' });
-    expect(column(host)).not.toBeNull();
-    expect(column(host)?.className).toContain('min-[1180px]:flex');
-    expect(disclosure(host).parentElement?.className).toContain('min-[1180px]:hidden');
-  });
-
   it('scrolls the transcript body to a selected finding’s step and focuses it', () => {
     const host = transcript({ summary: 'beside' });
-    const column = host.querySelector('aside[aria-label="Session summary"]');
-    if (column === null) throw new Error('no column');
+    const inColumn = column(host);
+    if (inColumn === null) throw new Error('no column');
     const focus = vi.spyOn(HTMLElement.prototype, 'focus');
     act(() => {
-      buttonNamed(column, 'Card number').click();
+      buttonNamed(inColumn, 'Card number').click();
     });
     expect(document.activeElement?.getAttribute('data-step-id')).toBe('b4');
     expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });

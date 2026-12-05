@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import type { ActivitySessionSummary } from '@akasecurity/schema';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -172,5 +173,72 @@ describe('SessionListView draws each session activity it is handed', () => {
     const html = render();
     expect(html).not.toContain('session-sparkline');
     expect(render({ activity: {} })).toBe(html);
+  });
+});
+
+describe('SessionListView in compact density', () => {
+  const BRANCH = 'task-user/magical-pare-13ed86';
+  const rows = (html: string) => {
+    const host = document.createElement('div');
+    host.innerHTML = html;
+    return host;
+  };
+
+  it('draws a session in two lines: name and sparkline, then branch, times, turns and findings', () => {
+    const host = rows(
+      render({
+        density: 'compact',
+        selectedId: 'sess-1',
+        sessions: [session({ branches: [BRANCH], findings: 9, turns: 5 })],
+        activity: { 'sess-1': { buckets: [1, 0, 3] } },
+      }),
+    );
+    const row = host.querySelector('button[aria-current="true"]');
+    const lines = [...(row?.children ?? [])];
+    expect(lines).toHaveLength(4);
+    expect(lines[1]?.textContent).toBe('Refactor auth, api');
+    expect(lines[1]?.querySelector('[title="Live"]')).not.toBeNull();
+    expect(lines[2]?.getAttribute('data-slot')).toBe('session-sparkline');
+    const meta = lines[3];
+    expect(meta?.textContent).toBe(`${BRANCH}1 hour ago· 1h 0m · live · 5 turns9 findings`);
+    expect(meta?.querySelector(`[title="${BRANCH}"]`)?.className).toContain('truncate');
+  });
+
+  it('names the project in the row’s accessible name when it differs from the title', () => {
+    const named = (over: Partial<ActivitySessionSummary>) =>
+      rows(render({ density: 'compact', selectedId: 'sess-1', sessions: [session(over)] }))
+        .querySelector('button[aria-current="true"]')
+        ?.querySelectorAll('.sr-only');
+    expect([...(named({}) ?? [])].map((el) => el.textContent)).toEqual([', api']);
+    expect(named({ project: 'Refactor auth' })).toHaveLength(0);
+    expect(named({ project: '' })).toHaveLength(0);
+  });
+
+  it('names the project beside the title on hover when the two differ', () => {
+    const host = rows(render({ density: 'compact' }));
+    expect(host.querySelector('[title="Refactor auth · api"]')).not.toBeNull();
+  });
+
+  it('puts the search and the harness filter in one row', () => {
+    const host = rows(render({ density: 'compact' }));
+    const controls = host.firstElementChild?.firstElementChild;
+    expect(controls?.className).not.toContain('flex-col');
+    expect(controls?.children).toHaveLength(2);
+    const trigger = controls?.querySelector('button');
+    expect(trigger?.textContent).toBe('All harnesses');
+    expect(trigger?.querySelector('.truncate')).not.toBeNull();
+  });
+
+  it('gives a filtered compact trigger to the harness name alone', () => {
+    const host = rows(render({ density: 'compact', harness: ['claudecode'] }));
+    const trigger = host.firstElementChild?.firstElementChild?.querySelector('button');
+    expect(trigger?.querySelector('.truncate')?.textContent).toBe('Claude Code');
+    expect(trigger?.querySelectorAll('svg')).toHaveLength(1);
+    expect(trigger?.textContent).toBe('Claude Code');
+  });
+
+  it('draws as before without a density', () => {
+    expect(render({ density: 'comfortable' })).toBe(render());
+    expect(render({ density: 'compact' })).not.toBe(render());
   });
 });

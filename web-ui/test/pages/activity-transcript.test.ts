@@ -1206,24 +1206,43 @@ describe('a session that grows', () => {
 });
 
 describe('the session summary', () => {
-  const column = (within: ParentNode) =>
-    within.querySelector('aside[aria-label="Session summary"]');
+  // The inspector's pane is wide enough for the summary column; the docked pane is not.
+  beforeEach(() => {
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.closest('[data-slot="sheet-content"]') === null ? 800 : 1240;
+      },
+    });
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
+  });
+
+  const column = (within: ParentNode) => within.querySelector('[data-slot="summary-column"]');
+  const toggle = (within: ParentNode) =>
+    [...within.querySelectorAll('button')].filter((b) => b.textContent === 'Summary');
   const disclosure = (within: ParentNode) =>
     [...within.querySelectorAll('button')].filter((b) => b.textContent === 'Session summary');
 
-  it('sits beside the transcript in the inspector only, and folds in the docked pane at every width', async () => {
+  it('opens beside the transcript in the inspector and stays closed in the docked pane', async () => {
     show(session('a'), true);
     await call(0).answer(page(['t1']));
     const sheet = document.querySelector('[data-slot="sheet-content"]');
     if (sheet === null) throw new Error('no inspector');
     expect(column(container)).toBeNull();
-    expect(column(sheet)?.className).toContain('min-[1180px]:flex');
-    expect(disclosure(container)).toHaveLength(1);
-    expect(disclosure(sheet)).toHaveLength(1);
-    const hiddenWide = (button: HTMLElement | undefined) =>
-      button?.parentElement?.className.includes('min-[1180px]:hidden');
-    expect(hiddenWide(disclosure(container)[0])).toBe(false);
-    expect(hiddenWide(disclosure(sheet)[0])).toBe(true);
+    expect(column(sheet)?.className).toContain('w-75');
+    expect(toggle(container).map((b) => b.getAttribute('aria-expanded'))).toEqual(['false']);
+    expect(toggle(sheet).map((b) => b.getAttribute('aria-expanded'))).toEqual(['true']);
+    expect(disclosure(document.body)).toHaveLength(0);
+  });
+
+  it('draws the session list compact, its search and filter in one row', () => {
+    show(session('a'));
+    const row = container.querySelector('input')?.closest('.border-b');
+    expect(row?.className).toContain('items-start');
+    expect(row?.className).not.toContain('flex-col');
+    expect(row?.textContent).toContain('All');
   });
 
   it('draws no summary and reads nothing while the audit log is shown, then reads once for the transcript', async () => {

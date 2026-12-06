@@ -59,7 +59,22 @@ async function head(): Promise<ReactElement> {
   return row;
 }
 
+async function headWith(counts: typeof STATS): Promise<ReactElement> {
+  stats = counts;
+  try {
+    return await head();
+  } finally {
+    stats = STATS;
+  }
+}
+
 describe('the activity page head', () => {
+  it('goes back to the shared counts after a render with its own counts throws', async () => {
+    await expect(headWith(null as never)).rejects.toThrow();
+    const list = elements(await head()).find((el) => el.type === 'ul');
+    expect(renderToStaticMarkup(list)).toContain('1,234');
+  });
+
   it('is one row: the title, today’s counts, the token usage and the range', async () => {
     const row = await head();
     const kinds = childrenOf(row)
@@ -91,13 +106,15 @@ describe('the activity page head', () => {
       '0 findings triggered',
       '5 egress events',
     ]);
-    stats = { sessionsToday: 1, liveNow: 1, toolCallsToday: 1, findingsToday: 1, egressToday: 1 };
-    let one: ReactElement | undefined;
-    try {
-      one = elements(await head()).find((el) => el.type === 'ul');
-    } finally {
-      stats = STATS;
-    }
+    const one = elements(
+      await headWith({
+        sessionsToday: 1,
+        liveNow: 1,
+        toolCallsToday: 1,
+        findingsToday: 1,
+        egressToday: 1,
+      }),
+    ).find((el) => el.type === 'ul');
     const singular = document.createElement('div');
     singular.innerHTML = renderToStaticMarkup(one);
     expect([...singular.querySelectorAll('li')].map((li) => li.textContent)).toEqual([

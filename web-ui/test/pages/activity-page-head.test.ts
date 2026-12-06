@@ -92,8 +92,12 @@ describe('the activity page head', () => {
       '5 egress events',
     ]);
     stats = { sessionsToday: 1, liveNow: 1, toolCallsToday: 1, findingsToday: 1, egressToday: 1 };
-    const one = elements(await head()).find((el) => el.type === 'ul');
-    stats = STATS;
+    let one: ReactElement | undefined;
+    try {
+      one = elements(await head()).find((el) => el.type === 'ul');
+    } finally {
+      stats = STATS;
+    }
     const singular = document.createElement('div');
     singular.innerHTML = renderToStaticMarkup(one);
     expect([...singular.querySelectorAll('li')].map((li) => li.textContent)).toEqual([

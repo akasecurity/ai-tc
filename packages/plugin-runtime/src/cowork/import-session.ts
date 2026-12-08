@@ -1,5 +1,5 @@
 import { closeSync, openSync, readSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 
 import type { DataGateway, PluginRuntime, SessionCommand } from '@akasecurity/plugin-sdk';
 import {
@@ -67,8 +67,11 @@ export interface CoworkImportDeps {
   gateway: DataGateway;
   runtime: PluginRuntime;
   dataDir: string;
-  /** The Cowork session directory; a working directory inside it is not recorded. */
-  coworkRoot?: string | undefined;
+  /**
+   * Where Cowork keeps its sessions. A working directory inside it is not
+   * recorded, and a tool-call target naming it is redacted.
+   */
+  coworkRoot: string;
   /** Installed pack version per rule id, so a finding cites the version that fired. */
   ruleVersions?: Record<string, string> | undefined;
   /** Clock for the grants' `observedAt` and the age of a tool call without a result. */
@@ -84,9 +87,10 @@ const NO_PROJECT_CWD = '/nonexistent/aka-cowork/no-project';
 // Cowork's workspace tools are its shell and fetch tools.
 const COWORK_TOOLS = { cowork: true } as const;
 
-// How long a tool call with no result yet is waited for; an older one is
-// written without its result.
-const PENDING_TOOL_CALL_MS = 10 * 60 * 1000;
+// How long a tool call with no result yet is waited for. An older one is
+// written without its result, and stays so: a result read on a later pass
+// names a call that pass does not issue, so the row is never enriched.
+const PENDING_TOOL_CALL_MS = 60 * 60 * 1000;
 
 // The longest audit line read back for the session's setup.
 const MAX_INIT_LINE_BYTES = 4 * 1024 * 1024;
@@ -266,6 +270,7 @@ function holdPendingToolCall(
   }
   const since = nowMs - PENDING_TOOL_CALL_MS;
   const until = nowMs + PENDING_TOOL_CALL_MS;
+  // A line whose timestamp does not parse has a NaN time and never holds.
   const pending = lines.find(
     (l) => l.time > since && l.time <= until && l.useIds.some((id) => !answered.has(id)),
   );
@@ -410,7 +415,7 @@ async function writeRoot(
   init: CoworkAuditInit | undefined,
   assistants: readonly AssistantUsageRecord[],
   stamp: (repoKey: string | undefined) => string | undefined,
-  sessionsRoot: string | undefined,
+  sessionsRoot: string,
 ): Promise<string> {
   const first = assistants[0];
   const cwd = meta.cwd === undefined ? undefined : toHostPath(meta.cwd, meta);
@@ -559,20 +564,33 @@ function sessionDirOf(files: CoworkSessionFiles): string {
   return join(dirname(files.metaPath), files.localId);
 }
 
-// A tool call whose target is a path under the Cowork root, with that target
-// made relative to the session's own directory, or dropped when it lies
-// elsewhere under the root. Any other call is returned unchanged.
-function withCoworkTarget(
-  tc: ToolCallRecord,
-  root: string | undefined,
-  sessionDir: string,
-): ToolCallRecord {
-  const target = tc.target;
-  if (root === undefined || target === undefined || !isAbsolute(target)) return tc;
-  if (!isUnder(root, target)) return tc;
-  if (!isUnder(sessionDir, target)) return { ...tc, target: undefined };
-  const rel = relative(resolve(sessionDir), resolve(target));
-  return { ...tc, target: rel === '' ? '.' : rel };
+// A tool call whose target, whatever its shape (a path, a shell command, a
+// tool's whole input as JSON), names no Cowork location: each spelling of the
+// session's own directory becomes `.`, and the target is dropped when it still
+// names the Cowork root or the account directories above the session. Matched
+// without regard to case, as the default macOS filesystem resolves paths.
+function withCoworkTarget(tc: ToolCallRecord, root: string, sessionDir: string): ToolCallRecord {
+  if (tc.target === undefined) return tc;
+  return { ...tc, target: redactCoworkPaths(tc.target, root, sessionDir) };
+}
+
+// `text` with every occurrence of `sessionDir` rewritten to `.` (`./` before
+// a separator), or undefined when what remains still names `root` or one of
+// the directories between it and `sessionDir`.
+function redactCoworkPaths(text: string, root: string, sessionDir: string): string | undefined {
+  const dir = resolve(sessionDir);
+  const own = new RegExp(`${escapeRegExp(dir)}(?:[\\\\/]|(?![\\w.-]))`, 'gi');
+  const rewritten = text.replace(own, (match) => (match.length > dir.length ? './' : '.'));
+  const lower = rewritten.toLowerCase();
+  const account = relative(resolve(root), dirname(dir))
+    .split(/[\\/]/)
+    .filter((segment) => segment !== '' && segment !== '..');
+  const named = [resolve(root), ...account].map((part) => part.toLowerCase());
+  return named.some((part) => lower.includes(part)) ? undefined : rewritten;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 // The commits the session's shell commands made, read from each command's
@@ -604,9 +622,9 @@ function commitEvents(
   }
 }
 
-// Whether `path` equals or sits inside `dir`; false when no `dir` is given.
-function isUnder(dir: string | undefined, path: string): boolean {
-  return dir !== undefined && isWithin(dir, path);
+// Whether `path` equals or sits inside `dir`, compared without regard to case.
+function isUnder(dir: string, path: string): boolean {
+  return isWithin(dir.toLowerCase(), path.toLowerCase());
 }
 
 // A connector URL as stored: credentials, query and fragment dropped, then

@@ -1,10 +1,9 @@
-import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { dbPath, settingsDir } from '@akasecurity/persistence';
 import type { DataGateway, PluginConfig } from '@akasecurity/plugin-sdk';
-import { createPluginRuntime, DATA_DIR_MODE, DATA_FILE_MODE } from '@akasecurity/plugin-sdk';
+import { createPluginRuntime, DATA_FILE_MODE } from '@akasecurity/plugin-sdk';
 import type { ManagedSettings, WorkspaceSettings } from '@akasecurity/schema';
 
 import type { PluginBuildInfo } from '../attached/plugin-block.ts';
@@ -13,6 +12,8 @@ import { readCoworkCursor, writeCoworkCursor } from './cursor.ts';
 import type { CoworkSessionFiles } from './discover.ts';
 import { discoverCoworkSessions } from './discover.ts';
 import { importCoworkSession } from './import-session.ts';
+import type { HeldCoworkLock } from './lock.ts';
+import { acquireCoworkLock, releaseCoworkLock } from './lock.ts';
 import { coworkRoot } from './paths.ts';
 import type { CoworkSessionMeta } from './session-meta.ts';
 import { readCoworkSessionMeta } from './session-meta.ts';
@@ -30,8 +31,6 @@ export const COWORK_IMPORT_THROTTLE_MS = 60_000;
 export const COWORK_LOOKBACK_DAYS = 30;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const LOCK_STALE_MS = 10 * 60 * 1000;
-const LOCK_NAME = 'cowork-import.lock';
 const MARKER_NAME = 'cowork-import-last';
 
 export interface CoworkImportOptions {
@@ -81,7 +80,7 @@ export type CoworkImportResult =
 export async function importCowork(opts: CoworkImportOptions): Promise<CoworkImportResult> {
   const now = opts.now ?? Date.now;
   let gateway: DataGateway | undefined;
-  let lockToken: string | undefined;
+  let lock: HeldCoworkLock | undefined;
   try {
     if (opts.settings.coworkImport === 'off' && opts.ignoreDisabled !== true) {
       return { status: 'skipped', reason: 'disabled' };
@@ -95,8 +94,8 @@ export async function importCowork(opts: CoworkImportOptions): Promise<CoworkImp
     const throttled = (): boolean => throttleMs > 0 && isThrottled(opts.dataDir, now(), throttleMs);
     if (throttled()) return { status: 'skipped', reason: 'throttled' };
 
-    lockToken = acquireLock(opts.dataDir, now());
-    if (lockToken === undefined) return { status: 'skipped', reason: 'locked' };
+    lock = acquireCoworkLock(opts.dataDir, now());
+    if (lock === undefined) return { status: 'skipped', reason: 'locked' };
 
     if (throttled()) return { status: 'skipped', reason: 'throttled' };
 
@@ -113,7 +112,7 @@ export async function importCowork(opts: CoworkImportOptions): Promise<CoworkImp
         // Nothing left to release.
       }
     }
-    if (lockToken !== undefined) releaseLock(opts.dataDir, lockToken);
+    if (lock !== undefined) releaseCoworkLock(opts.dataDir, lock);
   }
 }
 
@@ -268,77 +267,6 @@ function isDirectory(path: string): boolean {
 }
 
 // ─── lock and throttle ───
-
-// Creates the lock exclusively, first removing one older than LOCK_STALE_MS,
-// and returns the random token it wrote. Undefined when another run holds a
-// live lock.
-function acquireLock(dataDir: string, now: number): string | undefined {
-  const path = join(dataDir, LOCK_NAME);
-  mkdirSync(dataDir, { recursive: true, mode: DATA_DIR_MODE });
-  const token = randomUUID();
-  const create = (): string | undefined => {
-    try {
-      writeFileSync(path, JSON.stringify({ pid: process.pid, at: now, token }), {
-        flag: 'wx',
-        mode: DATA_FILE_MODE,
-      });
-      return token;
-    } catch {
-      return undefined;
-    }
-  };
-  const created = create();
-  if (created !== undefined) return created;
-  if (now - lockTime(path) < LOCK_STALE_MS) return undefined;
-  try {
-    rmSync(path, { force: true });
-  } catch {
-    return undefined;
-  }
-  return create();
-}
-
-// The token a lock file holds, or undefined when it holds none or cannot be read.
-function lockToken(path: string): string | undefined {
-  try {
-    const raw: unknown = JSON.parse(readFileSync(path, 'utf8'));
-    if (typeof raw !== 'object' || raw === null) return undefined;
-    const token = (raw as Record<string, unknown>).token;
-    return typeof token === 'string' ? token : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-// When a lock was taken: the time it records, else its file's modification time.
-function lockTime(path: string): number {
-  try {
-    const raw: unknown = JSON.parse(readFileSync(path, 'utf8'));
-    if (typeof raw === 'object' && raw !== null) {
-      const at = (raw as Record<string, unknown>).at;
-      if (typeof at === 'number' && Number.isFinite(at)) return at;
-    }
-  } catch {
-    // Fall through to the file time.
-  }
-  try {
-    return statSync(path).mtimeMs;
-  } catch {
-    return 0;
-  }
-}
-
-// Removes the lock only while it still holds this run's token: a lock another
-// run took over after this one went stale is left to that run.
-function releaseLock(dataDir: string, token: string): void {
-  const path = join(dataDir, LOCK_NAME);
-  if (lockToken(path) !== token) return;
-  try {
-    rmSync(path, { force: true });
-  } catch {
-    // A lock that cannot be removed goes stale.
-  }
-}
 
 function isThrottled(dataDir: string, now: number, windowMs: number): boolean {
   try {

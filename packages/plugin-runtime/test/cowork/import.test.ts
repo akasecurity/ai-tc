@@ -16,10 +16,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { removeTree } from '../../../../test/helpers/remove-tree.ts';
 import type { GatewayMeta } from '../../src/attached/factory.ts';
-import type * as SessionMeta from '../../src/cowork/session-meta.ts';
 import { readCoworkCursor } from '../../src/cowork/cursor.ts';
 import { COWORK_IMPORT_THROTTLE_MS, importCowork } from '../../src/cowork/import.ts';
 import { coworkRoot } from '../../src/cowork/paths.ts';
+import type * as SessionMeta from '../../src/cowork/session-meta.ts';
 import { setDefaultGatewayFactory, standaloneGatewayFactory } from '../../src/resolve.ts';
 import { migratedStore } from '../helpers/store-templates.ts';
 
@@ -342,12 +342,12 @@ describe('importCowork', () => {
       writeFileSync(files.transcript, readFileSync(files.transcript, 'utf8') + use(NOW - 60_000));
       expect(await run()).toMatchObject({ sessions: 1, toolCalls: 0 });
       expect(readCoworkCursor(dataDir, 'local_a').fingerprint).toBeUndefined();
-      expect(await run({ now: () => NOW + 10 * 60_000 })).toMatchObject({
+      expect(await run({ now: () => NOW + 60 * 60_000 })).toMatchObject({
         sessions: 1,
         toolCalls: 1,
         unchanged: 0,
       });
-      expect(await run({ now: () => NOW + 10 * 60_000 })).toMatchObject({ unchanged: 1 });
+      expect(await run({ now: () => NOW + 60 * 60_000 })).toMatchObject({ unchanged: 1 });
     });
 
     it('imports again when only the mtime changed', async () => {

@@ -124,9 +124,10 @@ export async function runDashboard(argv: string[], coworkDeps: CoworkDeps = {}):
   // dashboard ever grows the flag, this refresh must honor it too.
   refreshUpdateMirror(dataDir());
 
-  // Brings in Cowork sessions recorded since the last run before the pages
-  // read the store; a failure is logged and the launch goes on.
-  await coworkPreRun(homeBase(undefined), coworkDeps);
+  // Brings in Cowork sessions recorded since the last run while the server
+  // starts; the pages read the store per request, so the launch does not wait
+  // on it. A failure is logged.
+  void coworkPreRun(homeBase(undefined), coworkDeps).catch(() => undefined);
 
   // Bundled standalone server ships under <package>/web-ui/ (dist/ is one level
   // under the package root). Next's monorepo standalone keeps the app nested

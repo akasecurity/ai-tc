@@ -45,23 +45,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('imports Cowork sessions before the server starts', async () => {
-  const order: string[] = [];
-  hoisted.spawn.mockImplementation(() => {
-    order.push('spawn');
-    return { stdout: null, on: vi.fn(), kill: vi.fn() };
-  });
-  const importCowork = vi.fn(() => {
-    order.push('import');
-    return Promise.resolve({ status: 'skipped', reason: 'no-cowork' } as const);
-  });
+it('starts the server without waiting on the Cowork import', async () => {
+  const importCowork = vi.fn(() => new Promise<never>(() => undefined));
   await runDashboard(['--port', '0', '--no-open'], {
     home: join(dir, 'user'),
     managed: null,
     importCowork,
   });
-  expect(order[0]).toBe('import');
-  expect(order).toContain('spawn');
+  expect(hoisted.spawn).toHaveBeenCalled();
 });
 
 it('still launches when the Cowork import rejects', async () => {
@@ -71,6 +62,8 @@ it('still launches when the Cowork import rejects', async () => {
     managed: null,
     importCowork,
   });
-  expect(importCowork).toHaveBeenCalled();
+  await vi.waitFor(() => {
+    expect(importCowork).toHaveBeenCalled();
+  });
   expect(hoisted.spawn).toHaveBeenCalled();
 });

@@ -508,6 +508,7 @@ describe('stale grant enables the one-save re-consent', () => {
     vaultInlineReveal: 'masked',
     redactFallback: 'warn',
     bodyRetention: { enabled: false, retainDays: 30 },
+    coworkImport: 'on',
     vaultConsent: {
       acknowledgedAt: '2020-01-01T00:00:00.000Z',
       version: VAULT_CONSENT_VERSION + 1,
@@ -621,6 +622,7 @@ describe('stale history-sync grant', () => {
     vaultInlineReveal: 'masked',
     redactFallback: 'warn',
     bodyRetention: { enabled: false, retainDays: 30 },
+    coworkImport: 'on',
     historySyncConsent: consent,
   });
 
@@ -717,6 +719,7 @@ describe('the connection section', () => {
     vaultInlineReveal: 'masked',
     redactFallback: 'warn',
     bodyRetention: { enabled: false, retainDays: 30 },
+    coworkImport: 'on',
   };
 
   const attached: WorkspaceSettings = {
@@ -955,6 +958,7 @@ describe('administratively locked rows', () => {
     vaultInlineReveal: 'masked',
     redactFallback: 'warn',
     bodyRetention: { enabled: false, retainDays: 30 },
+    coworkImport: 'on',
   };
 
   const lockedHtml = (): string =>
@@ -1158,6 +1162,7 @@ describe('the enforcement pointer', () => {
     vaultInlineReveal: 'masked',
     redactFallback: 'warn',
     bodyRetention: { enabled: false, retainDays: 30 },
+    coworkImport: 'on',
   };
 
   it('links to the Detections page and offers no control of its own', () => {
@@ -1205,6 +1210,7 @@ describe('the connection section, credential state', () => {
     vaultInlineReveal: 'masked',
     redactFallback: 'warn',
     bodyRetention: { enabled: false, retainDays: 30 },
+    coworkImport: 'on',
   };
 
   const attached: WorkspaceSettings = {
@@ -1445,6 +1451,7 @@ describe('stale web-chat grant', () => {
     vaultInlineReveal: 'masked',
     redactFallback: 'warn',
     bodyRetention: { enabled: false, retainDays: 30 },
+    coworkImport: 'on',
     webChatCapture: block(WEB_CHAT_CAPTURE_CONSENT_VERSION + 1),
   };
 
@@ -1511,6 +1518,7 @@ describe('body-expiry section', () => {
     vaultInlineReveal: 'masked',
     redactFallback: 'warn',
     bodyRetention: { enabled: false, retainDays: 30 },
+    coworkImport: 'on',
   };
 
   const render = (settings: WorkspaceSettings, managed?: ManagedContext): string =>
@@ -1623,6 +1631,7 @@ describe('web-chat row on a machine that records nothing from a web chat', () =>
     vaultInlineReveal: 'masked',
     redactFallback: 'warn',
     bodyRetention: { enabled: false, retainDays: 30 },
+    coworkImport: 'on',
     ...(granted
       ? {
           webChatCapture: {
@@ -1699,6 +1708,7 @@ describe('the web chat account grant row', () => {
     vaultInlineReveal: 'masked',
     redactFallback: 'warn',
     bodyRetention: { enabled: false, retainDays: 30 },
+    coworkImport: 'on',
     ...(webChatCapture === undefined ? {} : { webChatCapture }),
   });
   // `null` is a machine whose mode the host did not report.
@@ -1801,6 +1811,7 @@ describe('work subscriptions on a personal device', () => {
     vaultInlineReveal: 'masked',
     redactFallback: 'warn',
     bodyRetention: { enabled: false, retainDays: 30 },
+    coworkImport: 'on',
   };
   const attachedSettings: WorkspaceSettings = {
     ...standaloneSettings,

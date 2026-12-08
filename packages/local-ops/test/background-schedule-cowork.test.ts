@@ -61,6 +61,11 @@ function harness(overrides: Partial<BackgroundScheduleDeps> = {}) {
       launchctlCalls.push(args);
       return true;
     },
+    // launchd answers that it does not know the job, unless a case says otherwise.
+    launchctlStatus: (args) => {
+      launchctlCalls.push(args);
+      return 113;
+    },
     ...overrides,
   };
   return { deps, files, launchctlCalls };
@@ -501,6 +506,10 @@ describe('uninstallCoworkImport', () => {
       launchctlCalls.push(args);
       return args[0] !== 'bootout';
     };
+    deps.launchctlStatus = (args) => {
+      launchctlCalls.push(args);
+      return 0;
+    };
     expect(uninstallCoworkImport(BASE, deps)).toBe(false);
     expect(files.has(PLIST_PATH)).toBe(false);
     expect(launchctlCalls).toEqual([
@@ -518,6 +527,17 @@ describe('uninstallCoworkImport', () => {
     });
     expect(uninstallCoworkImport(BASE, deps)).toBe(true);
     expect(launchctlCalls.map((call) => call[0])).toEqual(['bootout', 'print']);
+  });
+
+  it.each([
+    ['launchctl could not run', null],
+    ['launchctl gave another error', 5],
+  ] as const)('reports a refused bootout as not removed when %s', (_name, status) => {
+    const { deps } = harness({
+      runLaunchctl: () => false,
+      launchctlStatus: () => status,
+    });
+    expect(uninstallCoworkImport(BASE, deps)).toBe(false);
   });
 
   it('reports a plist it could not remove even when the bootout succeeded', () => {

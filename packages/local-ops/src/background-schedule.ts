@@ -63,6 +63,11 @@ export interface BackgroundScheduleDeps {
   removeFile?: (path: string) => void;
   runLaunchctl?: (args: string[]) => boolean;
   /**
+   * Runs launchctl and returns its exit status; null when it could not be run
+   * or did not finish (a missing binary, a permission error, a timeout).
+   */
+  launchctlStatus?: (args: string[]) => number | null;
+  /**
    * Starting the detached child. Injectable for the same reason every other
    * boundary here is: without it a test of the argv actually spawns a process,
    * and the only thing it could then assert is that spawning did not throw.
@@ -168,6 +173,19 @@ function defaultReadFile(path: string): string | null {
 function defaultRunLaunchctl(args: string[]): boolean {
   return runCapture('launchctl', args).ok;
 }
+
+const LAUNCHCTL_PROBE_TIMEOUT_MS = 15_000;
+
+function defaultLaunchctlStatus(args: string[]): number | null {
+  const run = spawnSync('launchctl', args, {
+    stdio: 'ignore',
+    timeout: LAUNCHCTL_PROBE_TIMEOUT_MS,
+  });
+  return run.error === undefined ? run.status : null;
+}
+
+// The exit status `launchctl print` gives for a service launchd does not know.
+const LAUNCHCTL_NO_SUCH_SERVICE = 113;
 
 // `process.getuid` is POSIX-only and typed as optional on a Windows-inclusive
 // lib target. Both callers are already gated to darwin before this runs, so
@@ -389,8 +407,9 @@ function removePlist(path: string, deps: BackgroundScheduleDeps): void {
  * the caller may be the job itself, which the bootout ends; a plist left behind
  * would load the job again at the next login. The bootout runs even when the
  * plist cannot be removed. Returns false when the plist could not be removed or
- * the job is still loaded after the bootout: a refused bootout is checked with
- * `launchctl print`, which fails for a job that was not loaded at all.
+ * the job may still be loaded after the bootout: a refused bootout is checked
+ * with `launchctl print`, and only its answer that launchd does not know the job
+ * counts as unloaded; a probe that could not run reports false.
  */
 function unloadLaunchAgent(label: string, deps: BackgroundScheduleDeps): boolean {
   const path = plistPathFor(label, deps);
@@ -402,8 +421,15 @@ function unloadLaunchAgent(label: string, deps: BackgroundScheduleDeps): boolean
   } catch {
     removed = false;
   }
-  const unloaded = launchctl(['bootout', target]) || !launchctl(['print', target]);
+  const unloaded = launchctl(['bootout', target]) || notLoaded(target, deps);
   return removed && unloaded;
+}
+
+// Whether launchd answers that it does not know `target`. Any other answer, or
+// a probe that could not run, is not taken as "not loaded".
+function notLoaded(target: string, deps: BackgroundScheduleDeps): boolean {
+  const status = (deps.launchctlStatus ?? defaultLaunchctlStatus)(['print', target]);
+  return status === LAUNCHCTL_NO_SUCH_SERVICE;
 }
 
 /**

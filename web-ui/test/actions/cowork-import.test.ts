@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setCoworkImport } from '../../app/(app)/settings/actions.ts';
 import {
+  COWORK_CLI_NOT_FOUND,
   COWORK_IMPORT_UNAVAILABLE,
   COWORK_JOB_NOT_INSTALLED,
   COWORK_JOB_NOT_REMOVED,
@@ -23,24 +24,37 @@ vi.mock('node:os', async (importActual) => {
 });
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }));
 
-// The installer, the uninstaller and the platform check are stand-ins, so
-// nothing here reaches launchd; the toggle and the settings write are real.
+// The installer, the uninstaller, the platform check and the lookup of the
+// `aka` command are stand-ins, so nothing here reaches launchd or PATH; the
+// toggle and the settings write are real.
 const job = vi.hoisted(() => ({
   applies: true,
   installed: true,
   removed: true,
+  akaFound: true,
   calls: [] as string[],
   settingAtCall: [] as string[],
+  commands: [] as { command: string; args: string[] }[],
 }));
+const AKA_BIN = '/opt/aka/bin/aka';
 vi.mock('@akasecurity/local-ops', async (importActual) => {
   const actual = await importActual<typeof LocalOps>();
   const { readWorkspaceSettings: read } = await import('@akasecurity/persistence');
   return {
     ...actual,
     coworkJobApplies: () => job.applies,
-    installCoworkImport: (base: string) => {
+    akaCommandReinvocation: () =>
+      job.akaFound
+        ? (subcommand: string, extraArgs: string[] = []) => ({
+            command: '/opt/aka/bin/aka',
+            args: [subcommand, ...extraArgs],
+          })
+        : undefined,
+    installCoworkImport: (base: string, deps: LocalOps.BackgroundScheduleDeps = {}) => {
       job.calls.push(`install ${base}`);
       job.settingAtCall.push(read().coworkImport);
+      const command = deps.reinvoke?.('cowork', ['import', '--scheduled']);
+      if (command) job.commands.push(command);
       return job.installed;
     },
     uninstallCoworkImport: (base: string) => {
@@ -61,8 +75,10 @@ afterEach(() => {
   job.applies = true;
   job.installed = true;
   job.removed = true;
+  job.akaFound = true;
   job.calls = [];
   job.settingAtCall = [];
+  job.commands = [];
 });
 
 describe('setCoworkImport', () => {
@@ -80,6 +96,31 @@ describe('setCoworkImport', () => {
     expect(await setCoworkImport({ value: 'off' })).toEqual({ ok: true });
     expect(job.calls).toEqual([`uninstall ${base()}`]);
     expect(job.settingAtCall).toEqual(['on']);
+    expect(readWorkspaceSettings().coworkImport).toBe('off');
+  });
+
+  it('installs a job that runs the aka command on PATH, not this process', async () => {
+    expect(await setCoworkImport({ value: 'on' })).toEqual({ ok: true });
+    expect(job.commands).toEqual([{ command: AKA_BIN, args: ['cowork', 'import', '--scheduled'] }]);
+    const entry = process.argv[1];
+    if (entry !== undefined) expect(JSON.stringify(job.commands)).not.toContain(entry);
+  });
+
+  it('refuses on when no aka command resolves, and writes nothing', async () => {
+    await setCoworkImport({ value: 'off' });
+    job.akaFound = false;
+    job.calls = [];
+    expect(await setCoworkImport({ value: 'on' })).toEqual({
+      ok: false,
+      error: COWORK_CLI_NOT_FOUND,
+    });
+    expect(job.calls).toEqual([]);
+    expect(readWorkspaceSettings().coworkImport).toBe('off');
+  });
+
+  it('turns off while no aka command resolves', async () => {
+    job.akaFound = false;
+    expect(await setCoworkImport({ value: 'off' })).toEqual({ ok: true });
     expect(readWorkspaceSettings().coworkImport).toBe('off');
   });
 

@@ -1,10 +1,20 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { posix } from 'node:path';
 
 import { runCapture } from './exec.ts';
+import type { Reinvocation } from './self-exec.ts';
 import { reinvokeArgv } from './self-exec.ts';
 
 // `triggerHistorySync` (@akasecurity/plugin-runtime) drains the outbox from
@@ -62,6 +72,8 @@ export interface BackgroundScheduleDeps {
   probeCli?: (command: string) => boolean;
   /** The command that drives the CLI. Injectable so a test need not have one. */
   akaCommand?: string;
+  /** The absolute path a shell resolves a command name to; undefined when none. */
+  locateCli?: (command: string) => string | undefined;
 }
 
 function launchAgentsDir(deps: BackgroundScheduleDeps): string {
@@ -447,6 +459,56 @@ function coworkImportScript(input: {
     `launchctl bootout ${shQuote(input.bootoutTarget)}`,
     '',
   ].join('\n');
+}
+
+// The absolute path `/bin/sh` resolves `command` to on this process's PATH, or
+// undefined when it resolves to nothing, or to something that is not a file
+// path (an alias or a function). The name is passed as a positional argument,
+// never spliced into the script.
+function defaultLocateCli(command: string): string | undefined {
+  const found = spawnSync('/bin/sh', ['-c', 'command -v -- "$1"', 'sh', command], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+    timeout: CLI_PROBE_TIMEOUT_MS,
+  });
+  if (found.status !== 0 || typeof found.stdout !== 'string') return undefined;
+  const path = found.stdout.trim();
+  return path.startsWith('/') ? path : undefined;
+}
+
+// Whether a file starts with `#!`: a script its interpreter has to run.
+function isScript(path: string): boolean {
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, 'r');
+    const head = Buffer.alloc(2);
+    return readSync(fd, head, 0, 2, 0) === 2 && head.toString('latin1') === '#!';
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/**
+ * A re-invocation of the `aka` command on PATH, for a caller that is not the
+ * CLI itself (the dashboard), where this process's own entry script is not
+ * `aka`: under a development dashboard it is Next's. The command is resolved to
+ * its real path. A script (an npm install's launcher) is run under this
+ * process's node, as the plain-node shape, since a scheduled job's PATH may not
+ * hold the node its `#!` line names. Undefined when no `aka` resolves.
+ */
+export function akaCommandReinvocation(
+  deps: BackgroundScheduleDeps = {},
+): ((subcommand: string, extraArgs?: string[]) => Reinvocation | null) | undefined {
+  const located = (deps.locateCli ?? defaultLocateCli)(deps.akaCommand ?? AKA_COMMAND);
+  if (located === undefined) return undefined;
+  const real = realPathOrSelf(located);
+  const script = isScript(real);
+  return (subcommand, extraArgs = []) =>
+    script
+      ? { command: process.execPath, args: [real, subcommand, ...extraArgs] }
+      : { command: real, args: [subcommand, ...extraArgs] };
 }
 
 /**

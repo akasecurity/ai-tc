@@ -73,6 +73,11 @@ export const SETTINGS_WRITE_ERROR = 'Could not write settings.json.';
 export const COWORK_IMPORT_UNAVAILABLE =
   'The Cowork import runs on macOS once Claude Desktop has Cowork sessions on this machine.';
 
+/** The Cowork import turned on where no `aka` command resolves for its background job to run. */
+export const COWORK_CLI_NOT_FOUND =
+  'The Cowork import needs the `aka` command on PATH to run in the background. ' +
+  'Install the AKA CLI, then try again, or run `aka cowork enable`.';
+
 /** The Cowork import was turned on, and its background job could not be installed. */
 export const COWORK_JOB_NOT_INSTALLED =
   'The Cowork import is on, but its background job could not be installed. ' +

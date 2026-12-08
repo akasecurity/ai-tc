@@ -2,6 +2,7 @@ export type { ApplyMode, ApplyResult } from './apply.ts';
 export { applyCliUpdate, applyPluginUpdate, installAgentPlugin } from './apply.ts';
 export type { BackgroundScheduleDeps } from './background-schedule.ts';
 export {
+  akaCommandReinvocation,
   BACKGROUND_SYNC_INTERVAL_SECONDS,
   backgroundSyncLabel,
   COWORK_IMPORT_INTERVAL_SECONDS,

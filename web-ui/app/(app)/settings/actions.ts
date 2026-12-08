@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 
 import {
+  akaCommandReinvocation,
   coworkJobApplies,
   disableCoworkImport,
   enableCoworkImport,
@@ -116,6 +117,7 @@ import {
   ATTACH_ROLLBACK_LOST,
   ATTACH_VERIFY_FAILED,
   connectionRefusal,
+  COWORK_CLI_NOT_FOUND,
   COWORK_IMPORT_UNAVAILABLE,
   COWORK_JOB_NOT_INSTALLED,
   COWORK_JOB_NOT_REMOVED,
@@ -412,8 +414,10 @@ export async function setSightingShareConsent(input: unknown): Promise<SaveSetti
  * `aka cowork disable` do and through the same steps. 'on' is refused where
  * the job cannot run (off macOS, or with no Cowork sessions on this machine);
  * it writes the setting under the settings lock, then installs the job, and an
- * install that fails is reported. 'off' removes the job, then writes the
- * setting.
+ * install that fails is reported. The job runs the `aka` command found on
+ * PATH, resolved to its real path, rather than this server's own entry script;
+ * 'on' is refused, with nothing written, when no `aka` command resolves. 'off'
+ * removes the job, then writes the setting.
  */
 // eslint-disable-next-line @typescript-eslint/require-await -- 'use server' exports must be async
 export async function setCoworkImport(input: unknown): Promise<SaveSettingsResult> {
@@ -425,10 +429,13 @@ export async function setCoworkImport(input: unknown): Promise<SaveSettingsResul
   const deps = { install: installCoworkImport, uninstall: uninstallCoworkImport };
   if (parsed.data.value === 'on') {
     if (!coworkJobApplies()) return { ok: false, error: COWORK_IMPORT_UNAVAILABLE };
+    const reinvoke = akaCommandReinvocation();
+    if (reinvoke === undefined) return { ok: false, error: COWORK_CLI_NOT_FOUND };
+    const install = (jobBase: string): boolean => installCoworkImport(jobBase, { reinvoke });
     let job: ReturnType<typeof enableCoworkImport>;
     try {
       // The platform was established above, so the install is not skipped.
-      job = enableCoworkImport(base, { ...deps, platform: 'darwin' });
+      job = enableCoworkImport(base, { ...deps, install, platform: 'darwin' });
     } catch (error) {
       if (error instanceof ManagedFieldError)
         return { ok: false, error: managedRefusal(error.fields) };

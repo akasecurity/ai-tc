@@ -18,6 +18,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { removeTree, removeTrees } from '../../../test/helpers/remove-tree.ts';
 import type { BackgroundScheduleDeps } from '../src/background-schedule.ts';
 import {
+  akaCommandReinvocation,
   backgroundSyncLabel,
   COWORK_IMPORT_INTERVAL_SECONDS,
   coworkImportLabel,
@@ -461,5 +462,60 @@ describe('uninstallCoworkImport', () => {
         runLaunchctl: () => true,
       });
     }).not.toThrow();
+  });
+});
+
+describe('akaCommandReinvocation', () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    removeTrees(dirs.splice(0));
+  });
+  function tempDir(): string {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aka-cowork-cmd-')));
+    dirs.push(dir);
+    return dir;
+  }
+
+  it('is undefined when no aka command resolves', () => {
+    expect(akaCommandReinvocation({ locateCli: () => undefined })).toBeUndefined();
+  });
+
+  it("runs a resolved binary by its real path, never this process's entry script", () => {
+    const dir = tempDir();
+    const real = join(dir, 'aka-real');
+    writeFileSync(real, 'BINARY');
+    chmodSync(real, 0o755);
+    const link = join(dir, 'aka');
+    symlinkSync(real, link);
+    const reinvoke = akaCommandReinvocation({ locateCli: () => link });
+    const argv = reinvoke?.('cowork', ['import', '--scheduled']);
+    expect(argv).toEqual({ command: real, args: ['cowork', 'import', '--scheduled'] });
+    expect(argv?.args).not.toContain(process.argv[1]);
+  });
+
+  it('runs a resolved script under this node, as the plain-node shape', () => {
+    const dir = tempDir();
+    const script = join(dir, 'aka.js');
+    writeFileSync(script, '#!/usr/bin/env node\n');
+    chmodSync(script, 0o755);
+    const reinvoke = akaCommandReinvocation({ locateCli: () => script });
+    expect(reinvoke?.('cowork', ['import'])).toEqual({
+      command: process.execPath,
+      args: [script, 'cowork', 'import'],
+    });
+  });
+
+  it('feeds installCoworkImport a job that runs the resolved command', () => {
+    const dir = tempDir();
+    const real = join(dir, 'aka');
+    writeFileSync(real, 'BINARY');
+    chmodSync(real, 0o755);
+    const reinvoke = akaCommandReinvocation({ locateCli: () => real });
+    if (reinvoke === undefined) throw new Error('aka did not resolve');
+    const { deps, files } = harness({ reinvoke });
+    expect(installCoworkImport(BASE, deps)).toBe(true);
+    const script = programArguments(files.get(PLIST_PATH) ?? '')[2] ?? '';
+    expect(script).toContain(`exec ${shQuote(real)} 'cowork' 'import' '--scheduled'`);
+    expect(script).not.toContain(shQuote(process.argv[1] ?? ''));
   });
 });

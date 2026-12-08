@@ -7,6 +7,7 @@ import { runAllow } from './commands/allow.ts';
 import { runAttach, runDetach, runStatus } from './commands/attach.ts';
 import { runCheckUpdates } from './commands/check-updates.ts';
 import { runCompletion } from './commands/completion.ts';
+import { runCowork } from './commands/cowork.ts';
 import { runDashboard, runDashboardServer } from './commands/dashboard.ts';
 import { runDetections } from './commands/detections.ts';
 import { runEnroll, runUnenroll } from './commands/enroll.ts';
@@ -42,6 +43,7 @@ const COMMANDS: Record<string, (argv: string[]) => void | Promise<void>> = {
   plugins: runPlugins,
   dashboard: runDashboard,
   extension: runExtension,
+  cowork: (argv) => runCowork(argv),
   exception: (argv) => runException(argv),
   allow: (argv) => runAllow(argv),
   vault: (argv) => runVault(argv),

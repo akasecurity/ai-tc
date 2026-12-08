@@ -103,7 +103,7 @@ web-ui            → @akasecurity/persistence, @akasecurity/dashboard-ui, @akas
                      the credential sightings it found while they are shared; everything
                      else on every page is the local store)
 cli               → @akasecurity/schema, persistence, local-ops, detections,
-                     plugin-runtime + remote (the attach verbs, and `aka scan`'s forward
+                     plugin-runtime, plugin-sdk + remote (the attach verbs, and `aka scan`'s forward
                      of the Data Shares register and of its credential sightings while
                      attached) (the `aka` command;
                      ships the web-ui as a spawned Next server)

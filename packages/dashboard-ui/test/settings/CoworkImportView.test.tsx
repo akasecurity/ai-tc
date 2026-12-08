@@ -9,8 +9,8 @@ import {
   COWORK_IMPORT_LABEL,
   COWORK_IMPORT_UNAVAILABLE_NOTE,
   COWORK_JOB_MISSING_NOTE,
-  coworkLastRunText,
   CoworkImportView,
+  coworkLastRunText,
 } from '../../src/settings/CoworkImportView.tsx';
 import {
   type MountedRoot,

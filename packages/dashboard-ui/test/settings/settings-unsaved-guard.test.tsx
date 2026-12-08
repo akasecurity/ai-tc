@@ -206,9 +206,8 @@ describe('an unsaved answer under the sub-navigation', () => {
 
 describe('Back or Forward with an unsaved answer', () => {
   // Stands in for the App Router's own `popstate` listener, added after the
-  // guard has mounted, as the router's is. Capture as well, so only the order
-  // the two were added in puts the guard first, as in a browser that runs
-  // listeners at the target in that order.
+  // guard has mounted, as the router's is. Listeners at `window` run in the
+  // order they were added, so only that order puts the guard first.
   let routerSaw: string[];
   const router = (): void => {
     routerSaw.push(window.location.pathname + window.location.hash);
@@ -218,12 +217,12 @@ describe('Back or Forward with an unsaved answer', () => {
 
   beforeEach(() => {
     routerSaw = [];
-    window.addEventListener('popstate', router, true);
+    window.addEventListener('popstate', router);
     window.history.replaceState(settingsState, '', '/settings#web-chat');
   });
 
   afterEach(() => {
-    window.removeEventListener('popstate', router, true);
+    window.removeEventListener('popstate', router);
     Reflect.deleteProperty(window, 'navigation');
     vi.restoreAllMocks();
   });
@@ -300,6 +299,26 @@ describe('Back or Forward with an unsaved answer', () => {
     // Neither the departure nor the return reached the router.
     expect(routerSaw).toEqual([]);
     expect(window.location.pathname + window.location.hash).toBe('/settings#web-chat');
+    expect(stillUnsaved()).toBe(true);
+  });
+
+  it('answers another traversal that arrives before the return, rather than swallowing it', () => {
+    const navigation = { currentEntry: { index: 4 } };
+    Object.defineProperty(window, 'navigation', { value: navigation, configurable: true });
+    makeDirty();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    // The return is still under way when the next traversal arrives.
+    const go = vi.spyOn(window.history, 'go').mockImplementation(() => undefined);
+    navigation.currentEntry = { index: 3 };
+    traverseTo('/findings', findingsState);
+    navigation.currentEntry = { index: 2 };
+    traverseTo('/activity', { __NA: true, tree: 'activity' });
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(go.mock.calls).toEqual([[1], [2]]);
+    // The return itself is still kept from the router.
+    navigation.currentEntry = { index: 4 };
+    traverseTo('/settings#web-chat', settingsState);
+    expect(routerSaw).toEqual([]);
     expect(stillUnsaved()).toBe(true);
   });
 });

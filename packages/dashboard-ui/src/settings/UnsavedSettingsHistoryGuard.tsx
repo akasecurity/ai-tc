@@ -51,16 +51,14 @@ export function UnsavedSettingsHistoryGuard(): null {
   // Answers a traversal while an answer is unsaved; null while there is none.
   const answer = useRef<((event: PopStateEvent) => void) | null>(null);
 
-  // Added once, on mount, so it is ahead of the router's listener. Capture as
-  // well, which a browser that runs capture listeners first at the target
-  // honours whatever the order they were added in.
+  // Added once, on mount, so it is ahead of the router's listener.
   useEffect(() => {
     const traverse = (event: PopStateEvent): void => {
       answer.current?.(event);
     };
-    window.addEventListener('popstate', traverse, true);
+    window.addEventListener('popstate', traverse);
     return () => {
-      window.removeEventListener('popstate', traverse, true);
+      window.removeEventListener('popstate', traverse);
     };
   }, []);
 
@@ -68,13 +66,15 @@ export function UnsavedSettingsHistoryGuard(): null {
     if (!unsaved) return undefined;
     // The history entry the form is on: where to return when the user stays.
     let home = currentEntry();
-    // Set while returning to that entry, so the router does not see the return
-    // either: it never saw the departure.
-    let returning = false;
+    // The position of the entry being returned to, while that traversal is
+    // under way, so the router does not see the return either: it never saw the
+    // departure. Only the traversal landing there is the return; any other is
+    // answered as usual.
+    let returningTo: number | undefined;
 
     answer.current = (event) => {
-      if (returning) {
-        returning = false;
+      if (returningTo !== undefined && entryIndex() === returningTo) {
+        returningTo = undefined;
         event.stopImmediatePropagation();
         home = currentEntry();
         return;
@@ -88,7 +88,7 @@ export function UnsavedSettingsHistoryGuard(): null {
       const now = entryIndex();
       if (home.index !== undefined && now !== undefined && now !== home.index) {
         // Back to the very entry left, keeping the rest of the history as it was.
-        returning = true;
+        returningTo = home.index;
         window.history.go(home.index - now);
       } else {
         // Without entry positions, a new entry for Settings carrying the state
@@ -98,7 +98,7 @@ export function UnsavedSettingsHistoryGuard(): null {
     };
     // A section change within Settings moves the address without a traversal.
     const moved = (): void => {
-      if (!returning && samePage(new URL(window.location.href), new URL(home.url))) {
+      if (returningTo === undefined && samePage(new URL(window.location.href), new URL(home.url))) {
         home = currentEntry();
       }
     };

@@ -116,6 +116,42 @@ describe('aka cowork import', () => {
     expect(uninstall).not.toHaveBeenCalled();
   });
 
+  it.each(['disabled', 'no-cowork'] as const)(
+    'a scheduled run that finds the import %s removes its own job and exits 0',
+    async (reason) => {
+      const { deps, uninstall, install } = fakes({
+        importCowork: vi.fn(() => Promise.resolve({ status: 'skipped', reason } as const)),
+      });
+      await runCowork(['import', '--scheduled', '--home', `${base}/`], deps);
+      expect(uninstall).toHaveBeenCalledTimes(1);
+      expect(uninstall).toHaveBeenCalledWith(coworkJobBase(base));
+      expect(install).not.toHaveBeenCalled();
+      expect(process.exitCode).toBeUndefined();
+    },
+  );
+
+  it.each(['disabled', 'no-cowork'] as const)(
+    'a manual run that finds the import %s leaves the job alone',
+    async (reason) => {
+      const { deps, uninstall } = fakes({
+        importCowork: vi.fn(() => Promise.resolve({ status: 'skipped', reason } as const)),
+      });
+      await runCowork(argv('import'), deps);
+      expect(uninstall).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['locked', 'throttled', 'error'] as const)(
+    'a scheduled run skipped as %s keeps its job',
+    async (reason) => {
+      const { deps, uninstall } = fakes({
+        importCowork: vi.fn(() => Promise.resolve({ status: 'skipped', reason } as const)),
+      });
+      await runCowork(argv('import', '--scheduled'), deps);
+      expect(uninstall).not.toHaveBeenCalled();
+    },
+  );
+
   it('prints the skip reason', async () => {
     const { deps } = fakes({
       importCowork: vi.fn(() =>
@@ -132,7 +168,11 @@ describe('aka cowork import', () => {
       importCowork: vi.fn(() => Promise.resolve({ status: 'skipped', reason: 'error' } as const)),
     });
     await runCowork(argv('import'), deps);
-    expect(out(stderr)).toContain('Cowork import failed: the AKA store could not be opened.');
+    expect(out(stderr)).toContain(
+      `Cowork import failed: the AKA store or its data directory (${join(base, 'data')}) ` +
+        'could not be opened or written. Run `aka cowork import` again; if it keeps failing, ' +
+        'check that the directory exists and is writable.',
+    );
     expect(process.exitCode).toBe(1);
   });
 
@@ -179,6 +219,34 @@ describe('aka cowork enable and disable', () => {
     expect(uninstall).toHaveBeenCalledWith(coworkJobBase(base));
   });
 
+  it('disable reports the uninstall failure and throws the settings failure when both fail', async () => {
+    const settingsDir = join(base, 'settings');
+    mkdirSync(settingsDir, { recursive: true });
+    mkdirSync(join(settingsDir, 'settings.json'));
+    const { deps } = fakes({
+      uninstall: vi.fn(() => {
+        throw new Error('launchctl refused');
+      }),
+    });
+    const thrown = await runCowork(argv('disable'), deps).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).not.toBe('launchctl refused');
+    expect(out(stderr)).toContain('launchctl refused');
+  });
+
+  it('disable throws the uninstall failure once settings are written', async () => {
+    const { deps } = fakes({
+      uninstall: vi.fn(() => {
+        throw new Error('launchctl refused');
+      }),
+    });
+    await expect(runCowork(argv('disable'), deps)).rejects.toThrow('launchctl refused');
+    expect(readEffectiveSettings(base, null).settings.coworkImport).toBe('off');
+  });
+
   it('enable writes on to settings.json and installs the job', async () => {
     const { deps, uninstall, install } = fakes();
     await runCowork(argv('disable'), fakes().deps);
@@ -222,6 +290,14 @@ describe('ensureCoworkJob', () => {
 });
 
 describe('coworkPreRun', () => {
+  it('honours the setting it read for the import when refreshing the job', async () => {
+    addRoot();
+    await runCowork(argv('disable'), fakes().deps);
+    const { deps, install } = fakes();
+    await coworkPreRun(base, deps);
+    expect(install).not.toHaveBeenCalled();
+  });
+
   it('imports with the default throttle and installs the job', async () => {
     addRoot();
     const { deps, importCowork, install } = fakes();
@@ -246,7 +322,7 @@ describe('coworkPreRun', () => {
       importCowork: vi.fn(() => Promise.resolve({ status: 'skipped', reason: 'error' } as const)),
     });
     await expect(coworkPreRun(base, deps)).resolves.toBeUndefined();
-    expect(out(stderr)).toContain('the AKA store could not be opened');
+    expect(out(stderr)).toContain('Cowork import failed: the AKA store or its data directory');
     expect(process.exitCode).toBeUndefined();
   });
 });

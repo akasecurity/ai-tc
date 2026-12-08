@@ -76,7 +76,7 @@ async function importNow(
   base: string,
   deps: CoworkDeps,
   mode: { manual: boolean },
-): Promise<CoworkImportResult> {
+): Promise<{ result: CoworkImportResult; settings: WorkspaceSettings }> {
   const managed = managedOf(deps);
   const { settings } = readEffectiveSettings(base, managed);
   const result = await (deps.importCowork ?? importCowork)({
@@ -87,7 +87,15 @@ async function importNow(
     ...(mode.manual ? { throttleMs: 0, ignoreDisabled: true } : {}),
   });
   if (mode.manual) ensureCoworkJob(base, settings.coworkImport, deps);
-  return result;
+  return { result, settings };
+}
+
+// Whether a scheduled run's result means its job has nothing left to do: the
+// import is turned off, or Cowork's session directory is gone.
+function jobIsObsolete(result: CoworkImportResult): boolean {
+  return (
+    result.status === 'skipped' && (result.reason === 'disabled' || result.reason === 'no-cowork')
+  );
 }
 
 const SKIP_TEXT: Record<'no-cowork' | 'locked' | 'throttled' | 'disabled', string> = {
@@ -97,13 +105,19 @@ const SKIP_TEXT: Record<'no-cowork' | 'locked' | 'throttled' | 'disabled', strin
   disabled: 'Skipped: the Cowork import is disabled (turn it on with `aka cowork enable`).',
 };
 
-const FAILURE_TEXT = 'Cowork import failed: the AKA store could not be opened.';
+function failureText(base: string): string {
+  return (
+    `Cowork import failed: the AKA store or its data directory (${dataDir(base)}) ` +
+    'could not be opened or written. Run `aka cowork import` again; if it keeps failing, ' +
+    'check that the directory exists and is writable.'
+  );
+}
 
 function plural(n: number, one: string, many: string): string {
   return `${String(n)} ${n === 1 ? one : many}`;
 }
 
-function report(result: CoworkImportResult, manual: boolean): void {
+function report(result: CoworkImportResult, base: string, manual: boolean): void {
   if (result.status === 'imported') {
     process.stdout.write(
       `Imported ${plural(result.sessions, 'Cowork session', 'Cowork sessions')} ` +
@@ -119,7 +133,7 @@ function report(result: CoworkImportResult, manual: boolean): void {
     return;
   }
   if (result.reason === 'error') {
-    process.stderr.write(`${FAILURE_TEXT}\n`);
+    process.stderr.write(`${failureText(base)}\n`);
     if (manual) process.exitCode = 1;
     return;
   }
@@ -133,11 +147,10 @@ function report(result: CoworkImportResult, manual: boolean): void {
  */
 export async function coworkPreRun(base: string, deps: CoworkDeps = {}): Promise<void> {
   try {
-    const result = await importNow(base, deps, { manual: false });
+    const { result, settings } = await importNow(base, deps, { manual: false });
     if (result.status === 'skipped' && result.reason === 'error') {
-      process.stderr.write(`${FAILURE_TEXT}\n`);
+      process.stderr.write(`${failureText(base)}\n`);
     }
-    const { settings } = readEffectiveSettings(base, managedOf(deps));
     ensureCoworkJob(base, settings.coworkImport, deps);
   } catch (err) {
     const cause = err instanceof Error && err.message !== '' ? `: ${err.message}` : '';
@@ -169,7 +182,11 @@ export async function runCowork(argv: string[], deps: CoworkDeps = {}): Promise<
 
   if (verb === 'import') {
     const scheduled = values.scheduled === true;
-    report(await importNow(base, deps, { manual: !scheduled }), !scheduled);
+    const { result } = await importNow(base, deps, { manual: !scheduled });
+    report(result, base, !scheduled);
+    if (scheduled && jobIsObsolete(result)) {
+      (deps.uninstall ?? uninstallCoworkImport)(coworkJobBase(base));
+    }
     return;
   }
   if (verb === 'enable') {
@@ -178,10 +195,28 @@ export async function runCowork(argv: string[], deps: CoworkDeps = {}): Promise<
     process.stdout.write('Cowork import enabled.\n');
     return;
   }
+  // The job is removed even when the settings write then fails; when both
+  // fail, the removal's failure is printed and the write's is thrown.
+  let uninstallFailure: { error: unknown } | undefined;
   try {
     (deps.uninstall ?? uninstallCoworkImport)(coworkJobBase(base));
-  } finally {
-    setCoworkImport(base, 'off', deps);
+  } catch (error) {
+    uninstallFailure = { error };
   }
+  try {
+    setCoworkImport(base, 'off', deps);
+  } catch (writeError) {
+    if (uninstallFailure !== undefined) {
+      process.stderr.write(
+        `Could not remove the Cowork import job: ${messageOf(uninstallFailure.error)}\n`,
+      );
+    }
+    throw writeError;
+  }
+  if (uninstallFailure !== undefined) throw uninstallFailure.error;
   process.stdout.write('Cowork import disabled.\n');
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error && error.message !== '' ? error.message : String(error);
 }

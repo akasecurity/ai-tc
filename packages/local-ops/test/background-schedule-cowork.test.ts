@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { removeTree, removeTrees } from '../../../test/helpers/remove-tree.ts';
 import type { BackgroundScheduleDeps } from '../src/background-schedule.ts';
@@ -237,6 +237,28 @@ describe('installCoworkImport', () => {
     expect(installCoworkImport(BASE, deps)).toBe(false);
     expect(files.has(PLIST_PATH)).toBe(false);
     expect(launchctlCalls.map((call) => call[0])).toContain('bootstrap');
+  });
+
+  it('reports a refused plist it could not remove, rather than swallowing it', () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      lines.push(String(chunk));
+      return true;
+    });
+    try {
+      const { deps } = harness({
+        runLaunchctl: (args) => args[0] !== 'bootstrap',
+        removeFile: () => {
+          throw new Error('read-only');
+        },
+      });
+      expect(installCoworkImport(BASE, deps)).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+    const out = lines.join('');
+    expect(out).toContain('could not remove');
+    expect(out).toContain(PLIST_PATH);
   });
 
   it('retries the load after launchd refused it once', () => {

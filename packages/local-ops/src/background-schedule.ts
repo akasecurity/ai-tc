@@ -569,8 +569,19 @@ export function installCoworkImport(base: string, deps: BackgroundScheduleDeps =
       deps,
     );
     // A plist launchd refused is removed, so it does not read as an installed
-    // job and the next install writes and loads it again.
-    if (!loaded) removePlist(plistPathFor(label, deps), deps);
+    // job and the next install writes and loads it again. One that cannot be
+    // removed is reported: it would make the next install skip as current.
+    if (!loaded) {
+      const path = plistPathFor(label, deps);
+      try {
+        removePlist(path, deps);
+      } catch {
+        process.stderr.write(
+          `[aka] cowork-import: could not remove ${path} after launchd refused it; ` +
+            'remove it by hand, then run `aka cowork enable`\n',
+        );
+      }
+    }
     return loaded;
   } catch {
     // Best-effort, like installBackgroundSync.

@@ -147,12 +147,22 @@ describe('CoworkImportView', () => {
     expect(coworkLastRunText(run, NOW, 'en-US')).toBe(text);
   });
 
-  it('says a last-run record that cannot be read is unreadable, in the alert tone', () => {
+  it('says a last-run record that cannot be read leaves the outcome unknown, neutrally', () => {
     const markup = html(state({ lastRun: 'unreadable' }));
     expect(markup).toContain(COWORK_LAST_RUN_UNREADABLE_TEXT);
-    expect(COWORK_LAST_RUN_UNREADABLE_TEXT).toBe('Last run record unreadable');
-    expect(markup).toMatch(/data-slot="cowork-import-last-run"[^>]*data-failed="true"/);
+    expect(COWORK_LAST_RUN_UNREADABLE_TEXT).toBe('Last run outcome unknown (record unreadable)');
+    expect(markup).toContain('data-slot="cowork-import-last-run"');
+    expect(markup).not.toContain('data-failed');
+    expect(markup).not.toContain('text-sev-high-ink');
   });
+
+  it.each(['locked', 'throttled', 'disabled', 'no-cowork'] as const)(
+    'shows a run skipped as %s in the neutral tone',
+    (reason) => {
+      const markup = html(state({ lastRun: { status: 'skipped', at: TWO_HOURS_AGO, reason } }));
+      expect(markup).not.toContain('data-failed');
+    },
+  );
 
   it('marks a failed last run as an alert-toned line', () => {
     const markup = html(

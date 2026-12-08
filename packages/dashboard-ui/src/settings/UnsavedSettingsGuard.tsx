@@ -57,6 +57,15 @@ function routedLink(event: MouseEvent): HTMLAnchorElement | null {
   return link;
 }
 
+// The part of the Navigation API read here: the position of the current history
+// entry. Absent in a browser without the API.
+interface NavigationEntries {
+  readonly currentEntry: { readonly index: number } | null;
+}
+
+const entryIndex = (): number | undefined =>
+  (window as Window & { navigation?: NavigationEntries }).navigation?.currentEntry?.index;
+
 const samePage = (a: URL, b: URL): boolean => a.pathname === b.pathname && a.search === b.search;
 
 /**
@@ -73,8 +82,11 @@ const samePage = (a: URL, b: URL): boolean => a.pathname === b.pathname && a.sea
  * in registration order). Each holds the change until the user answers:
  *
  *   a link click is stopped, and clicked again once the user chooses to leave;
- *   a history step is stopped and the Settings address pushed back, so the
- *   address and the page shown agree, then stepped back over once they leave.
+ *   a history step is stopped and the browser returned to the Settings entry,
+ *   so the address and the page shown agree, then stepped over to where the
+ *   user was going once they leave. Where the browser reports entry positions
+ *   the return is a step back to the entry left, which keeps the entries after
+ *   it; elsewhere it is a new entry for Settings.
  *
  * While the dialog is open, a further exit is held as well but does not replace
  * the one the user is answering about. A change that stays on Settings (another
@@ -105,12 +117,21 @@ export function UnsavedSettingsGuard() {
       stepping = null;
       return true;
     };
+    // The position of the Settings entry while the step back to it is under
+    // way. The step landing there is kept from the router.
+    let returningTo: number | undefined;
     // Where Settings was when an answer was last edited or a section chosen:
     // the place a held history step returns to.
-    let settings: { href: string; state: unknown } | null = null;
+    let settings: { href: string; state: unknown; index: number | undefined } | null = null;
     const remember = (): void => {
+      // Until the step back lands, the address is the one being left.
+      if (returningTo !== undefined) return;
       settings = hasUnsavedSettings()
-        ? { href: window.location.href, state: window.history.state as unknown }
+        ? {
+            href: window.location.href,
+            state: window.history.state as unknown,
+            index: entryIndex(),
+          }
         : null;
     };
     const stopListening = onUnsavedSettingsChange(remember);
@@ -143,7 +164,22 @@ export function UnsavedSettingsGuard() {
       });
     };
 
+    // Lets the step that carries out a choice to leave through, once.
+    const step = (delta: number): void => {
+      stepping = setTimeout(() => {
+        stepping = null;
+      }, STEP_WINDOW_MS);
+      window.history.go(delta);
+    };
+
     const traverse = (event: PopStateEvent): void => {
+      if (returningTo !== undefined && entryIndex() === returningTo) {
+        // The step back to Settings: the router is still showing it.
+        returningTo = undefined;
+        event.stopImmediatePropagation();
+        remember();
+        return;
+      }
       if (disarm()) return;
       if (settings === null || !hasUnsavedSettings()) return;
       const from = new URL(settings.href);
@@ -152,17 +188,26 @@ export function UnsavedSettingsGuard() {
         return;
       }
       event.stopImmediatePropagation();
-      // The state pushed back is the router's own entry state for Settings, so
-      // the router's patched `pushState` leaves its tree alone and the page
-      // shown stays Settings. A state the router did not write would make it
-      // restore or reload instead.
+      const home = settings.index;
+      const now = entryIndex();
+      if (home !== undefined && now !== undefined && now !== home) {
+        // Back to the entry left; the entries after it stay as they were.
+        returningTo = home;
+        window.history.go(home - now);
+        ask(() => {
+          step(now - home);
+        });
+        return;
+      }
+      // Without entry positions, a new entry for Settings, which drops the
+      // entries after the current one. The state pushed is the router's own
+      // entry state for Settings, so the router's patched `pushState` leaves its
+      // tree alone and the page shown stays Settings. A state the router did not
+      // write would make it restore or reload instead.
       window.history.pushState(settings.state, '', settings.href);
       ask(() => {
         // The entry just pushed sits directly after the one the user asked for.
-        stepping = setTimeout(() => {
-          stepping = null;
-        }, STEP_WINDOW_MS);
-        window.history.back();
+        step(-1);
       });
     };
 

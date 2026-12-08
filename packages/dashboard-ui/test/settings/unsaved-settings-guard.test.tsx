@@ -162,12 +162,12 @@ describe('Back or Forward away from Settings', () => {
   it('steps back over the restored entry, and lets that step through, once the user leaves', () => {
     edit();
     traverseTo('/findings');
-    const back = vi.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    const back = vi.spyOn(window.history, 'go').mockImplementation(() => undefined);
     act(() => {
       button(LEAVE_UNSAVED_LEAVE).click();
     });
-    expect(back).toHaveBeenCalledOnce();
-    // The step `back()` starts arrives as its own `popstate`.
+    expect(back).toHaveBeenCalledExactlyOnceWith(-1);
+    // The step `go(-1)` starts arrives as its own `popstate`.
     traverseTo('/findings');
     expect(routerPop).toHaveBeenCalledOnce();
   });
@@ -187,7 +187,7 @@ describe('a second exit while the dialog is open', () => {
     traverseTo('/elsewhere');
     expect(routerPop).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe('/settings');
-    const back = vi.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    const back = vi.spyOn(window.history, 'go').mockImplementation(() => undefined);
     act(() => {
       button(LEAVE_UNSAVED_LEAVE).click();
     });
@@ -215,7 +215,7 @@ describe('a choice to leave that is never carried out', () => {
   it('lets no later Back through when the step back never arrives', () => {
     edit();
     traverseTo('/findings');
-    vi.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    vi.spyOn(window.history, 'go').mockImplementation(() => undefined);
     vi.useFakeTimers();
     act(() => {
       button(LEAVE_UNSAVED_LEAVE).click();

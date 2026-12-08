@@ -10,7 +10,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SETTINGS_SECTIONS } from '../../src/settings/settings-sections.ts';
 import { SettingsLayout } from '../../src/settings/SettingsSections.tsx';
-import { UnsavedSettingsGuard } from '../../src/settings/UnsavedSettingsGuard.tsx';
+import {
+  LEAVE_UNSAVED_LEAVE,
+  LEAVE_UNSAVED_STAY,
+  UnsavedSettingsGuard,
+} from '../../src/settings/UnsavedSettingsGuard.tsx';
 import {
   WEB_CHAT_CHOICES,
   WorkspaceSettingsFormView,
@@ -65,6 +69,8 @@ beforeEach(() => {
 
 afterEach(() => {
   window.removeEventListener('popstate', routerPop);
+  Reflect.deleteProperty(window, 'navigation');
+  vi.restoreAllMocks();
   unmountMountedRoot(mounted);
   routerPop.mockReset();
   window.history.replaceState(null, '', '/');
@@ -72,11 +78,32 @@ afterEach(() => {
 
 const dialog = (): Element | null => document.querySelector('[data-slot="leave-unsaved-dialog"]');
 
-function traverseTo(path: string): void {
+// As the browser traverses: the address is already the destination's when
+// `popstate` is raised.
+function traverseTo(path: string, state: unknown = null): void {
   act(() => {
-    window.history.replaceState(null, '', path);
-    window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+    window.history.replaceState(state, '', path);
+    window.dispatchEvent(new PopStateEvent('popstate', { state }));
   });
+}
+
+const button = (text: string): HTMLButtonElement => {
+  const found = [...document.querySelectorAll('button')].find((b) => b.textContent === text);
+  if (found === undefined) throw new Error(`no "${text}" button`);
+  return found;
+};
+
+const stillUnsaved = (): boolean =>
+  document.querySelector('[data-slot="settings-unsaved"]') !== null;
+
+const settingsState = { __NA: true, tree: 'settings' };
+const findingsState = { __NA: true, tree: 'findings' };
+
+/** A browser that reports the position of the current history entry. */
+function withEntryPositions(index: number): { currentEntry: { index: number } } {
+  const navigation = { currentEntry: { index } };
+  Object.defineProperty(window, 'navigation', { value: navigation, configurable: true });
+  return navigation;
 }
 
 function grantWebChat(): void {
@@ -112,5 +139,79 @@ describe('the shell guard over the settings form', () => {
     traverseTo('/findings');
     expect(routerPop).toHaveBeenCalledOnce();
     expect(dialog()).toBeNull();
+  });
+
+  it('asks again on a second Back after staying, and stays again', () => {
+    window.history.replaceState(settingsState, '', '/settings#web-chat');
+    grantWebChat();
+    traverseTo('/findings', findingsState);
+    act(() => {
+      button(LEAVE_UNSAVED_STAY).click();
+    });
+    traverseTo('/activity', { __NA: true, tree: 'activity' });
+    expect(dialog()).not.toBeNull();
+    act(() => {
+      button(LEAVE_UNSAVED_STAY).click();
+    });
+    expect(routerPop).not.toHaveBeenCalled();
+    expect(window.location.pathname + window.location.hash).toBe('/settings#web-chat');
+    expect(window.history.state).toEqual(settingsState);
+    expect(stillUnsaved()).toBe(true);
+  });
+});
+
+describe('the shell guard where the browser reports entry positions', () => {
+  it('steps back to the entry it left, keeping the router out of both steps', () => {
+    window.history.replaceState(settingsState, '', '/settings#web-chat');
+    const navigation = withEntryPositions(4);
+    grantWebChat();
+    const go = vi.spyOn(window.history, 'go').mockImplementation((delta = 0) => {
+      navigation.currentEntry = { index: navigation.currentEntry.index + delta };
+      traverseTo('/settings#web-chat', settingsState);
+    });
+    navigation.currentEntry = { index: 3 };
+    traverseTo('/findings', findingsState);
+    expect(go).toHaveBeenCalledExactlyOnceWith(1);
+    expect(routerPop).not.toHaveBeenCalled();
+    expect(window.location.pathname + window.location.hash).toBe('/settings#web-chat');
+    expect(stillUnsaved()).toBe(true);
+    expect(dialog()).not.toBeNull();
+  });
+
+  it('steps over to the entry the user asked for once they leave, and lets that step through', () => {
+    window.history.replaceState(settingsState, '', '/settings#web-chat');
+    const navigation = withEntryPositions(4);
+    grantWebChat();
+    const go = vi.spyOn(window.history, 'go').mockImplementation((delta = 0) => {
+      navigation.currentEntry = { index: navigation.currentEntry.index + delta };
+      if (navigation.currentEntry.index === 4) traverseTo('/settings#web-chat', settingsState);
+      else traverseTo('/findings', findingsState);
+    });
+    navigation.currentEntry = { index: 3 };
+    traverseTo('/findings', findingsState);
+    act(() => {
+      button(LEAVE_UNSAVED_LEAVE).click();
+    });
+    expect(go.mock.calls).toEqual([[1], [-1]]);
+    expect(routerPop).toHaveBeenCalledOnce();
+    expect(window.location.pathname).toBe('/findings');
+  });
+
+  it('holds another traversal that arrives before the return, rather than swallowing it', () => {
+    window.history.replaceState(settingsState, '', '/settings#web-chat');
+    const navigation = withEntryPositions(4);
+    grantWebChat();
+    // The return is still under way when the next traversal arrives.
+    const go = vi.spyOn(window.history, 'go').mockImplementation(() => undefined);
+    navigation.currentEntry = { index: 3 };
+    traverseTo('/findings', findingsState);
+    navigation.currentEntry = { index: 2 };
+    traverseTo('/activity', { __NA: true, tree: 'activity' });
+    expect(go.mock.calls).toEqual([[1], [2]]);
+    // The return itself is still kept from the router.
+    navigation.currentEntry = { index: 4 };
+    traverseTo('/settings#web-chat', settingsState);
+    expect(routerPop).not.toHaveBeenCalled();
+    expect(stillUnsaved()).toBe(true);
   });
 });

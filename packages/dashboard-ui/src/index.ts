@@ -467,6 +467,7 @@ export {
   type SettingsSectionId,
 } from './settings/settings-sections.ts';
 export {
+  hasUnsavedSettings,
   reportEditedSections,
   type SettingsBadge,
   SettingsLayout,
@@ -489,6 +490,7 @@ export {
   SyncPanelView,
   type SyncPanelViewProps,
 } from './settings/SyncPanelView.tsx';
+export { UnsavedSettingsHistoryGuard } from './settings/UnsavedSettingsHistoryGuard.tsx';
 export {
   WorkspaceSettingsFormView,
   type WorkspaceSettingsFormViewProps,

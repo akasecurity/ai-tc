@@ -45,6 +45,16 @@ const subscribeToEdited = (onChange: () => void): (() => void) => {
     editedListeners.delete(onChange);
   };
 };
+
+/** Whether the settings form holds an answer not saved yet. */
+export function hasUnsavedSettings(): boolean {
+  return editedSections.length > 0;
+}
+
+/** Calls `onChange` whenever the sections holding unsaved answers change; returns the unsubscribe. */
+export function onUnsavedSettingsChange(onChange: () => void): () => void {
+  return subscribeToEdited(onChange);
+}
 const editedSnapshot = (): readonly SettingsSectionId[] => editedSections;
 const serverEditedSnapshot = (): readonly SettingsSectionId[] => NOTHING_EDITED;
 

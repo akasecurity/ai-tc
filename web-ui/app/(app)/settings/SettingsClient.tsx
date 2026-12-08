@@ -60,7 +60,9 @@ export function SettingsClient({
         // unhandled rejection inside a transition takes the whole page to the
         // error boundary, losing every unsaved answer on the form for a fault
         // that a retry would clear.
-        setError('The change could not be sent — check your connection and try again.');
+        setError(
+          'The change could not be sent — check that the dashboard is still running and try again.',
+        );
         setSaved(false);
       }
     });

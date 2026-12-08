@@ -1,6 +1,7 @@
 import type * as NodeOs from 'node:os';
 import { join } from 'node:path';
 
+import { SettingsSection } from '@akasecurity/dashboard-ui';
 import type * as Persistence from '@akasecurity/persistence';
 import {
   applyOnboarding,
@@ -94,6 +95,17 @@ async function renderPage(): Promise<ClientProps> {
 }
 
 describe('the settings route', () => {
+  it('mounts the Enrollment and Updates sections, which old links and the sub-navigation open', async () => {
+    // A fragment naming a section the page does not mount falls back to the
+    // default section, so a dropped section would fail silently without this.
+    const element = (await SettingsPage()) as ReactElement;
+    const children = (element.props as { children: (ReactElement | false)[] }).children;
+    const ids = children
+      .filter((child): child is ReactElement => child !== false && child.type === SettingsSection)
+      .map((child) => (child.props as { id: string }).id);
+    expect(ids).toEqual(expect.arrayContaining(['enrollment', 'updates']));
+  });
+
   it('hands the client both the settings and the managed context', async () => {
     const props = await renderPage();
     expect(props.settings).toBeDefined();
@@ -112,9 +124,10 @@ describe('the settings route', () => {
   it('reads the EFFECTIVE settings, not the user file alone', async () => {
     // The wiring assertion. A page reading readWorkspaceSettings and building
     // its own empty context passes every other case in this file, because an
-    // unmanaged machine makes the two readers agree.
+    // unmanaged machine makes the two readers agree. Two reads: the form's, and
+    // the Enrollment section's overview, which reads its own.
     await renderPage();
-    expect(managedSource.calls).toBe(1);
+    expect(managedSource.calls).toBe(2);
   });
 
   // ─── The credential half ───────────────────────────────────────────────────

@@ -1,7 +1,7 @@
 // Update-status DTOs for the local CLI/plugin update surface. Plain TS
 // interfaces (no Zod, no .meta) — these are read-projections of npm + the
 // Claude Code plugin ledger, shared by the CLI's update commands and the OSS
-// web-ui's Updates page, and deliberately kept out of the generated OpenAPI.
+// web-ui's Updates settings section, and deliberately kept out of the generated OpenAPI.
 
 export type ComponentKind = 'cli' | 'plugin';
 

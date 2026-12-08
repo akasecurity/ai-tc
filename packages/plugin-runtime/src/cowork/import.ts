@@ -138,6 +138,9 @@ async function runImport(
       coworkRoot: root,
       ruleVersions: await policyRuleVersions(gateway),
       now,
+      renew: () => {
+        renew(now());
+      },
     };
     const access = opts.managed?.values.historicalAccess ?? opts.settings.historicalAccess;
     const onboardedAt =

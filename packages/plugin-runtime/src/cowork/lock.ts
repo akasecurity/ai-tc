@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   closeSync,
+  existsSync,
   fstatSync,
   linkSync,
   mkdirSync,
@@ -99,10 +100,15 @@ function create(path: string, now: number): HeldCoworkLock | undefined {
   try {
     const ino = fstatSync(fd).ino;
     writeSync(fd, JSON.stringify({ pid: process.pid, at: now, token }));
+    // Writes only into the file this run created: it must still be in place
+    // and hold this run's token, and `r+` never creates one.
     const renew = (at: number): void => {
-      if (lockToken(path) !== token) return;
+      if (inodeOf(path) !== ino || lockToken(path) !== token) return;
       try {
-        writeFileSync(path, JSON.stringify({ pid: process.pid, at, token }));
+        writeFileSync(path, JSON.stringify({ pid: process.pid, at, token }), {
+          mode: DATA_FILE_MODE,
+          flag: 'r+',
+        });
       } catch {
         // The lock keeps its earlier stamp.
       }
@@ -125,17 +131,20 @@ function asideName(path: string): string {
 }
 
 // Restores a lock moved aside, unless a run created a new one meanwhile. On a
-// filesystem that cannot link, the lock is renamed back instead, and left
-// aside when that fails too: it then goes stale rather than being lost.
+// filesystem that cannot link, the lock is renamed back instead while no lock
+// is in place, and is otherwise left aside: it then goes stale rather than
+// being lost or replacing a newer one.
 function putBack(aside: string, path: string): void {
   try {
     linkSync(aside, path);
   } catch (err) {
     if (!isCode(err, 'EEXIST')) {
-      try {
-        renameSync(aside, path);
-      } catch {
-        // Left aside.
+      if (!existsSync(path)) {
+        try {
+          renameSync(aside, path);
+        } catch {
+          // Left aside.
+        }
       }
       return;
     }

@@ -18,6 +18,8 @@ import type {
 import {
   ActivityLink,
   buildTokenReports,
+  COWORK_GRANTS_ATTRIBUTE,
+  CoworkGrants,
   defaultCostModel,
   epochMillisToIso,
   eventSeverity,
@@ -155,6 +157,14 @@ function safeParseStringArray(raw: string | null): string[] {
   if (!raw) return [];
   const parsed = safeJson<unknown>(raw, null);
   return Array.isArray(parsed) ? (parsed as string[]) : [];
+}
+
+// A session root's stored Cowork grants, or undefined when absent or not a
+// valid CoworkGrants (a malformed attribute never fails the read).
+function parseCoworkGrants(raw: string | null): CoworkGrants | undefined {
+  if (!raw) return undefined;
+  const parsed = CoworkGrants.safeParse(safeJson<unknown>(raw, null));
+  return parsed.success ? parsed.data : undefined;
 }
 
 // What a session root with no stored `harness` attribute reads as. Named once
@@ -759,6 +769,7 @@ export class SqliteActivityRepository implements ActivityReadPort {
         models: string | null;
         version: string | null;
         files: string | null;
+        cowork_grants: string | null;
       }
     >(
       this.db.prepare(
@@ -774,6 +785,7 @@ export class SqliteActivityRepository implements ActivityReadPort {
                 json_extract(attributes, '$.models') AS models,
                 json_extract(attributes, '$.version') AS version,
                 json_extract(attributes, '$.files') AS files,
+                json_extract(attributes, '$.${COWORK_GRANTS_ATTRIBUTE}') AS cowork_grants,
                 started_at,
                 ended_at
          FROM audit_events
@@ -896,6 +908,7 @@ export class SqliteActivityRepository implements ActivityReadPort {
       costBasis: null,
     };
 
+    const coworkGrants = parseCoworkGrants(rootRow.cowork_grants);
     const session: ActivitySession = {
       ...toSummary(rootRow, rollup, this.now()),
       host: rootRow.host ?? '',
@@ -907,6 +920,7 @@ export class SqliteActivityRepository implements ActivityReadPort {
       files: safeParseStringArray(rootRow.files),
       commits,
       events,
+      ...(coworkGrants ? { coworkGrants } : {}),
     };
 
     return Promise.resolve(session);

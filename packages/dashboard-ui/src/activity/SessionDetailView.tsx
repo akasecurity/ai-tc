@@ -23,6 +23,7 @@ import { Provider, PROVIDERS } from '../shared/Provider.tsx';
 import { WidgetEmpty, WidgetError } from '../shared/widget-state.tsx';
 import { MetaChips, SessionStatusBadge, ToolChip } from './atoms.tsx';
 import { AuditTimelineView, type BuildActivityLinkHref } from './AuditTimelineView.tsx';
+import { CoworkGrantsSummary } from './CoworkGrantsSummary.tsx';
 import {
   cacheHitPct,
   dayLabel,
@@ -220,6 +221,10 @@ function DetailBody({
           </MetaItem>
         </div>
       </div>
+
+      {session.coworkGrants && (
+        <CoworkGrantsSummary grants={session.coworkGrants} locale={locale} />
+      )}
 
       {/* Token + tool band */}
       <div className="flex shrink-0 flex-wrap items-center gap-5 border-b border-border bg-surface-2 px-5 py-3">

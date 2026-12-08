@@ -35,6 +35,13 @@ describe('toHostPath', () => {
     expect(toHostPath(cwd, meta({ cwd }))).toBe(cwd);
   });
 
+  it('returns a path inside a child whose name starts with two dots', () => {
+    const p = join(base, 'docs', '..notes', 'a.md');
+    expect(toHostPath(p, meta())).toBe(p);
+    expect(toHostPath(join(base, 'docs', '..'), meta())).toBeUndefined();
+    expect(toHostPath(join(base, 'docs', '..', 'x.md'), meta())).toBeUndefined();
+  });
+
   it('returns a path inside a selected folder unchanged', () => {
     const p = join(base, 'docs', 'a', 'b.md');
     expect(toHostPath(p, meta())).toBe(p);

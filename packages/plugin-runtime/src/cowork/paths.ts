@@ -1,4 +1,4 @@
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import type { CoworkSessionMeta } from './session-meta.ts';
 
@@ -7,9 +7,14 @@ export function coworkRoot(home: string): string {
   return join(home, 'Library', 'Application Support', 'Claude', 'local-agent-mode-sessions');
 }
 
-function isWithin(dir: string, target: string): boolean {
+/**
+ * Whether `target` equals or sits inside `dir`, lexically. A child whose name
+ * merely starts with `..` (such as `..notes`) is inside.
+ */
+export function isWithin(dir: string, target: string): boolean {
   const rel = relative(resolve(dir), resolve(target));
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+  if (rel === '') return true;
+  return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 /**

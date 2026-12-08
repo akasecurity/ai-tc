@@ -1,5 +1,4 @@
 import { closeSync, openSync, readSync } from 'node:fs';
-import { isAbsolute, relative, resolve } from 'node:path';
 
 import type { DataGateway, PluginRuntime, SessionCommand } from '@akasecurity/plugin-sdk';
 import {
@@ -42,7 +41,7 @@ import { parseAuditInit } from './audit-init.ts';
 import type { CoworkCursor } from './cursor.ts';
 import { readCoworkCursor, writeCoworkCursor } from './cursor.ts';
 import type { CoworkSessionFiles } from './discover.ts';
-import { toHostPath } from './paths.ts';
+import { isWithin, toHostPath } from './paths.ts';
 import type { CoworkSessionMeta } from './session-meta.ts';
 import { readCoworkSessionMeta } from './session-meta.ts';
 
@@ -568,9 +567,7 @@ function commitEvents(
 
 // Whether `path` equals or sits inside `dir`; false when no `dir` is given.
 function isUnder(dir: string | undefined, path: string): boolean {
-  if (dir === undefined) return false;
-  const rel = relative(resolve(dir), resolve(path));
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+  return dir !== undefined && isWithin(dir, path);
 }
 
 // A connector URL as stored: credentials, query and fragment dropped, then

@@ -6,6 +6,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
+import { statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -228,6 +229,17 @@ describe('importCowork', () => {
         sessions: 1,
         skipped: 0,
       });
+    });
+
+    it('uses the store file birthtime as the onboarding time when settings carry none', async () => {
+      const born = statSync(join(dataDir, 'aka.db')).birthtimeMs;
+      const never = { ...defaultWorkspaceSettings() };
+      delete never.onboardedAt;
+      addSession('local_after', { createdAt: born + 3_600_000 });
+      addSession('local_before', { createdAt: born - 3_600_000 });
+      expect(await run({ settings: never })).toMatchObject({ sessions: 1, skipped: 1 });
+      expect(readCoworkCursor(dataDir, 'local_after').fingerprint).toBeTypeOf('string');
+      expect(readCoworkCursor(dataDir, 'local_before').fingerprint).toBeUndefined();
     });
 
     it('counts an unparseable session record as skipped', async () => {

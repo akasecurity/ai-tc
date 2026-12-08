@@ -107,6 +107,7 @@ async function runImport(
   now: () => number,
   hold: (gateway: DataGateway) => void,
 ): Promise<CoworkImportResult> {
+  const installedAt = storeBirthtime(opts);
   const gateway = resolveDataGateway(pluginConfig(opts));
   hold(gateway);
   const runtime = createPluginRuntime(gateway, opts.settings, { dataDir: opts.dataDir });
@@ -120,7 +121,7 @@ async function runImport(
     };
     const access = opts.managed?.values.historicalAccess ?? opts.settings.historicalAccess;
     const onboardedAt =
-      opts.settings.onboardedAt === undefined ? undefined : Date.parse(opts.settings.onboardedAt);
+      opts.settings.onboardedAt === undefined ? installedAt : Date.parse(opts.settings.onboardedAt);
     const windowStart = now() - COWORK_LOOKBACK_DAYS * DAY_MS;
 
     const found = discoverCoworkSessions(root);
@@ -224,6 +225,18 @@ function pluginConfig(opts: CoworkImportOptions): PluginConfig {
     onboarded: opts.settings.onboardedAt != null,
     provider: { provider: 'unknown' },
   };
+}
+
+// When the local store file was created, or undefined when it does not exist
+// yet or the filesystem reports no creation time. Stands in for the
+// onboarding time on a machine whose settings carry none.
+function storeBirthtime(opts: CoworkImportOptions): number | undefined {
+  try {
+    const born = statSync(dbPath(dirname(opts.dataDir))).birthtimeMs;
+    return born > 0 ? born : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function isDirectory(path: string): boolean {

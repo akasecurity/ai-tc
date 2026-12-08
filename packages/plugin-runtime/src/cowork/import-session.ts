@@ -565,7 +565,10 @@ function sessionDirOf(files: CoworkSessionFiles): string {
 // tool's whole input as JSON), names no Cowork location: each spelling of the
 // session's own directory becomes `.`, and the target is dropped when it still
 // names the Cowork root or the account directories above the session. Matched
-// without regard to case, as the default macOS filesystem resolves paths.
+// without regard to case, as the default macOS filesystem resolves paths. A
+// dropped target is not scanned, so that call records no detections. A sibling
+// session named relative to this one (`../local_x`) is kept as written: it
+// carries no account id.
 function withCoworkTarget(tc: ToolCallRecord, root: string, sessionDir: string): ToolCallRecord {
   if (tc.target === undefined) return tc;
   return { ...tc, target: redactCoworkPaths(tc.target, root, sessionDir) };

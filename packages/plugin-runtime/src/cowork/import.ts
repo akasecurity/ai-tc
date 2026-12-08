@@ -152,7 +152,8 @@ async function runImport(
           total.skipped += 1;
           continue;
         }
-        if (fingerprint !== undefined) {
+        // A held session is read again next run even when its files are unchanged.
+        if (fingerprint !== undefined && !result.held) {
           writeCoworkCursor(opts.dataDir, files.localId, {
             ...readCoworkCursor(opts.dataDir, files.localId),
             fingerprint,

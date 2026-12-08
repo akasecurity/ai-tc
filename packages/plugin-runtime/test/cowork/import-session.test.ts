@@ -549,6 +549,84 @@ describe('importCoworkSession', () => {
     expect(readCoworkCursor(dataDir, 'local_fail').transcriptOffset).toBeGreaterThan(0);
   });
 
+  describe('a tool call still waiting for its result', () => {
+    const USE_AT = '2026-12-01T10:05:00.000Z';
+    const at =
+      (iso: string, plusMs = 0) =>
+      () =>
+        Date.parse(iso) + plusMs;
+    const toolRows = () => rows().filter((r) => r.event_type === 'tool_call');
+    const callRow = (n: number) =>
+      toolRows()
+        .map(attrs)
+        .find((a) => a.tool_use_id === `toolu_${String(n)}`);
+
+    function withPending(localId: string): { files: CoworkSessionFiles; full: number } {
+      const files = writeSession(localId);
+      const path = files.transcriptPath ?? '';
+      const full = Buffer.byteLength(readFileSync(path, 'utf8'));
+      appendFileSync(
+        path,
+        assistantToolUse(5, 'mcp__workspace__bash', { command: 'sleep 60' }, USE_AT),
+      );
+      return { files, full };
+    }
+
+    it('is not written while recent, and the cursor stops before it', async () => {
+      const { files, full } = withPending('local_pending');
+      const result = await importCoworkSession({ ...deps(), now: at(USE_AT, 60_000) }, files);
+      expect(result.failed).toBe(false);
+      expect(result.held).toBe(true);
+      expect(result.toolCalls).toBe(4);
+      expect(callRow(5)).toBeUndefined();
+      expect(readCoworkCursor(dataDir, 'local_pending').transcriptOffset).toBe(full);
+    });
+
+    it('is written with its result on the run after the result arrives', async () => {
+      const { files } = withPending('local_answered');
+      await importCoworkSession({ ...deps(), now: at(USE_AT, 60_000) }, files);
+      appendFileSync(files.transcriptPath ?? '', toolResult(5, '2026-12-01T10:06:00.000Z'));
+      const second = await importCoworkSession({ ...deps(), now: at(USE_AT, 120_000) }, files);
+      expect(second.held).toBe(false);
+      expect(second.toolCalls).toBe(1);
+      expect(callRow(5)).toMatchObject({ is_error: false, output_size: 2 });
+      expect(toolRows()).toHaveLength(5);
+    });
+
+    it('is written without a result once it is older than ten minutes', async () => {
+      const { files } = withPending('local_abandoned');
+      const result = await importCoworkSession(
+        { ...deps(), now: at(USE_AT, 10 * 60_000 + 1) },
+        files,
+      );
+      expect(result.held).toBe(false);
+      expect(result.toolCalls).toBe(5);
+      expect(callRow(5)).toBeDefined();
+      expect(callRow(5)?.is_error).toBeUndefined();
+    });
+
+    it('still gives an earlier call the result that lands after the waiting one', async () => {
+      const files = writeSession('local_interleaved');
+      const path = files.transcriptPath ?? '';
+      appendFileSync(
+        path,
+        assistantToolUse(6, 'mcp__workspace__bash', { command: 'ls' }, '2026-12-01T10:04:30.000Z') +
+          assistantToolUse(5, 'mcp__workspace__bash', { command: 'sleep 60' }, USE_AT) +
+          toolResult(6, '2026-12-01T10:05:10.000Z'),
+      );
+      const first = await importCoworkSession({ ...deps(), now: at(USE_AT, 60_000) }, files);
+      expect(first.held).toBe(true);
+      expect(callRow(6)).toMatchObject({ is_error: false, output_size: 2 });
+      expect(callRow(5)).toBeUndefined();
+
+      appendFileSync(path, toolResult(5, '2026-12-01T10:06:00.000Z'));
+      const second = await importCoworkSession({ ...deps(), now: at(USE_AT, 120_000) }, files);
+      expect(second.toolCalls).toBe(1);
+      expect(callRow(5)).toMatchObject({ is_error: false });
+      expect(toolRows()).toHaveLength(6);
+    });
+  });
+
   it('keeps the grants when the audit log has nothing new', async () => {
     const files = writeSession('local_grants');
     await importCoworkSession(deps(), files);

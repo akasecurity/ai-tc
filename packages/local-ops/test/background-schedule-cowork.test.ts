@@ -15,6 +15,7 @@ import { delimiter, join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { removeTree, removeTrees } from '../../../test/helpers/remove-tree.ts';
 import type { BackgroundScheduleDeps } from '../src/background-schedule.ts';
 import {
   backgroundSyncLabel,
@@ -88,7 +89,7 @@ function tempDir(): string {
 }
 
 afterEach(() => {
-  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  removeTrees(tempDirs.splice(0));
 });
 
 function writeExecutable(path: string, body: string): void {
@@ -283,7 +284,7 @@ describe('the rendered self-check script', () => {
     const world = scriptWorld();
     const { plistPath, script } = installInto(world);
     expect(existsSync(plistPath)).toBe(true);
-    rmSync(world.base, { recursive: true, force: true });
+    removeTree(world.base);
 
     expect(runScript(world, script)).toBe(0);
 

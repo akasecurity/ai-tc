@@ -49,6 +49,10 @@ export function coworkLastRunText(
   return `Last run ${verb}: ${SKIP_REASON_TEXT[run.reason]} (${when})`;
 }
 
+export const COWORK_JOB_LEFT_NOTE =
+  'The import is off, but its background job is still installed. Its next scheduled ' +
+  'run removes it, or run `aka cowork disable` to remove it now.';
+
 export interface CoworkImportViewProps {
   state: CoworkImportToggle;
   onChange: (value: 'on' | 'off') => void;
@@ -64,7 +68,8 @@ export interface CoworkImportViewProps {
  * scheduled job on or off. Where the job cannot run the reason is shown and the
  * switch cannot turn the import on, though an import already on can be turned
  * off. An import that is on with no job installed says so, beside a reinstall
- * that turns it on again. The job's last run, once there is one, is shown below.
+ * that turns it on again; one that is off with its job still installed says so,
+ * and how the job goes. The job's last run, once there is one, is shown below.
  */
 export function CoworkImportView({
   state,
@@ -129,6 +134,11 @@ export function CoworkImportView({
               Reinstall
             </Button>
           </div>
+        )}
+        {state.value === 'off' && state.installed && (
+          <p className="mt-3 text-xs text-sev-medium-ink" data-slot="cowork-import-job-left">
+            {COWORK_JOB_LEFT_NOTE}
+          </p>
         )}
         {error !== undefined && error !== null && (
           <p className="mt-3 text-xs text-sev-high-ink" role="alert">

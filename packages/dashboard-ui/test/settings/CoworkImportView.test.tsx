@@ -8,6 +8,7 @@ import {
   COWORK_IMPORT_DESCRIPTION,
   COWORK_IMPORT_LABEL,
   COWORK_IMPORT_UNAVAILABLE_NOTE,
+  COWORK_JOB_LEFT_NOTE,
   COWORK_JOB_MISSING_NOTE,
   COWORK_LAST_RUN_UNREADABLE_TEXT,
   CoworkImportView,
@@ -169,6 +170,24 @@ describe('CoworkImportView', () => {
       state({ lastRun: { status: 'skipped', at: TWO_HOURS_AGO, reason: 'error' } }),
     );
     expect(markup).toMatch(/data-slot="cowork-import-last-run"[^>]*data-failed="true"/);
+  });
+
+  it.each([true, false])(
+    'says a job is still installed while the import is off, and how it goes (applies: %s)',
+    (applies) => {
+      const markup = html(state({ value: 'off', installed: true, applies }));
+      expect(markup).toContain(COWORK_JOB_LEFT_NOTE);
+      expect(markup).toContain('data-slot="cowork-import-job-left"');
+      expect(COWORK_JOB_LEFT_NOTE).toContain('aka cowork disable');
+      expect(markup).not.toContain(COWORK_JOB_MISSING_NOTE);
+    },
+  );
+
+  it.each([
+    ['on and installed', state({ value: 'on', installed: true })],
+    ['off with no job', state({ value: 'off', installed: false })],
+  ])('says nothing of a leftover job when %s', (_name, s) => {
+    expect(html(s)).not.toContain('data-slot="cowork-import-job-left"');
   });
 
   it('shows an error the save returned', () => {

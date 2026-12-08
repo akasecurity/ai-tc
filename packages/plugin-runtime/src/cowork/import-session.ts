@@ -225,7 +225,8 @@ interface TranscriptRead {
 
 // The read cut before the first line holding a `tool_use` that has no
 // `tool_result` in the read and is newer than PENDING_TOOL_CALL_MS before
-// `nowMs`. An older unanswered call is taken as abandoned and kept.
+// `nowMs`. An older unanswered call is taken as abandoned and kept, and so is
+// one stamped more than PENDING_TOOL_CALL_MS after `nowMs`.
 function holdPendingToolCall(
   read: { chunk: string; nextOffset: number; from: number },
   nowMs: number,
@@ -254,7 +255,10 @@ function holdPendingToolCall(
     bytes += Buffer.byteLength(line) + 1;
   }
   const since = nowMs - PENDING_TOOL_CALL_MS;
-  const pending = lines.find((l) => l.time > since && l.useIds.some((id) => !answered.has(id)));
+  const until = nowMs + PENDING_TOOL_CALL_MS;
+  const pending = lines.find(
+    (l) => l.time > since && l.time <= until && l.useIds.some((id) => !answered.has(id)),
+  );
   if (pending === undefined) return { ...read, held: false };
   return {
     chunk: read.chunk.slice(0, pending.at),

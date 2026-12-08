@@ -605,6 +605,24 @@ describe('importCoworkSession', () => {
       expect(callRow(5)?.is_error).toBeUndefined();
     });
 
+    it('does not hold the cursor for an unanswered call stamped far in the future', async () => {
+      const files = writeSession('local_future');
+      const path = files.transcriptPath ?? '';
+      appendFileSync(
+        path,
+        assistantToolUse(5, 'mcp__workspace__bash', { command: 'ls' }, '2099-01-01T00:00:00.000Z') +
+          assistantToolUse(6, 'mcp__workspace__bash', { command: 'pwd' }, USE_AT) +
+          toolResult(6, '2026-12-01T10:05:10.000Z'),
+      );
+      const result = await importCoworkSession({ ...deps(), now: at(USE_AT, 60_000) }, files);
+      expect(result.held).toBe(false);
+      expect(callRow(5)).toBeDefined();
+      expect(callRow(6)).toMatchObject({ is_error: false });
+      expect(readCoworkCursor(dataDir, 'local_future').transcriptOffset).toBe(
+        Buffer.byteLength(readFileSync(path, 'utf8')),
+      );
+    });
+
     it('still gives an earlier call the result that lands after the waiting one', async () => {
       const files = writeSession('local_interleaved');
       const path = files.transcriptPath ?? '';

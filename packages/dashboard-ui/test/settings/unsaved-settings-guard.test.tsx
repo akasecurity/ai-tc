@@ -262,4 +262,28 @@ describe('a choice to leave that is never carried out', () => {
       Reflect.deleteProperty(window, 'navigation');
     }
   });
+
+  it('stops expecting a step back to Settings once another step arrives first', () => {
+    const navigation = { currentEntry: { index: 4 } };
+    Object.defineProperty(window, 'navigation', { value: navigation, configurable: true });
+    try {
+      edit();
+      vi.spyOn(window.history, 'go').mockImplementation(() => undefined);
+      navigation.currentEntry = { index: 3 };
+      traverseTo('/findings');
+      act(() => {
+        button(LEAVE_UNSAVED_STAY).click();
+      });
+      // Inside the window, a step to another section of Settings arrives instead.
+      navigation.currentEntry = { index: 5 };
+      traverseTo('/settings#connection');
+      expect(routerPop).toHaveBeenCalledOnce();
+      // A later step to the entry once expected is an ordinary one.
+      navigation.currentEntry = { index: 4 };
+      traverseTo('/settings#web-chat');
+      expect(routerPop).toHaveBeenCalledTimes(2);
+    } finally {
+      Reflect.deleteProperty(window, 'navigation');
+    }
+  });
 });

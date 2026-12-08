@@ -33,16 +33,12 @@ const currentEntry = (): HomeEntry => ({
  * settings form holds an unsaved answer, and stays on Settings, form intact,
  * when told to.
  *
- * A history traversal raises `popstate`, never `beforeunload` or `click`, so
- * the form's own guards never see it. This component is mounted in the app's
- * layout, above the routed page, because the router answers the same
- * `popstate` by unmounting the page the form is on. Listeners on `window` run
- * in the order they were added, so this one must be added before the router's:
- * it is added when this component mounts, which is in the router's first
- * render, and React runs a child's effects before its parent's. To stay, it
- * stops the event from reaching the router, so nothing is unmounted, and
- * returns the address bar to the Settings entry. A traversal between sections
- * of Settings (only the fragment changes) asks nothing.
+ * Mount it in the app's layout, above the routed page, so that it mounts with
+ * the router: its `popstate` listener is added on mount, ahead of the router's.
+ * On a traversal to another page it asks; to stay, it stops the event before
+ * the router's listener, so the page is not unmounted, and returns the address
+ * bar to the Settings entry. A traversal between sections of Settings (only the
+ * fragment changes) asks nothing.
  *
  * Renders nothing.
  */
@@ -66,10 +62,9 @@ export function UnsavedSettingsHistoryGuard(): null {
     if (!unsaved) return undefined;
     // The history entry the form is on: where to return when the user stays.
     let home = currentEntry();
-    // The position of the entry being returned to, while that traversal is
-    // under way, so the router does not see the return either: it never saw the
-    // departure. Only the traversal landing there is the return; any other is
-    // answered as usual.
+    // The position of the entry being returned to while that traversal is
+    // under way. The traversal landing there is kept from the router; any other
+    // is answered as usual.
     let returningTo: number | undefined;
 
     answer.current = (event) => {
@@ -87,12 +82,15 @@ export function UnsavedSettingsHistoryGuard(): null {
       event.stopImmediatePropagation();
       const now = entryIndex();
       if (home.index !== undefined && now !== undefined && now !== home.index) {
-        // Back to the very entry left, keeping the rest of the history as it was.
+        // Back to the entry left; the entries after it stay as they were.
         returningTo = home.index;
         window.history.go(home.index - now);
       } else {
-        // Without entry positions, a new entry for Settings carrying the state
-        // the router wrote for it.
+        // Without entry positions, a new entry for Settings, which drops the
+        // entries after the current one. It carries the router's own state for
+        // Settings (`__NA` and its tree): the router's patched `pushState` passes
+        // that through without a navigation, and a state without `__NA` would
+        // make the router reload the page on the next traversal.
         window.history.pushState(home.state, '', home.url);
       }
     };

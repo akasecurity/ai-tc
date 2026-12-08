@@ -9,12 +9,17 @@ import { removeTree } from '../../../../test/helpers/remove-tree.ts';
 import { acquireCoworkLock, COWORK_LOCK_NAME, releaseCoworkLock } from '../../src/cowork/lock.ts';
 
 // A filesystem without hard links: `link` fails with the code set here.
-const link = vi.hoisted(() => ({ failWith: undefined as string | undefined }));
+const link = vi.hoisted(() => ({
+  failWith: undefined as string | undefined,
+  // Contents another run writes at the canonical path just before `link` fails.
+  successor: undefined as string | undefined,
+}));
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof Fs>();
   return {
     ...actual,
     linkSync: (...args: Parameters<typeof actual.linkSync>) => {
+      if (link.successor !== undefined) actual.writeFileSync(args[1], link.successor);
       if (link.failWith !== undefined) {
         throw Object.assign(new Error(`link failed: ${link.failWith}`), { code: link.failWith });
       }
@@ -37,6 +42,7 @@ beforeEach(() => {
 
 afterEach(() => {
   link.failWith = undefined;
+  link.successor = undefined;
   removeTree(dataDir);
 });
 
@@ -56,6 +62,18 @@ describe('the Cowork import lock on a filesystem without hard links', () => {
     expect(second).toBeUndefined();
     expect(readFileSync(lock, 'utf8')).toBe(firstBody);
     expect(readdirSync(dataDir)).toEqual([COWORK_LOCK_NAME]);
+  });
+
+  it('leaves a lock a successor created in place, and the moved one aside', () => {
+    const held = acquireCoworkLock(dataDir, NOW);
+    if (held === undefined) throw new Error('lock not acquired');
+    rmSync(lock);
+    writeFileSync(lock, lockBody(2, NOW, 'another-run'));
+    const successor = lockBody(3, NOW, 'third-run');
+    link.successor = successor;
+    releaseCoworkLock(dataDir, held);
+    expect(readFileSync(lock, 'utf8')).toBe(successor);
+    expect(readdirSync(dataDir)).toHaveLength(2);
   });
 
   it('keeps the lock of a run that took this one over when releasing', () => {

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   closeSync,
+  existsSync,
   fstatSync,
   linkSync,
   mkdirSync,
@@ -130,17 +131,20 @@ function asideName(path: string): string {
 }
 
 // Restores a lock moved aside, unless a run created a new one meanwhile. On a
-// filesystem that cannot link, the lock is renamed back instead, and left
-// aside when that fails too: it then goes stale rather than being lost.
+// filesystem that cannot link, the lock is renamed back instead while no lock
+// is in place, and is otherwise left aside: it then goes stale rather than
+// being lost or replacing a newer one.
 function putBack(aside: string, path: string): void {
   try {
     linkSync(aside, path);
   } catch (err) {
     if (!isCode(err, 'EEXIST')) {
-      try {
-        renameSync(aside, path);
-      } catch {
-        // Left aside.
+      if (!existsSync(path)) {
+        try {
+          renameSync(aside, path);
+        } catch {
+          // Left aside.
+        }
       }
       return;
     }

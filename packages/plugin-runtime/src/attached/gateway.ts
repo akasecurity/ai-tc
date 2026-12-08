@@ -85,7 +85,7 @@ import type {
 } from './forwarding-line.ts';
 import type { OutboundEncoder } from './outbound-encoder.ts';
 import { createStoreOutboundEncoder } from './outbound-encoder.ts';
-import { withoutScopeKey } from './scope-strip.ts';
+import { withoutLocalOnlyAttributes } from './scope-strip.ts';
 import { withScopedRepo } from './scoped-repo.ts';
 import { withRedactedTarget } from './wire-target.ts';
 import { REQUEST_TIMEOUT_MS, withTimeout } from './with-timeout.ts';
@@ -1333,6 +1333,12 @@ export class AttachedDataGateway
     return (await this.deps.local.readSessionBilling?.(sessionId)) ?? {};
   }
 
+  // Local only: the grants a merge carries describe this machine, so the patch
+  // goes to the local store and is never offered to the client or marked owed.
+  async mergeSessionAttributes(sessionId: string, patch: Record<string, unknown>): Promise<void> {
+    await this.deps.local.mergeSessionAttributes?.(sessionId, patch);
+  }
+
   async readCaptureStatuses(): Promise<ReportedCaptureDocument[]> {
     return this.deps.local.readCaptureStatuses();
   }
@@ -1744,7 +1750,7 @@ export class AttachedDataGateway
  * `attributesOf` strips the key from a stored row's bag. See `scope-strip.ts`.
  */
 function reKeyForForward<T extends AuditEventInput>(event: T, remote: ResolvedInventory | null): T {
-  const outbound = withoutScopeKey(event);
+  const outbound = withoutLocalOnlyAttributes(event);
   // No remote resolution: DROP the local ids rather than send them. They are a
   // different id space by construction — the device content-addresses
   // `['inventory', …]` while the control plane hashes them under its own scope —
@@ -1799,7 +1805,7 @@ function rootReferenceOf(row: {
  * undefined. Read with `Object.hasOwn`, and only a string counts: the bag is
  * free-form JSON on its way back out of the store, and anything else under that
  * name is no key at all, which the verdict answers `'local'`. The spelling is
- * the one `withoutScopeKey` strips (`scope-strip.ts`).
+ * the one `withoutLocalOnlyAttributes` strips (`scope-strip.ts`).
  */
 function scopeKeyOf(attributes: Record<string, unknown> | undefined): string | undefined {
   if (attributes == null || !Object.hasOwn(attributes, 'scope_key')) return undefined;

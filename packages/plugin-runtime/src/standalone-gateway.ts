@@ -250,6 +250,11 @@ export class StandaloneDataGateway
     return Promise.resolve(this.db.auditEvents.sessionBilling(sessionId));
   }
 
+  mergeSessionAttributes(sessionId: string, patch: Record<string, unknown>): Promise<void> {
+    this.db.auditEvents.mergeSessionAttributes(sessionId, patch);
+    return Promise.resolve();
+  }
+
   // The key the store holds for a session root, which is not always the key of
   // the root event just recorded: roots are first-write-wins, so a second root
   // event for a session leaves the stored one as it was. The attached gateway

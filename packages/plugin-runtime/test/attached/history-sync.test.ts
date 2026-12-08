@@ -29,7 +29,11 @@ import type {
   RecordAuditEventRequest,
   Rule,
 } from '@akasecurity/schema';
-import { HISTORY_SYNC_PAYLOAD_VERSION, MANAGED_SETTINGS_FILENAME } from '@akasecurity/schema';
+import {
+  COWORK_GRANTS_ATTRIBUTE,
+  HISTORY_SYNC_PAYLOAD_VERSION,
+  MANAGED_SETTINGS_FILENAME,
+} from '@akasecurity/schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { removeTree } from '../../../../test/helpers/remove-tree.ts';
@@ -373,6 +377,38 @@ describe('runHistorySync — draining', () => {
     });
 
     expect(sent.indexOf('s-0')).toBeLessThan(sent.indexOf('s-0-llm'));
+  });
+
+  // A Cowork session root carries the grants this machine gave the session in its
+  // attributes. They are local-only: the drain must send the rest of the bag and
+  // never that key, even for a root that was merged into before it was delivered.
+  it('sends a session root without its Cowork grants and keeps its other attributes', async () => {
+    attach({ grantFor: ENDPOINT });
+    ledger((db) => {
+      db.auditEvents.insertAuditEvent({
+        id: 'cw-root',
+        eventType: 'session',
+        startedAt: new Date(T0 - 86_400_000).toISOString(),
+        attributes: { provider: 'anthropic' },
+      });
+      db.auditEvents.mergeSessionAttributes('cw-root', {
+        [COWORK_GRANTS_ATTRIBUTE]: { folders: ['/Users/me/secret-project'] },
+      });
+    });
+    const sent: RecordAuditEventRequest[] = [];
+
+    const result = await run({
+      sendBatch: (events: readonly RecordAuditEventRequest[]) => {
+        sent.push(...events);
+        return Promise.resolve({ settled: events.length });
+      },
+    });
+
+    expect(attempted(result).sent).toBe(1);
+    expect(sent.map((e) => e.id)).toEqual(['cw-root']);
+    expect(sent[0]?.attributes).toEqual({ provider: 'anthropic' });
+    expect(JSON.stringify(sent)).not.toContain(COWORK_GRANTS_ATTRIBUTE);
+    expect(JSON.stringify(sent)).not.toContain('secret-project');
   });
 
   it('leaves the claim free for the next pass', async () => {

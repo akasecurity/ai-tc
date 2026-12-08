@@ -134,6 +134,16 @@ describe('rebuildAuditEvent', () => {
     expect(JSON.stringify(built)).not.toContain('scope_key');
   });
 
+  it('drops the local Cowork grants from the bag it forwards, and keeps the rest', () => {
+    const built = rebuildAuditEvent(
+      row({
+        attributes: JSON.stringify({ provider: 'x', cowork_grants: { folders: ['/a'] } }),
+      }),
+    );
+    expect(built?.attributes).toEqual({ provider: 'x' });
+    expect(JSON.stringify(built)).not.toContain('cowork_grants');
+  });
+
   it('drops the bag entirely when the scope key was all it held', () => {
     const built = rebuildAuditEvent(
       row({ attributes: JSON.stringify({ scope_key: 'github.com/acme/api' }) }),

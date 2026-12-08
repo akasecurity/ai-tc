@@ -249,6 +249,11 @@ export interface DataGateway {
   // root, read the same way as the provider. A gateway without it leaves every
   // leaf's channel unset, which reads as 'unknown'.
   readSessionBilling?(sessionId: string): Promise<SessionBillingRead>;
+  // Merge `patch` onto a session root's stored attributes: each top-level key
+  // replaces the stored value, and a root that does not exist is left alone.
+  // LOCAL ONLY: the attached gateway writes the local store and neither sends
+  // the patch nor changes the root's delivery state.
+  mergeSessionAttributes?(sessionId: string, patch: Record<string, unknown>): Promise<void>;
   // Filter-facet values for the read surfaces, read from the small Inventory
   // dimension, never the audit fact.
   facets(): Promise<InventoryFacets>;

@@ -1,3 +1,13 @@
+import { COWORK_GRANTS_ATTRIBUTE } from '@akasecurity/schema';
+
+/**
+ * Attribute keys that describe this machine only and never leave it: the
+ * scope key (below) and the folders, connectors and tools a Cowork session was
+ * granted. Every path that sends a stored or stamped attributes bag strips
+ * these through `withoutLocalOnlyAttributes`.
+ */
+export const LOCAL_ONLY_ATTRIBUTES: readonly string[] = ['scope_key', COWORK_GRANTS_ATTRIBUTE];
+
 /**
  * The local scope key, kept off the wire.
  *
@@ -23,7 +33,7 @@
  */
 
 /**
- * `event` without `attributes.scope_key`.
+ * `event` without any `LOCAL_ONLY_ATTRIBUTES` member in `attributes`.
  *
  * NON-MUTATING. The caller's object is still what the local store holds and
  * what gets stamped delivered, so this returns a copy whenever it changes
@@ -31,7 +41,7 @@
  * untouched, which is what keeps an unstamped row byte-identical. That covers
  * an empty bag a producer wrote (`attributes: {}`) too.
  *
- * When the key was the bag's ONLY member, the bag goes too rather than leaving
+ * When the removed keys were the bag's ONLY members, the bag goes too rather than leaving
  * `attributes: {}` behind. A producer that stamps a bare row (an
  * attribute-less session stub) must forward exactly what it forwarded before
  * it stamped.
@@ -39,13 +49,16 @@
  * Any value under the name is dropped, string or not. It is the member that is
  * local, not a well-formed value of it.
  */
-export function withoutScopeKey<T extends { attributes?: Record<string, unknown> | undefined }>(
-  event: T,
-): T {
+export function withoutLocalOnlyAttributes<
+  T extends { attributes?: Record<string, unknown> | undefined },
+>(event: T): T {
   const attributes = event.attributes;
-  if (attributes == null || !Object.hasOwn(attributes, 'scope_key')) return event;
-  const rest: Record<string, unknown> = { ...attributes };
-  delete rest.scope_key;
+  if (attributes == null || !LOCAL_ONLY_ATTRIBUTES.some((key) => Object.hasOwn(attributes, key))) {
+    return event;
+  }
+  const rest: Record<string, unknown> = Object.fromEntries(
+    Object.entries(attributes).filter(([key]) => !LOCAL_ONLY_ATTRIBUTES.includes(key)),
+  );
   if (Object.keys(rest).length > 0) return { ...event, attributes: rest };
   const bare = { ...event };
   delete bare.attributes;

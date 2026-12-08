@@ -21,6 +21,13 @@ export { claudeAvailable, installClaudePlugin, updateClaudePlugin } from './clau
 export type { CliPluginBin, CliPluginManager } from './cli-plugin-manager.ts';
 export { createCliPluginManager, hostCliVersion, versionTokenFrom } from './cli-plugin-manager.ts';
 export { codexAvailable, installCodexPlugin, updateCodexPlugin } from './codex-plugin.ts';
+export type { CoworkRunResult } from './cowork-last-run.ts';
+export {
+  COWORK_LAST_RUN_FILE,
+  coworkLastRunOf,
+  readCoworkLastRun,
+  writeCoworkLastRun,
+} from './cowork-last-run.ts';
 export type {
   CoworkDisableResult,
   CoworkJobInstall,

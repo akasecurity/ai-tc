@@ -30,3 +30,27 @@ export type CoworkGrants = z.infer<typeof CoworkGrants>;
 
 /** Event attribute key under which a session's CoworkGrants are stored. */
 export const COWORK_GRANTS_ATTRIBUTE = 'cowork_grants';
+
+/** Why a Cowork import run imported nothing. */
+export const CoworkSkipReason = z.enum(['no-cowork', 'locked', 'throttled', 'disabled', 'error']);
+export type CoworkSkipReason = z.infer<typeof CoworkSkipReason>;
+
+/**
+ * The outcome of the last scheduled Cowork import, as its marker file under the
+ * AKA data directory records it: when it ran, and either what it imported or
+ * why it imported nothing.
+ */
+export const CoworkLastRun = z.discriminatedUnion('status', [
+  z.object({
+    status: z.literal('imported'),
+    at: z.iso.datetime(),
+    sessions: z.number().int().nonnegative(),
+    findings: z.number().int().nonnegative(),
+  }),
+  z.object({
+    status: z.literal('skipped'),
+    at: z.iso.datetime(),
+    reason: CoworkSkipReason,
+  }),
+]);
+export type CoworkLastRun = z.infer<typeof CoworkLastRun>;

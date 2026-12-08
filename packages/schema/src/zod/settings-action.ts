@@ -14,6 +14,7 @@
 import * as z from 'zod';
 
 import { AttachmentMode, printable } from './control-plane.ts';
+import { CoworkLastRun } from './cowork.ts';
 
 // Deliberately NOT `.strict()`, for the reason exception-action.ts gives: an
 // unknown key from a newer client must not refuse a save over a field this
@@ -161,12 +162,14 @@ export type SetCoworkImportInput = z.infer<typeof SetCoworkImportInput>;
 /**
  * What the Settings page shows for the Cowork import: the setting on file,
  * whether this machine can run its background job (macOS, with Cowork sessions
- * present), and whether that job is installed.
+ * present), whether that job is installed, and the job's last run (null before
+ * its first).
  */
 export const CoworkImportToggle = z.object({
   value: z.enum(['on', 'off']),
   applies: z.boolean(),
   installed: z.boolean(),
+  lastRun: CoworkLastRun.nullable(),
 });
 export type CoworkImportToggle = z.infer<typeof CoworkImportToggle>;
 

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+import { readCoworkLastRun } from '@akasecurity/local-ops';
 import { readEffectiveSettings } from '@akasecurity/persistence';
 import type { CoworkImportResult } from '@akasecurity/plugin-runtime';
 import { coworkRoot } from '@akasecurity/plugin-runtime';
@@ -166,6 +167,59 @@ describe('aka cowork import', () => {
       expect(uninstall).not.toHaveBeenCalled();
     },
   );
+
+  describe('the last-run marker', () => {
+    const AT = new Date('2026-12-08T10:00:00.000Z');
+    const dataDir = (): string => join(base, 'data');
+    beforeEach(() => {
+      mkdirSync(dataDir(), { recursive: true });
+    });
+
+    it('records what a scheduled run imported', async () => {
+      const { deps } = fakes({ now: () => AT });
+      await runCowork(argv('import', '--scheduled'), deps);
+      expect(readCoworkLastRun(dataDir())).toEqual({
+        status: 'imported',
+        at: AT.toISOString(),
+        sessions: 3,
+        findings: 2,
+      });
+    });
+
+    it.each(['locked', 'throttled', 'error', 'disabled', 'no-cowork'] as const)(
+      'records a scheduled run skipped as %s',
+      async (reason) => {
+        const { deps } = fakes({
+          now: () => AT,
+          importCowork: vi.fn(() => Promise.resolve({ status: 'skipped', reason } as const)),
+        });
+        await runCowork(argv('import', '--scheduled'), deps);
+        expect(readCoworkLastRun(dataDir())).toEqual({
+          status: 'skipped',
+          at: AT.toISOString(),
+          reason,
+        });
+      },
+    );
+
+    it('records a scheduled run that threw as an error, and still throws', async () => {
+      const { deps } = fakes({
+        now: () => AT,
+        importCowork: vi.fn(() => Promise.reject(new Error('boom'))),
+      });
+      await expect(runCowork(argv('import', '--scheduled'), deps)).rejects.toThrow('boom');
+      expect(readCoworkLastRun(dataDir())).toEqual({
+        status: 'skipped',
+        at: AT.toISOString(),
+        reason: 'error',
+      });
+    });
+
+    it('records nothing for a manual run', async () => {
+      await runCowork(argv('import'), fakes({ now: () => AT }).deps);
+      expect(readCoworkLastRun(dataDir())).toBeNull();
+    });
+  });
 
   it('prints the skip reason', async () => {
     const { deps } = fakes({

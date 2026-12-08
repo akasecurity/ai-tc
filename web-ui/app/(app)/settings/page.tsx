@@ -9,6 +9,7 @@ import {
 import {
   coworkJobApplies,
   coworkJobInstalled,
+  readCoworkLastRun,
   readEnrollmentOverview,
 } from '@akasecurity/local-ops';
 import {
@@ -70,12 +71,13 @@ export default async function SettingsPage() {
   const webChatWithheld = webChatWithholding(settingsDir(), settings);
   // Mode, answer and reason only; the credential stays on the server.
   const sightingSharing = readSightingSharing();
-  // The setting on file, whether this machine can run its background job, and
-  // whether that job is installed for this home.
+  // The setting on file, whether this machine can run its background job,
+  // whether that job is installed for this home, and its last run.
   const coworkImport = {
     value: settings.coworkImport,
     applies: coworkJobApplies(),
     installed: coworkJobInstalled(defaultDataDir()),
+    lastRun: readCoworkLastRun(dataDir()),
   };
   const renderedAt = renderInstant();
   // NULL ON A STANDALONE MACHINE, and then nothing is rendered at all. The
@@ -152,7 +154,7 @@ export default async function SettingsPage() {
         <EnrollmentClient overview={enrollment} />
       </SettingsSection>
       <SightingSharingPanel state={sightingSharing} />
-      <CoworkImportPanel state={coworkImport} />
+      <CoworkImportPanel state={coworkImport} renderedAt={renderedAt} locale={locale} />
       {sync !== null && (
         <SettingsSection id="sync">
           <SettingsSectionHeader

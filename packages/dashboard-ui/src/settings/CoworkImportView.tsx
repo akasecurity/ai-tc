@@ -1,8 +1,10 @@
 'use client';
 
-import type { CoworkImportToggle } from '@akasecurity/schema';
+import type { CoworkImportToggle, CoworkLastRun, CoworkSkipReason } from '@akasecurity/schema';
 import { Button, Switch } from '@akasecurity/ui-kit';
 
+import { formatNumber } from '../lib/numberFormat.ts';
+import { relativeTime } from '../lib/relativeTime.ts';
 import { SettingsSectionHeader, settingsSectionLabel } from './SettingsSections.tsx';
 
 export const COWORK_IMPORT_LABEL = 'Import Claude Desktop Cowork sessions';
@@ -17,11 +19,33 @@ export const COWORK_JOB_MISSING_NOTE =
   'Background job not installed, so nothing is imported on schedule. ' +
   'Reinstall it, or turn the import off and on again.';
 
+const SKIP_REASON_TEXT: Record<CoworkSkipReason, string> = {
+  error: 'the AKA store or its data directory could not be opened or written',
+  locked: 'another Cowork import was running',
+  throttled: 'a Cowork import had just run',
+  disabled: 'the import was off',
+  'no-cowork': 'no Cowork sessions were found',
+};
+
+/** The sentence the row shows for the background job's last run. */
+export function coworkLastRunText(run: CoworkLastRun, renderedAt: number, locale: string): string {
+  const when = relativeTime(run.at, renderedAt);
+  if (run.status === 'imported') {
+    const noun = run.sessions === 1 ? 'session' : 'sessions';
+    return `Last run: imported ${formatNumber(run.sessions, locale)} ${noun}, ${when}`;
+  }
+  const verb = run.reason === 'error' ? 'failed' : 'skipped';
+  return `Last run ${verb}: ${SKIP_REASON_TEXT[run.reason]} (${when})`;
+}
+
 export interface CoworkImportViewProps {
   state: CoworkImportToggle;
   onChange: (value: 'on' | 'off') => void;
   busy?: boolean | undefined;
   error?: string | null | undefined;
+  /** The instant the last run's age is measured from. */
+  renderedAt: number;
+  locale: string;
 }
 
 /**
@@ -29,9 +53,16 @@ export interface CoworkImportViewProps {
  * scheduled job on or off. Where the job cannot run the reason is shown and the
  * switch cannot turn the import on, though an import already on can be turned
  * off. An import that is on with no job installed says so, beside a reinstall
- * that turns it on again.
+ * that turns it on again. The job's last run, once there is one, is shown below.
  */
-export function CoworkImportView({ state, onChange, busy, error }: CoworkImportViewProps) {
+export function CoworkImportView({
+  state,
+  onChange,
+  busy,
+  error,
+  renderedAt,
+  locale,
+}: CoworkImportViewProps) {
   const labelId = 'cowork-import-label';
   const descriptionId = 'cowork-import-description';
   return (
@@ -57,6 +88,15 @@ export function CoworkImportView({ state, onChange, busy, error }: CoworkImportV
             aria-describedby={descriptionId}
           />
         </div>
+        {state.lastRun !== null && (
+          <p
+            className={`mt-2 text-xs ${failedRun(state.lastRun) ? 'text-sev-high-ink' : 'text-text-3'}`}
+            data-slot="cowork-import-last-run"
+            data-failed={failedRun(state.lastRun) ? 'true' : undefined}
+          >
+            {coworkLastRunText(state.lastRun, renderedAt, locale)}
+          </p>
+        )}
         {!state.applies && (
           <p className="mt-3 text-xs text-text-3" data-slot="cowork-import-unavailable">
             {COWORK_IMPORT_UNAVAILABLE_NOTE}
@@ -87,4 +127,8 @@ export function CoworkImportView({ state, onChange, busy, error }: CoworkImportV
       </div>
     </section>
   );
+}
+
+function failedRun(run: CoworkLastRun): boolean {
+  return run.status === 'skipped' && run.reason === 'error';
 }

@@ -7,10 +7,12 @@ import {
   cliVersion,
   coworkJobApplies,
   coworkJobBase,
+  coworkLastRunOf,
   disableCoworkImport,
   enableCoworkImport,
   installCoworkImport,
   uninstallCoworkImport,
+  writeCoworkLastRun,
 } from '@akasecurity/local-ops';
 import { readEffectiveSettings, readManagedSettings } from '@akasecurity/persistence';
 import type { CoworkImportResult } from '@akasecurity/plugin-runtime';
@@ -44,6 +46,8 @@ export interface CoworkDeps {
   uninstall?: ((base: string) => boolean) | undefined;
   /** The CLI's own version; `null` when unknown. Default: read from its package.json. */
   version?: string | null | undefined;
+  /** The clock a scheduled run's last-run marker is stamped with. Default: the system clock. */
+  now?: (() => Date) | undefined;
 }
 
 export { coworkJobBase };
@@ -201,7 +205,19 @@ export async function runCowork(argv: string[], deps: CoworkDeps = {}): Promise<
 
   if (verb === 'import') {
     const scheduled = values.scheduled === true;
-    const { result } = await importNow(base, deps, { manual: !scheduled });
+    // A scheduled run records its outcome for the dashboard, a run that threw
+    // as an error.
+    const record = (run: Parameters<typeof coworkLastRunOf>[0]): void => {
+      if (scheduled) writeCoworkLastRun(dataDir(base), coworkLastRunOf(run, (deps.now ?? now)()));
+    };
+    let result: CoworkImportResult;
+    try {
+      ({ result } = await importNow(base, deps, { manual: !scheduled }));
+    } catch (error) {
+      record({ status: 'skipped', reason: 'error' });
+      throw error;
+    }
+    record(result);
     report(result, base, !scheduled);
     if (scheduled && jobIsObsolete(result)) {
       (deps.uninstall ?? uninstallCoworkImport)(coworkJobBase(base));
@@ -230,6 +246,10 @@ export async function runCowork(argv: string[], deps: CoworkDeps = {}): Promise<
   }
   if (failed.uninstall !== undefined) throw failed.uninstall.error;
   process.stdout.write('Cowork import disabled.\n');
+}
+
+function now(): Date {
+  return new Date();
 }
 
 function messageOf(error: unknown): string {

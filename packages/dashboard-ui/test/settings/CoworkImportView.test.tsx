@@ -9,6 +9,7 @@ import {
   COWORK_IMPORT_LABEL,
   COWORK_IMPORT_UNAVAILABLE_NOTE,
   COWORK_JOB_MISSING_NOTE,
+  coworkLastRunText,
   CoworkImportView,
 } from '../../src/settings/CoworkImportView.tsx';
 import {
@@ -22,11 +23,23 @@ const state = (over: Partial<CoworkImportToggle> = {}): CoworkImportToggle => ({
   value: 'on',
   applies: true,
   installed: true,
+  lastRun: null,
   ...over,
 });
 
+const NOW = Date.parse('2026-12-08T12:00:00.000Z');
+const TWO_HOURS_AGO = '2026-12-08T10:00:00.000Z';
+
 const html = (s: CoworkImportToggle, error?: string): string =>
-  renderToStaticMarkup(<CoworkImportView state={s} onChange={() => undefined} error={error} />);
+  renderToStaticMarkup(
+    <CoworkImportView
+      state={s}
+      onChange={() => undefined}
+      error={error}
+      renderedAt={NOW}
+      locale="en-US"
+    />,
+  );
 
 const switchOf = (markup: string): string =>
   /<button[^>]*role="switch"[^>]*>/.exec(markup)?.[0] ?? '';
@@ -64,7 +77,13 @@ describe('CoworkImportView', () => {
 
   it('is disabled while a save is in flight', () => {
     const markup = renderToStaticMarkup(
-      <CoworkImportView state={state({ applies: false })} onChange={() => undefined} busy />,
+      <CoworkImportView
+        state={state({ applies: false })}
+        onChange={() => undefined}
+        busy
+        renderedAt={NOW}
+        locale="en-US"
+      />,
     );
     expect(switchOf(markup)).toContain(' disabled=""');
   });
@@ -84,6 +103,54 @@ describe('CoworkImportView', () => {
     const markup = html(s);
     expect(markup).not.toContain(COWORK_JOB_MISSING_NOTE);
     expect(markup).not.toContain('data-slot="cowork-import-reinstall"');
+  });
+
+  it('says nothing of a last run before the first', () => {
+    expect(html(state())).not.toContain('data-slot="cowork-import-last-run"');
+  });
+
+  it('shows what the last run imported, and when', () => {
+    const markup = html(
+      state({ lastRun: { status: 'imported', at: TWO_HOURS_AGO, sessions: 1234, findings: 2 } }),
+    );
+    expect(markup).toContain('data-slot="cowork-import-last-run"');
+    expect(markup).toContain('Last run: imported 1,234 sessions, 2 hours ago');
+  });
+
+  it.each([
+    [
+      { status: 'imported', at: TWO_HOURS_AGO, sessions: 1, findings: 0 },
+      'Last run: imported 1 session, 2 hours ago',
+    ],
+    [
+      { status: 'skipped', at: TWO_HOURS_AGO, reason: 'error' },
+      'Last run failed: the AKA store or its data directory could not be opened or written (2 hours ago)',
+    ],
+    [
+      { status: 'skipped', at: TWO_HOURS_AGO, reason: 'locked' },
+      'Last run skipped: another Cowork import was running (2 hours ago)',
+    ],
+    [
+      { status: 'skipped', at: TWO_HOURS_AGO, reason: 'throttled' },
+      'Last run skipped: a Cowork import had just run (2 hours ago)',
+    ],
+    [
+      { status: 'skipped', at: TWO_HOURS_AGO, reason: 'disabled' },
+      'Last run skipped: the import was off (2 hours ago)',
+    ],
+    [
+      { status: 'skipped', at: TWO_HOURS_AGO, reason: 'no-cowork' },
+      'Last run skipped: no Cowork sessions were found (2 hours ago)',
+    ],
+  ] as const)('words the last run %j', (run, text) => {
+    expect(coworkLastRunText(run, NOW, 'en-US')).toBe(text);
+  });
+
+  it('marks a failed last run as an alert-toned line', () => {
+    const markup = html(
+      state({ lastRun: { status: 'skipped', at: TWO_HOURS_AGO, reason: 'error' } }),
+    );
+    expect(markup).toMatch(/data-slot="cowork-import-last-run"[^>]*data-failed="true"/);
   });
 
   it('shows an error the save returned', () => {
@@ -106,7 +173,12 @@ describe('CoworkImportView interaction', () => {
     for (const value of ['on', 'off'] as const) {
       renderRoot(
         mounted.root,
-        <CoworkImportView state={state({ value })} onChange={(v) => sent.push(v)} />,
+        <CoworkImportView
+          state={state({ value })}
+          onChange={(v) => sent.push(v)}
+          renderedAt={NOW}
+          locale="en-US"
+        />,
       );
       const button = mounted.host.querySelector<HTMLButtonElement>('[role="switch"]');
       act(() => {
@@ -121,7 +193,12 @@ describe('CoworkImportView interaction', () => {
     mounted = mountRoot();
     renderRoot(
       mounted.root,
-      <CoworkImportView state={state({ installed: false })} onChange={(v) => sent.push(v)} />,
+      <CoworkImportView
+        state={state({ installed: false })}
+        onChange={(v) => sent.push(v)}
+        renderedAt={NOW}
+        locale="en-US"
+      />,
     );
     const button = mounted.host.querySelector<HTMLButtonElement>(
       '[data-slot="cowork-import-reinstall"]',

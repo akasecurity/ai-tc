@@ -459,6 +459,7 @@ export {
   COWORK_JOB_MISSING_NOTE,
   CoworkImportView,
   type CoworkImportViewProps,
+  coworkLastRunText,
 } from './settings/CoworkImportView.tsx';
 export {
   ENROLLMENT_GOVERNED_NOTICE,

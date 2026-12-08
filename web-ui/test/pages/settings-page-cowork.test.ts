@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import type * as NodeOs from 'node:os';
 import { join } from 'node:path';
 
-import { coworkImportLabel, coworkJobBase } from '@akasecurity/local-ops';
+import { coworkImportLabel, coworkJobBase, writeCoworkLastRun } from '@akasecurity/local-ops';
 import { applyOnboarding } from '@akasecurity/persistence';
 import { coworkRoot } from '@akasecurity/plugin-sdk';
 import type { CoworkImportToggle } from '@akasecurity/schema';
@@ -35,7 +35,12 @@ async function coworkState(): Promise<CoworkImportToggle> {
 
 describe('the settings route — Cowork import', () => {
   it('hands the panel the default setting, not applying and with no job, on a fresh machine', async () => {
-    expect(await coworkState()).toEqual({ value: 'on', applies: false, installed: false });
+    expect(await coworkState()).toEqual({
+      value: 'on',
+      applies: false,
+      installed: false,
+      lastRun: null,
+    });
   });
 
   it("hands the panel the job's state: installed once its plist is in place on macOS", async () => {
@@ -53,6 +58,15 @@ describe('the settings route — Cowork import', () => {
       value: 'off',
       applies: process.platform === 'darwin',
       installed: false,
+      lastRun: null,
     });
+  });
+
+  it("hands the panel the job's last run as its marker records it", async () => {
+    const data = join(osHome.dir, '.aka', 'data');
+    mkdirSync(data, { recursive: true });
+    const run = { status: 'skipped', at: '2026-12-08T10:00:00.000Z', reason: 'locked' } as const;
+    writeCoworkLastRun(data, run);
+    expect((await coworkState()).lastRun).toEqual(run);
   });
 });

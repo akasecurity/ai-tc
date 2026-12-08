@@ -7,13 +7,24 @@ import { useState, useTransition } from 'react';
 import { setCoworkImport } from './actions';
 
 /** The background Cowork import row and its switch. */
-export function CoworkImportPanel({ state }: { state: CoworkImportToggle }) {
+export function CoworkImportPanel({
+  state,
+  renderedAt,
+  locale,
+}: {
+  state: CoworkImportToggle;
+  /** The instant the page was rendered at; the last run's age is measured from it. */
+  renderedAt: number;
+  locale: string;
+}) {
   const [error, setError] = useState<string | null>(null);
   const [busy, startTransition] = useTransition();
   return (
     <SettingsSection id="cowork">
       <CoworkImportView
         state={state}
+        renderedAt={renderedAt}
+        locale={locale}
         busy={busy}
         error={error}
         onChange={(value) => {

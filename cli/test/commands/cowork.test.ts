@@ -78,8 +78,31 @@ describe('aka cowork import', () => {
     expect(importCowork).toHaveBeenCalledWith(
       expect.objectContaining({ home: userHome, throttleMs: 0, ignoreDisabled: true }),
     );
-    expect(out(stdout)).toContain('Imported 3 Cowork sessions (12 tool calls, 2 findings).');
+    expect(out(stdout)).toContain(
+      'Imported 3 Cowork sessions (12 tool calls, 2 findings; 0 unchanged, 0 skipped).',
+    );
     expect(install).toHaveBeenCalledWith(coworkJobBase(base));
+  });
+
+  it('prints the unchanged and skipped counts', async () => {
+    const { deps } = fakes({
+      importCowork: vi.fn(() =>
+        Promise.resolve({ ...IMPORTED, sessions: 2, unchanged: 3, skipped: 1 }),
+      ),
+    });
+    await runCowork(argv('import'), deps);
+    expect(out(stdout)).toContain('Imported 2 Cowork sessions');
+    expect(out(stdout)).toContain('3 unchanged, 1 skipped');
+    expect(out(stdout)).not.toContain('full history access');
+  });
+
+  it('explains full history access when every session was skipped', async () => {
+    const { deps } = fakes({
+      importCowork: vi.fn(() => Promise.resolve({ ...IMPORTED, sessions: 0, skipped: 4 })),
+    });
+    await runCowork(argv('import'), deps);
+    expect(out(stdout)).toContain('0 unchanged, 4 skipped');
+    expect(out(stdout)).toContain('before AKA was set up need full history access');
   });
 
   it('a scheduled run uses the default throttle, honours the setting, and never installs', async () => {
@@ -144,6 +167,16 @@ describe('aka cowork enable and disable', () => {
     expect(uninstall).toHaveBeenCalledWith(coworkJobBase(base));
     expect(install).not.toHaveBeenCalled();
     expect(out(stdout)).toMatch(/disabled/i);
+  });
+
+  it('disable uninstalls the job even when the settings write fails, and reports the failure', async () => {
+    const uninstall = vi.fn();
+    const settingsDir = join(base, 'settings');
+    mkdirSync(settingsDir, { recursive: true });
+    mkdirSync(join(settingsDir, 'settings.json'));
+    const { deps } = fakes({ uninstall });
+    await expect(runCowork(argv('disable'), deps)).rejects.toThrow();
+    expect(uninstall).toHaveBeenCalledWith(coworkJobBase(base));
   });
 
   it('enable writes on to settings.json and installs the job', async () => {

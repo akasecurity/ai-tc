@@ -108,8 +108,14 @@ function report(result: CoworkImportResult, manual: boolean): void {
     process.stdout.write(
       `Imported ${plural(result.sessions, 'Cowork session', 'Cowork sessions')} ` +
         `(${plural(result.toolCalls, 'tool call', 'tool calls')}, ` +
-        `${plural(result.findings, 'finding', 'findings')}).\n`,
+        `${plural(result.findings, 'finding', 'findings')}; ` +
+        `${String(result.unchanged)} unchanged, ${String(result.skipped)} skipped).\n`,
     );
+    if (result.sessions === 0 && result.unchanged === 0 && result.skipped > 0) {
+      process.stdout.write(
+        'Every session was skipped. Sessions from before AKA was set up need full history access.\n',
+      );
+    }
     return;
   }
   if (result.reason === 'error') {
@@ -172,7 +178,10 @@ export async function runCowork(argv: string[], deps: CoworkDeps = {}): Promise<
     process.stdout.write('Cowork import enabled.\n');
     return;
   }
-  setCoworkImport(base, 'off', deps);
-  (deps.uninstall ?? uninstallCoworkImport)(coworkJobBase(base));
+  try {
+    (deps.uninstall ?? uninstallCoworkImport)(coworkJobBase(base));
+  } finally {
+    setCoworkImport(base, 'off', deps);
+  }
   process.stdout.write('Cowork import disabled.\n');
 }

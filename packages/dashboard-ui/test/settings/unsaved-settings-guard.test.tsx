@@ -179,3 +179,54 @@ describe('Back or Forward away from Settings', () => {
     expect(dialog()).toBeNull();
   });
 });
+
+describe('a second exit while the dialog is open', () => {
+  it('is held without replacing the link the user is answering about', () => {
+    edit();
+    clickLink();
+    traverseTo('/elsewhere');
+    expect(routerPop).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe('/settings');
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    act(() => {
+      button(LEAVE_UNSAVED_LEAVE).click();
+    });
+    expect(back).not.toHaveBeenCalled();
+    expect(routerClick).toHaveBeenCalledOnce();
+    expect(routerClick.mock.calls[0]?.[0]).toMatchObject({ target: link });
+  });
+});
+
+describe('a choice to leave that is never carried out', () => {
+  it('lets no later link through when the replayed click goes nowhere', () => {
+    edit();
+    clickLink();
+    // The link is re-rendered out of the page before the user answers.
+    link.remove();
+    act(() => {
+      button(LEAVE_UNSAVED_LEAVE).click();
+    });
+    expect(routerClick).not.toHaveBeenCalled();
+    document.body.append(link);
+    expect(clickLink().defaultPrevented).toBe(true);
+    expect(dialog()).not.toBeNull();
+  });
+
+  it('lets no later Back through when the step back never arrives', () => {
+    edit();
+    traverseTo('/findings');
+    vi.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    vi.useFakeTimers();
+    act(() => {
+      button(LEAVE_UNSAVED_LEAVE).click();
+    });
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    vi.useRealTimers();
+    traverseTo('/findings');
+    expect(routerPop).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe('/settings');
+    expect(dialog()).not.toBeNull();
+  });
+});

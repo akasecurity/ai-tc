@@ -35,6 +35,9 @@ export function leaveUnsavedDescription(sections: readonly SettingsSectionId[]):
 
 const NOTHING: readonly SettingsSectionId[] = [];
 
+/** How long the history step that carries out a choice to leave may take to arrive. */
+const STEP_WINDOW_MS = 1000;
+
 /** Whether a click is one the router would turn into a page change in this tab. */
 function routedLink(event: MouseEvent): HTMLAnchorElement | null {
   if (
@@ -63,16 +66,19 @@ const samePage = (a: URL, b: URL): boolean => a.pathname === b.pathname && a.sea
  * never asks for them.
  *
  * Mounted in the app shell, above the routed page, because a page change
- * unmounts the settings form before it could act. Both listeners run in the
- * capture phase, ahead of the router's own, and hold the change until the user
- * answers:
+ * unmounts the settings form before it could act. Both listeners run ahead of
+ * the router's own: the click listener because it captures at the document,
+ * the history listener because this component's effect registers it before the
+ * router's (a descendant's effects run first, and at the window listeners run
+ * in registration order). Each holds the change until the user answers:
  *
  *   a link click is stopped, and clicked again once the user chooses to leave;
  *   a history step is stopped and the Settings address pushed back, so the
  *   address and the page shown agree, then stepped back over once they leave.
  *
- * A change that stays on Settings (another section of it) keeps every answer
- * and is let through. Reloading or closing the tab unloads the page, where only
+ * While the dialog is open, a further exit is held as well but does not replace
+ * the one the user is answering about. A change that stays on Settings (another
+ * section of it) keeps every answer and is let through. Reloading or closing the tab unloads the page, where only
  * the browser's own prompt is allowed; the settings form asks for that.
  */
 export function UnsavedSettingsGuard() {
@@ -85,9 +91,19 @@ export function UnsavedSettingsGuard() {
   );
 
   useEffect(() => {
-    // Set while the user's own choice to leave is carried out, so the listener
-    // that sees that click or history step lets it through, once.
-    let leaving = false;
+    // Set only while the user's own choice to leave a link is replayed: the
+    // replayed click is dispatched synchronously inside `link.click()`.
+    let replaying = false;
+    // Armed while the history step that carries out the user's choice to leave
+    // is on its way. That step is let through once; a step after it, or one
+    // arriving after the window closes, is asked about.
+    let stepping: ReturnType<typeof setTimeout> | null = null;
+    const disarm = (): boolean => {
+      if (stepping === null) return false;
+      clearTimeout(stepping);
+      stepping = null;
+      return true;
+    };
     // Where Settings was when an answer was last edited or a section chosen:
     // the place a held history step returns to.
     let settings: { href: string; state: unknown } | null = null;
@@ -99,18 +115,14 @@ export function UnsavedSettingsGuard() {
     const stopListening = onUnsavedSettingsChange(remember);
 
     const ask = (leave: () => void): void => {
-      leaveRef.current = () => {
-        leaving = true;
-        leave();
-      };
+      // The dialog already asks about an exit the user started first.
+      if (leaveRef.current !== null) return;
+      leaveRef.current = leave;
       setOpen(true);
     };
 
     const click = (event: MouseEvent): void => {
-      if (leaving) {
-        leaving = false;
-        return;
-      }
+      if (replaying) return;
       if (!hasUnsavedSettings()) return;
       const link = routedLink(event);
       if (link === null) return;
@@ -121,15 +133,17 @@ export function UnsavedSettingsGuard() {
       event.preventDefault();
       event.stopPropagation();
       ask(() => {
-        link.click();
+        replaying = true;
+        try {
+          link.click();
+        } finally {
+          replaying = false;
+        }
       });
     };
 
     const traverse = (event: PopStateEvent): void => {
-      if (leaving) {
-        leaving = false;
-        return;
-      }
+      if (disarm()) return;
       if (settings === null || !hasUnsavedSettings()) return;
       const from = new URL(settings.href);
       if (samePage(from, new URL(window.location.href))) {
@@ -137,9 +151,16 @@ export function UnsavedSettingsGuard() {
         return;
       }
       event.stopImmediatePropagation();
+      // The state pushed back is the router's own entry state for Settings, so
+      // the router's patched `pushState` leaves its tree alone and the page
+      // shown stays Settings. A state the router did not write would make it
+      // restore or reload instead.
       window.history.pushState(settings.state, '', settings.href);
       ask(() => {
         // The entry just pushed sits directly after the one the user asked for.
+        stepping = setTimeout(() => {
+          stepping = null;
+        }, STEP_WINDOW_MS);
         window.history.back();
       });
     };
@@ -148,6 +169,7 @@ export function UnsavedSettingsGuard() {
     window.addEventListener('popstate', traverse, true);
     window.addEventListener('hashchange', remember);
     return () => {
+      disarm();
       stopListening();
       document.removeEventListener('click', click, true);
       window.removeEventListener('popstate', traverse, true);

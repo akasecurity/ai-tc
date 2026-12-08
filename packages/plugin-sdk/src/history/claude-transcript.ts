@@ -16,6 +16,8 @@ import { credentialOrgOf } from '../account/index.ts';
 
 export type { TailRead } from './tail-read.ts';
 export { readTail } from './tail-read.ts';
+export type { ToolCallInputOptions } from './transcript-rows.ts';
+export { llmCallAttributes, toolCallInput } from './transcript-rows.ts';
 
 // One scannable unit pulled from a transcript. `occurredAt` is the record's own
 // ISO timestamp so a recorded finding lands on the timeline when it really

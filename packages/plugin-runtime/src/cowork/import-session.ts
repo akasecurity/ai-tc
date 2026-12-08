@@ -6,12 +6,10 @@ import {
   providerFromModelId,
   resolveInventoryContext,
   resolveRepoNwo,
-  scanText,
   scopeKeyMemo,
   sessionCommitEvents,
   sessionRootScopeKey,
   toolCallScopeKey,
-  truncateTarget,
   withBilling,
 } from '@akasecurity/plugin-sdk';
 import type {
@@ -21,19 +19,14 @@ import type {
 } from '@akasecurity/plugin-sdk/claude-transcript';
 import {
   isShellTool,
+  llmCallAttributes,
   parseTranscript,
   parseTranscriptToolCalls,
   parseTranscriptUsage,
   readTail,
+  toolCallInput,
 } from '@akasecurity/plugin-sdk/claude-transcript';
-import type {
-  AuditEventInput,
-  LlmCallAttributes,
-  LlmCallInput,
-  ToolCallAttributes,
-  ToolCallInput,
-  ToolCallInspectionInput,
-} from '@akasecurity/schema';
+import type { AuditEventInput, LlmCallInput, ToolCallInput } from '@akasecurity/schema';
 import {
   COWORK_GRANTS_ATTRIBUTE,
   CoworkGrants,
@@ -387,47 +380,6 @@ async function writeLlmCalls(
   return inputs.length;
 }
 
-function llmCallAttributes(
-  rec: AssistantUsageRecord,
-  provider: string,
-  runKey: string | undefined,
-  scopeKey: string | undefined,
-): LlmCallAttributes {
-  const usage = rec.usage;
-  const attrs: LlmCallAttributes = {
-    model: rec.model,
-    provider,
-    message_id: rec.messageId,
-    uuid: rec.uuid,
-  };
-  if (rec.parentUuid !== undefined) attrs.parent_uuid = rec.parentUuid;
-  if (runKey !== undefined) attrs.run_key = runKey;
-  const setNum = (key: string, value: unknown): void => {
-    if (typeof value === 'number' && Number.isFinite(value)) attrs[key] = value;
-  };
-  setNum('input_tokens', usage.input_tokens);
-  setNum('output_tokens', usage.output_tokens);
-  setNum('cache_creation_input_tokens', usage.cache_creation_input_tokens);
-  setNum('cache_read_input_tokens', usage.cache_read_input_tokens);
-  const cacheCreation = usage.cache_creation;
-  if (isRecord(cacheCreation)) {
-    setNum('ephemeral_1h_input_tokens', cacheCreation.ephemeral_1h_input_tokens);
-    setNum('ephemeral_5m_input_tokens', cacheCreation.ephemeral_5m_input_tokens);
-  }
-  const serverToolUse = usage.server_tool_use;
-  if (isRecord(serverToolUse)) {
-    setNum('web_search_requests', serverToolUse.web_search_requests);
-    setNum('web_fetch_requests', serverToolUse.web_fetch_requests);
-  }
-  if (typeof usage.service_tier === 'string') attrs.service_tier = usage.service_tier;
-  if (scopeKey !== undefined) attrs.scope_key = scopeKey;
-  return attrs;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
 async function policyRuleVersions(
   gateway: DataGateway,
 ): Promise<Record<string, string> | undefined> {
@@ -468,53 +420,13 @@ function buildToolCalls(
   keyOf: (tc: ToolCallRecord) => string | undefined,
 ): ToolCallInput[] {
   const runKey = runKeyOf(usage, seedPromptId);
-  return toolCalls.map((tc) => {
-    const attributes: ToolCallAttributes = { tool_name: tc.toolName, tool_use_id: tc.toolUseId };
-    let inspections: ToolCallInspectionInput[] = [];
-    if (tc.target !== undefined) {
-      // Mask the whole target first, then cap the masked value, so no secret is
-      // split by the cap.
-      const { masked, findings } = scanText(tc.target, ruleVersions, {
-        locate: true,
-        features: {},
-      });
-      if (masked !== '') attributes.target = truncateTarget(masked);
-      inspections = findings.map((f) => ({
-        ruleId: f.ruleId,
-        ruleName: f.ruleName,
-        ruleVersion: f.ruleVersion,
-        category: f.category,
-        severity: f.severity,
-        span: f.span,
-        maskedMatch: f.maskedMatch,
-        actionTaken: 'log',
-        confidence: f.confidence,
-        line: f.location.line,
-        col: f.location.col,
-        context: f.location.context,
-        ...(f.variableName === undefined ? {} : { variableName: f.variableName }),
-        ...(f.features === undefined ? {} : { features: f.features }),
-      }));
-    }
-    if (tc.isError !== undefined) attributes.is_error = tc.isError;
-    if (tc.inputSize !== undefined) attributes.input_size = tc.inputSize;
-    if (tc.outputSize !== undefined) attributes.output_size = tc.outputSize;
-    if (tc.uuid !== undefined) attributes.uuid = tc.uuid;
-    if (tc.parentUuid !== undefined) attributes.parent_uuid = tc.parentUuid;
-    const key = runKey(tc.parentUuid);
-    if (key !== undefined) attributes.run_key = key;
-    const scopeKey = keyOf(tc);
-    if (scopeKey !== undefined) attributes.scope_key = scopeKey;
-    return {
-      sessionId,
-      toolUseId: tc.toolUseId,
-      parentId: sessionId,
-      rootSessionId: sessionId,
-      startedAt: tc.occurredAt,
-      attributes,
-      inspections,
-    };
-  });
+  return toolCalls.map((tc) =>
+    toolCallInput(sessionId, tc, {
+      runKey: runKey(tc.parentUuid),
+      scopeKey: keyOf(tc),
+      ruleVersions,
+    }),
+  );
 }
 
 // The commits the session's shell commands made, read from each command's

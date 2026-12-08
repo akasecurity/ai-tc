@@ -71,6 +71,11 @@ export interface CoworkCursorFs {
   rename?: ((from: string, to: string) => void) | undefined;
 }
 
+// Publishes the written temporary file over the cursor.
+function publish(tmp: string, path: string): void {
+  renameSync(tmp, path);
+}
+
 /**
  * Writes a session's cursor, replacing the file whole. Best-effort: a failed
  * write leaves the previous cursor and no temporary file, and the next run
@@ -95,7 +100,7 @@ export function writeCoworkCursor(
     const path = cursorPath(dataDir, localId);
     tmp = `${path}.${String(process.pid)}.tmp`;
     writeFileSync(tmp, JSON.stringify(payload), { mode: DATA_FILE_MODE });
-    (fs.rename ?? renameSync)(tmp, path);
+    (fs.rename ?? publish)(tmp, path);
   } catch {
     // Best-effort: the next run resumes from the previous cursor.
     if (tmp !== undefined) {

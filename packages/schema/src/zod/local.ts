@@ -45,7 +45,7 @@ import { isWebAccountKey } from './web-account.ts';
 // modelJudgeConsent; v5 added the secret-vault fields (vaultConsent,
 // vaultKeyCustody, vaultInlineReveal); v6 added historySyncConsent; v7 added
 // redactFallback; v8 added bodyRetention and webChatCapture; v9 added
-// attachmentScope; v10 added sightingShareConsent; v11 added protectedPaths.
+// attachmentScope; v10 added sightingShareConsent; v11 added protectedPaths; v12 added coworkImport.
 // Nothing reads it, and nothing re-stamps it — the
 // `.default()` below only fills when the key is absent, and applyOnboarding's
 // merge preserves whatever an existing settings.json already carries. So an
@@ -53,7 +53,7 @@ import { isWebAccountKey } from './web-account.ts';
 // however often this is bumped. Every field added so far has been
 // optional/defaulted (backward compatible), which is why no migration has been
 // needed. Re-stamp this on write before relying on it to gate one.
-export const WORKSPACE_SETTINGS_SPEC_VERSION = 11;
+export const WORKSPACE_SETTINGS_SPEC_VERSION = 12;
 
 // The payload-shape version the /aka:setup model-judge sends to the model API.
 // Recorded alongside a user's modelJudgeConsent so a consent granted against an
@@ -893,6 +893,9 @@ export const WorkspaceSettings = z.object({
   // writes those back over it, so a malformed value must not cost every other
   // setting. Not a ManagedSettingKey.
   protectedPaths: ProtectedPaths.optional().catch(undefined),
+  // Whether Claude Desktop Cowork sessions are imported into the local store.
+  // On by default; 'off' stops the import. Not a ManagedSettingKey.
+  coworkImport: z.enum(['on', 'off']).default('on'),
 });
 export type WorkspaceSettings = z.infer<typeof WorkspaceSettings>;
 

@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+
+import { ActivitySession } from '../../src/zod/activity.ts';
+import { COWORK_GRANTS_ATTRIBUTE, CoworkGrants } from '../../src/zod/cowork.ts';
+import { WorkspaceSettings } from '../../src/zod/local.ts';
+
+const grants = {
+  folders: ['/Users/a/project'],
+  connectors: [{ name: 'Gmail', url: 'https://mcp.example.com/gmail' }, { name: 'Local' }],
+  allowedDomains: ['example.com'],
+  model: 'claude-sonnet-4-5',
+  title: 'Weekly report',
+  permissionMode: 'default',
+  tools: ['Read', 'Write'],
+  mcpServers: ['gmail'],
+  plugins: ['aka'],
+  observedAt: '2026-12-08T10:00:00.000Z',
+};
+
+describe('CoworkGrants', () => {
+  it('parses a full sample', () => {
+    expect(CoworkGrants.safeParse(grants).success).toBe(true);
+  });
+
+  it('parses with only the required fields', () => {
+    const { observedAt, folders, connectors, allowedDomains, tools, mcpServers, plugins } = grants;
+    const required = {
+      observedAt,
+      folders,
+      connectors,
+      allowedDomains,
+      tools,
+      mcpServers,
+      plugins,
+    };
+    expect(CoworkGrants.safeParse(required).success).toBe(true);
+  });
+
+  it('rejects an unknown key such as emailAddress', () => {
+    expect(CoworkGrants.safeParse({ ...grants, emailAddress: 'a@b.c' }).success).toBe(false);
+  });
+
+  it('rejects a non-ISO observedAt', () => {
+    expect(CoworkGrants.safeParse({ ...grants, observedAt: 'yesterday' }).success).toBe(false);
+  });
+
+  it('names the attribute key', () => {
+    expect(COWORK_GRANTS_ATTRIBUTE).toBe('cowork_grants');
+  });
+});
+
+describe('WorkspaceSettings.coworkImport', () => {
+  it('defaults to on', () => {
+    expect(WorkspaceSettings.parse({}).coworkImport).toBe('on');
+  });
+
+  it('accepts off and rejects other values', () => {
+    expect(WorkspaceSettings.parse({ coworkImport: 'off' }).coworkImport).toBe('off');
+    expect(WorkspaceSettings.safeParse({ coworkImport: 'maybe' }).success).toBe(false);
+  });
+});
+
+describe('ActivitySession.coworkGrants', () => {
+  it('is optional on the session shape', () => {
+    expect(ActivitySession.shape.coworkGrants.safeParse(undefined).success).toBe(true);
+    expect(ActivitySession.shape.coworkGrants.safeParse(grants).success).toBe(true);
+    expect(ActivitySession.shape.coworkGrants.safeParse({ ...grants, x: 1 }).success).toBe(false);
+  });
+});

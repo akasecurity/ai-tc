@@ -894,8 +894,9 @@ export const WorkspaceSettings = z.object({
   // setting. Not a ManagedSettingKey.
   protectedPaths: ProtectedPaths.optional().catch(undefined),
   // Whether Claude Desktop Cowork sessions are imported into the local store.
-  // On by default; 'off' stops the import. Not a ManagedSettingKey.
-  coworkImport: z.enum(['on', 'off']).default('on'),
+  // On by default; 'off' stops the import. A value that is neither reads as
+  // 'on' so it cannot fail the whole settings parse. Not a ManagedSettingKey.
+  coworkImport: z.enum(['on', 'off']).default('on').catch('on'),
 });
 export type WorkspaceSettings = z.infer<typeof WorkspaceSettings>;
 

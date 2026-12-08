@@ -54,9 +54,18 @@ describe('WorkspaceSettings.coworkImport', () => {
     expect(WorkspaceSettings.parse({}).coworkImport).toBe('on');
   });
 
-  it('accepts off and rejects other values', () => {
+  it('accepts off', () => {
     expect(WorkspaceSettings.parse({ coworkImport: 'off' }).coworkImport).toBe('off');
-    expect(WorkspaceSettings.safeParse({ coworkImport: 'maybe' }).success).toBe(false);
+  });
+
+  it('reads a bad value as on without failing the rest of the settings', () => {
+    const parsed = WorkspaceSettings.safeParse({
+      coworkImport: false,
+      historicalAccess: 'full',
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.coworkImport).toBe('on');
+    expect(parsed.data?.historicalAccess).toBe('full');
   });
 });
 

@@ -227,6 +227,33 @@ describe('installCoworkImport', () => {
     expect(installCoworkImport(BASE, deps)).toBe(true);
   });
 
+  it('reports a job launchd refused to load, and leaves no plist to look installed', () => {
+    const { deps, files, launchctlCalls } = harness({
+      runLaunchctl: (args) => {
+        launchctlCalls.push(args);
+        return args[0] !== 'bootstrap';
+      },
+    });
+    expect(installCoworkImport(BASE, deps)).toBe(false);
+    expect(files.has(PLIST_PATH)).toBe(false);
+    expect(launchctlCalls.map((call) => call[0])).toContain('bootstrap');
+  });
+
+  it('retries the load after launchd refused it once', () => {
+    let refuse = true;
+    const { deps, launchctlCalls } = harness({
+      runLaunchctl: (args) => {
+        launchctlCalls.push(args);
+        return !(refuse && args[0] === 'bootstrap');
+      },
+    });
+    expect(installCoworkImport(BASE, deps)).toBe(false);
+    refuse = false;
+    launchctlCalls.length = 0;
+    expect(installCoworkImport(BASE, deps)).toBe(true);
+    expect(launchctlCalls.map((call) => call[0])).toEqual(['bootout', 'bootstrap']);
+  });
+
   // Control characters, built from their codes: a newline, a tab, a bell, DEL.
   it.each([10, 9, 7, 127])('refuses a base holding control character %i', (code) => {
     const { deps, files, launchctlCalls } = harness();

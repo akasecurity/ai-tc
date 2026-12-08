@@ -323,14 +323,16 @@ export function installBackgroundSync(base: string, deps: BackgroundScheduleDeps
 
 /**
  * Write a LaunchAgent plist and (re)load it. Shared by every scheduled job, so
- * each gets the same idempotency and reload behaviour.
+ * each gets the same idempotency and reload behaviour. Returns false when
+ * launchd refused the bootstrap, and true when it loaded the job or the plist
+ * was already current.
  */
 function loadLaunchAgent(
   label: string,
   content: string,
   jobName: string,
   deps: BackgroundScheduleDeps,
-): void {
+): boolean {
   const path = plistPathFor(label, deps);
   // Content-based idempotency: a plist byte-identical to what would be
   // written is left alone and launchctl is not re-invoked. This can only
@@ -339,7 +341,7 @@ function loadLaunchAgent(
   // hand, or any future path that unloads without removing the file) is not
   // re-bootstrapped by a later re-attach until something else changes the
   // plist. Self-healing at next login, when launchd re-reads the directory.
-  if ((deps.readFile ?? defaultReadFile)(path) === content) return;
+  if ((deps.readFile ?? defaultReadFile)(path) === content) return true;
 
   (
     deps.mkdir ??
@@ -368,7 +370,18 @@ function loadLaunchAgent(
   // the only signal available to say so.
   if (!launchctl(['bootstrap', domain, path])) {
     process.stderr.write(`[aka] ${jobName}: launchctl bootstrap failed for ${label}\n`);
+    return false;
   }
+  return true;
+}
+
+function removePlist(path: string, deps: BackgroundScheduleDeps): void {
+  (
+    deps.removeFile ??
+    ((p: string) => {
+      rmSync(p, { force: true });
+    })
+  )(path);
 }
 
 /**
@@ -380,12 +393,7 @@ function loadLaunchAgent(
 function unloadLaunchAgent(label: string, deps: BackgroundScheduleDeps): void {
   const path = plistPathFor(label, deps);
   try {
-    (
-      deps.removeFile ??
-      ((p: string) => {
-        rmSync(p, { force: true });
-      })
-    )(path);
+    removePlist(path, deps);
   } finally {
     (deps.runLaunchctl ?? defaultRunLaunchctl)(['bootout', `${guiDomain()}/${label}`]);
   }
@@ -547,13 +555,16 @@ export function installCoworkImport(base: string, deps: BackgroundScheduleDeps =
       bootoutTarget: `${guiDomain()}/${label}`,
       plistPath: plistPathFor(label, deps),
     });
-    loadLaunchAgent(
+    const loaded = loadLaunchAgent(
       label,
       renderPlist(label, ['/bin/sh', '-c', script], COWORK_IMPORT_INTERVAL_SECONDS),
       'cowork-import',
       deps,
     );
-    return true;
+    // A plist launchd refused is removed, so it does not read as an installed
+    // job and the next install writes and loads it again.
+    if (!loaded) removePlist(plistPathFor(label, deps), deps);
+    return loaded;
   } catch {
     // Best-effort, like installBackgroundSync.
     return false;

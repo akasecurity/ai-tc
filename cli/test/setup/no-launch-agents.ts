@@ -8,6 +8,6 @@ import { vi } from 'vitest';
 // an install passes its own stand-in through the command's injected deps.
 vi.mock('@akasecurity/local-ops', async (importActual) => ({
   ...(await importActual<typeof LocalOps>()),
-  installCoworkImport: vi.fn(),
+  installCoworkImport: vi.fn(() => true),
   uninstallCoworkImport: vi.fn(),
 }));

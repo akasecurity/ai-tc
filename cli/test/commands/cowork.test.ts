@@ -34,7 +34,7 @@ const IMPORTED: CoworkImportResult = {
 
 function fakes(over: Partial<CoworkDeps> = {}) {
   const importCowork = vi.fn((): Promise<CoworkImportResult> => Promise.resolve(IMPORTED));
-  const install = vi.fn();
+  const install = vi.fn<(base: string) => boolean>(() => true);
   const uninstall = vi.fn();
   const deps: CoworkDeps = {
     home: userHome,
@@ -256,6 +256,30 @@ describe('aka cowork enable and disable', () => {
     expect(uninstall).not.toHaveBeenCalled();
   });
 
+  it('enable says the job could not be installed when the install fails', async () => {
+    const { deps } = fakes({ install: vi.fn(() => false) });
+    await runCowork(argv('enable'), deps);
+    expect(readEffectiveSettings(base, null).settings.coworkImport).toBe('on');
+    expect(out(stdout)).not.toContain('Cowork import enabled.');
+    expect(out(stderr)).toContain('The background Cowork import job could not be installed');
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('enable off macOS turns the import on without a job', async () => {
+    const { deps, install } = fakes({ platform: 'linux' });
+    await runCowork(argv('enable'), deps);
+    expect(install).not.toHaveBeenCalled();
+    expect(out(stdout)).toContain('Cowork import enabled.');
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('a manual import says the job could not be installed when the install fails', async () => {
+    addRoot();
+    const { deps } = fakes({ install: vi.fn(() => false) });
+    await runCowork(argv('import'), deps);
+    expect(out(stderr)).toContain('The background Cowork import job could not be installed');
+  });
+
   it('rejects an unknown verb and prints usage', async () => {
     await runCowork(argv('bogus'), fakes().deps);
     expect(out(stderr)).toContain('Usage: aka cowork');
@@ -279,12 +303,14 @@ describe('coworkJobBase', () => {
 describe('ensureCoworkJob', () => {
   it('installs only on darwin with a root present and the setting not off', () => {
     const { deps, install } = fakes();
-    expect(ensureCoworkJob(base, 'on', deps)).toBe(false);
+    expect(ensureCoworkJob(base, 'on', deps)).toBe('skipped');
     addRoot();
-    expect(ensureCoworkJob(base, 'off', deps)).toBe(false);
-    expect(ensureCoworkJob(base, 'on', { ...deps, platform: 'win32' })).toBe(false);
+    expect(ensureCoworkJob(base, 'off', deps)).toBe('skipped');
+    expect(ensureCoworkJob(base, 'on', { ...deps, platform: 'win32' })).toBe('skipped');
     expect(install).not.toHaveBeenCalled();
-    expect(ensureCoworkJob(base, 'on', deps)).toBe(true);
+    expect(ensureCoworkJob(base, 'on', deps)).toBe('installed');
+    install.mockReturnValue(false);
+    expect(ensureCoworkJob(base, 'on', deps)).toBe('failed');
     expect(install).toHaveBeenCalledWith(coworkJobBase(base));
   });
 });

@@ -34,7 +34,8 @@ export interface CoworkDeps {
   /** The administrator's overlay; `null` for none. Default: read from the machine. */
   managed?: ManagedSettings | null | undefined;
   importCowork?: typeof importCowork | undefined;
-  install?: ((base: string) => void) | undefined;
+  /** Installs the background job; false when it could not be installed. */
+  install?: ((base: string) => boolean) | undefined;
   uninstall?: ((base: string) => void) | undefined;
 }
 
@@ -46,21 +47,28 @@ export function coworkJobBase(base: string): string {
   return resolve(base);
 }
 
+/** What `ensureCoworkJob` did: nothing to do, the job is in place, or the install failed. */
+export type CoworkJobOutcome = 'skipped' | 'installed' | 'failed';
+
+/** Printed to stderr when the background job could not be installed. */
+export const JOB_FAILED_TEXT =
+  'The background Cowork import job could not be installed. ' +
+  'Run `aka cowork enable` to try again; `aka cowork import` imports now.';
+
 /**
  * Installs (or refreshes) the background import job when this machine runs
  * macOS, Cowork has left sessions under the user's home, and the import is not
- * turned off. Returns whether it asked for the install.
+ * turned off.
  */
 export function ensureCoworkJob(
   base: string,
   coworkImport: WorkspaceSettings['coworkImport'],
   deps: CoworkDeps = {},
-): boolean {
-  if ((deps.platform ?? process.platform) !== 'darwin') return false;
-  if (coworkImport === 'off') return false;
-  if (!existsSync(coworkRoot(deps.home ?? homedir()))) return false;
-  (deps.install ?? installCoworkImport)(coworkJobBase(base));
-  return true;
+): CoworkJobOutcome {
+  if ((deps.platform ?? process.platform) !== 'darwin') return 'skipped';
+  if (coworkImport === 'off') return 'skipped';
+  if (!existsSync(coworkRoot(deps.home ?? homedir()))) return 'skipped';
+  return (deps.install ?? installCoworkImport)(coworkJobBase(base)) ? 'installed' : 'failed';
 }
 
 function managedOf(deps: CoworkDeps): ManagedSettings | null {
@@ -86,7 +94,9 @@ async function importNow(
     managed: managed ?? undefined,
     ...(mode.manual ? { throttleMs: 0, ignoreDisabled: true } : {}),
   });
-  if (mode.manual) ensureCoworkJob(base, settings.coworkImport, deps);
+  if (mode.manual && ensureCoworkJob(base, settings.coworkImport, deps) === 'failed') {
+    process.stderr.write(`${JOB_FAILED_TEXT}\n`);
+  }
   return { result, settings };
 }
 
@@ -191,7 +201,12 @@ export async function runCowork(argv: string[], deps: CoworkDeps = {}): Promise<
   }
   if (verb === 'enable') {
     setCoworkImport(base, 'on', deps);
-    (deps.install ?? installCoworkImport)(coworkJobBase(base));
+    const onMac = (deps.platform ?? process.platform) === 'darwin';
+    if (onMac && !(deps.install ?? installCoworkImport)(coworkJobBase(base))) {
+      process.stderr.write(`Cowork import turned on. ${JOB_FAILED_TEXT}\n`);
+      process.exitCode = 1;
+      return;
+    }
     process.stdout.write('Cowork import enabled.\n');
     return;
   }

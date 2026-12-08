@@ -168,6 +168,20 @@ describe('aka cowork import', () => {
     },
   );
 
+  it('exits non-zero from a manual run whose job could not be installed', async () => {
+    addRoot();
+    const { deps } = fakes({ install: vi.fn(() => false) });
+    await runCowork(argv('import'), deps);
+    expect(out(stderr)).toContain(JOB_FAILED_TEXT);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('exits zero from a manual run whose job installed', async () => {
+    addRoot();
+    await runCowork(argv('import'), fakes().deps);
+    expect(process.exitCode).toBeUndefined();
+  });
+
   describe('the last-run marker', () => {
     const AT = new Date('2026-12-08T10:00:00.000Z');
     const dataDir = (): string => join(base, 'data');
@@ -214,6 +228,24 @@ describe('aka cowork import', () => {
         reason: 'error',
       });
     });
+
+    it.each(['disabled', 'no-cowork'] as const)(
+      'records a scheduled run skipped as %s whose job could not remove itself',
+      async (reason) => {
+        const { deps } = fakes({
+          now: () => AT,
+          uninstall: vi.fn(() => false),
+          importCowork: vi.fn(() => Promise.resolve({ status: 'skipped', reason } as const)),
+        });
+        await runCowork(argv('import', '--scheduled'), deps);
+        expect(readCoworkLastRun(dataDir())).toEqual({
+          status: 'skipped',
+          at: AT.toISOString(),
+          reason,
+          jobRemovalFailed: true,
+        });
+      },
+    );
 
     it('records nothing for a manual run', async () => {
       await runCowork(argv('import'), fakes({ now: () => AT }).deps);

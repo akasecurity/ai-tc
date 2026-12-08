@@ -165,6 +165,22 @@ describe('CoworkImportView', () => {
     },
   );
 
+  it('says when the last run could not remove its obsolete job, in the alert tone', () => {
+    const run = {
+      status: 'skipped',
+      at: TWO_HOURS_AGO,
+      reason: 'disabled',
+      jobRemovalFailed: true,
+    } as const;
+    expect(coworkLastRunText(run, NOW, 'en-US')).toBe(
+      'Last run skipped: the import was off, and its background job could not remove ' +
+        'itself; run `aka cowork disable` (2 hours ago)',
+    );
+    expect(html(state({ value: 'off', lastRun: run }))).toMatch(
+      /data-slot="cowork-import-last-run"[^>]*data-failed="true"/,
+    );
+  });
+
   it('marks a failed last run as an alert-toned line', () => {
     const markup = html(
       state({ lastRun: { status: 'skipped', at: TWO_HOURS_AGO, reason: 'error' } }),

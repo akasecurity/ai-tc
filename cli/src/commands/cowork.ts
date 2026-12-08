@@ -102,13 +102,16 @@ async function importNow(
   });
   if (mode.manual && ensureCoworkJob(base, settings.coworkImport, deps) === 'failed') {
     process.stderr.write(`${JOB_FAILED_TEXT}\n`);
+    process.exitCode = 1;
   }
   return { result, settings };
 }
 
 // Whether a scheduled run's result means its job has nothing left to do: the
 // import is turned off, or Cowork's session directory is gone.
-function jobIsObsolete(result: CoworkImportResult): boolean {
+function jobIsObsolete(
+  result: CoworkImportResult,
+): result is Extract<CoworkImportResult, { status: 'skipped' }> {
   return (
     result.status === 'skipped' && (result.reason === 'disabled' || result.reason === 'no-cowork')
   );
@@ -217,11 +220,18 @@ export async function runCowork(argv: string[], deps: CoworkDeps = {}): Promise<
       record({ status: 'skipped', reason: 'error' });
       throw error;
     }
-    record(result);
     report(result, base, !scheduled);
-    if (scheduled && jobIsObsolete(result)) {
-      (deps.uninstall ?? uninstallCoworkImport)(coworkJobBase(base));
+    // A scheduled run whose import is off or whose Cowork sessions are gone
+    // removes its own job; a removal that failed is recorded with the run.
+    if (
+      scheduled &&
+      jobIsObsolete(result) &&
+      !(deps.uninstall ?? uninstallCoworkImport)(coworkJobBase(base))
+    ) {
+      record({ ...result, jobRemovalFailed: true });
+      return;
     }
+    record(result);
     return;
   }
   if (verb === 'enable') {

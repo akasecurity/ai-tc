@@ -43,6 +43,14 @@ describe('coworkLastRunOf', () => {
       at: AT.toISOString(),
       reason: 'throttled',
     });
+    expect(
+      coworkLastRunOf({ status: 'skipped', reason: 'disabled', jobRemovalFailed: true }, AT),
+    ).toEqual({
+      status: 'skipped',
+      at: AT.toISOString(),
+      reason: 'disabled',
+      jobRemovalFailed: true,
+    });
   });
 });
 

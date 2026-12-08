@@ -18,7 +18,7 @@ export const COWORK_LAST_RUN_FILE = 'cowork-import-last-run.json';
 /** A Cowork import's result, as far as the marker records it. */
 export type CoworkRunResult =
   | { status: 'imported'; sessions: number; findings: number }
-  | { status: 'skipped'; reason: CoworkSkipReason };
+  | { status: 'skipped'; reason: CoworkSkipReason; jobRemovalFailed?: true | undefined };
 
 /** The marker entry for a run that finished at `at`. */
 export function coworkLastRunOf(result: CoworkRunResult, at: Date): CoworkLastRun {
@@ -29,7 +29,12 @@ export function coworkLastRunOf(result: CoworkRunResult, at: Date): CoworkLastRu
         sessions: result.sessions,
         findings: result.findings,
       }
-    : { status: 'skipped', at: at.toISOString(), reason: result.reason };
+    : {
+        status: 'skipped',
+        at: at.toISOString(),
+        reason: result.reason,
+        ...(result.jobRemovalFailed === true ? { jobRemovalFailed: true as const } : {}),
+      };
 }
 
 /**

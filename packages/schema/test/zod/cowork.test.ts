@@ -88,6 +88,9 @@ describe('CoworkLastRun', () => {
       findings: 1,
     });
     expect(CoworkLastRun.parse({ status: 'skipped', at, reason: 'locked' }).status).toBe('skipped');
+    expect(
+      CoworkLastRun.parse({ status: 'skipped', at, reason: 'disabled', jobRemovalFailed: true }),
+    ).toMatchObject({ jobRemovalFailed: true });
   });
 
   it.each([
@@ -96,6 +99,7 @@ describe('CoworkLastRun', () => {
     { status: 'skipped', at, reason: 'unknown' },
     { status: 'skipped', at: 'yesterday', reason: 'error' },
     { status: 'failed', at },
+    { status: 'skipped', at, reason: 'disabled', jobRemovalFailed: false },
   ])('rejects %j', (value) => {
     expect(CoworkLastRun.safeParse(value).success).toBe(false);
   });

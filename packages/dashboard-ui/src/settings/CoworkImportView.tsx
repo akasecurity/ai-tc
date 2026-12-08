@@ -46,7 +46,11 @@ export function coworkLastRunText(
     return `Last run: imported ${formatNumber(run.sessions, locale)} ${noun}, ${when}`;
   }
   const verb = run.reason === 'error' ? 'failed' : 'skipped';
-  return `Last run ${verb}: ${SKIP_REASON_TEXT[run.reason]} (${when})`;
+  const job =
+    run.jobRemovalFailed === true
+      ? ', and its background job could not remove itself; run `aka cowork disable`'
+      : '';
+  return `Last run ${verb}: ${SKIP_REASON_TEXT[run.reason]}${job} (${when})`;
 }
 
 export const COWORK_JOB_LEFT_NOTE =
@@ -152,5 +156,5 @@ export function CoworkImportView({
 
 function failedRun(run: CoworkLastRun | 'unreadable'): boolean {
   if (run === 'unreadable') return false;
-  return run.status === 'skipped' && run.reason === 'error';
+  return run.status === 'skipped' && (run.reason === 'error' || run.jobRemovalFailed === true);
 }

@@ -51,6 +51,8 @@ export const CoworkLastRun = z.discriminatedUnion('status', [
     status: z.literal('skipped'),
     at: z.iso.datetime(),
     reason: CoworkSkipReason,
+    /** Set when the run found its job obsolete and could not remove it. */
+    jobRemovalFailed: z.literal(true).optional(),
   }),
 ]);
 export type CoworkLastRun = z.infer<typeof CoworkLastRun>;

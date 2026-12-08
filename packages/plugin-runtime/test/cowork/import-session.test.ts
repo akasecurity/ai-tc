@@ -404,13 +404,13 @@ describe('importCoworkSession', () => {
     appendFileSync(files.transcriptPath, second);
     await importCoworkSession(deps(), files);
     const keys = runKeys();
-    expect(keys.toSorted()).toEqual(['nu1', 'nu1', 'nu2']);
+    expect([...keys].sort()).toEqual(['nu1', 'nu1', 'nu2']);
     expect(new Set(keys).size).toBe(2);
     const before = counts();
     writeCoworkCursor(dataDir, 'local_nokey', { transcriptOffset: 0, auditOffset: 0 });
     await importCoworkSession(deps(), files);
     expect(counts()).toEqual(before);
-    expect(runKeys().toSorted()).toEqual(['nu1', 'nu1', 'nu2']);
+    expect([...runKeys()].sort()).toEqual(['nu1', 'nu1', 'nu2']);
   });
 
   it('resumes after a partial trailing line', async () => {

@@ -6,6 +6,7 @@ import type { MatchResult, RuleTimingVerdict, ScanContext } from '@akasecurity/d
 import type { Rule } from '@akasecurity/schema';
 
 import type {
+  MaskScanJob,
   ProbeJob,
   ScanJob,
   ScanWorkerData,
@@ -17,16 +18,17 @@ import type {
  * deadline, so work that never returns is killed instead of eating the hook's
  * whole budget.
  *
- * Two things run out here, and both are unbounded calls on an untrusted pattern:
+ * Three things run out here, and each is an unbounded call on an untrusted pattern:
  *
  *   - `probe` — the timing battery for ONE rule. The battery decides whether a
  *     pulled rule is safe by driving its pattern into backtracking, so running
  *     it is itself a way to hang on the rule. Measuring in-process would leave
  *     the pre-flight as the unbounded call the scan bound exists to remove.
  *   - `scan` — the ruleset against one field.
+ *   - `scanForMasking` — the ruleset against one text, scanned for masking.
  *
  * `worker.terminate()` reaches V8's execution terminator, which interrupts a
- * running regex. Nothing on the calling thread can, which is why either call
+ * running regex. Nothing on the calling thread can, which is why any call
  * alone has no upper bound at all.
  *
  * No `SharedArrayBuffer` and no `Atomics.wait`. Every caller on the capture path
@@ -122,6 +124,14 @@ export type IsolatedFailure =
   | { status: 'unavailable'; reason: string };
 
 export type IsolatedScanOutcome = { status: 'ok'; findings: MatchResult[] } | IsolatedFailure;
+
+/**
+ * A mask job's outcome. `redactions` is every span to redact and `findings`
+ * the whole matches among them, as `scanForMasking` returns them. A text the
+ * scan could not cover whole answers `unavailable`.
+ */
+export type IsolatedMaskOutcome =
+  { status: 'ok'; redactions: MatchResult[]; findings: MatchResult[] } | IsolatedFailure;
 
 export type IsolatedProbeOutcome =
   | { status: 'ok'; verdict: RuleTimingVerdict; worstMs: number; corroboratedMs: number }
@@ -236,6 +246,8 @@ export interface IsolatedScanner {
     context?: ScanContext,
     opts?: IsolatedScanJobOptions,
   ): Promise<IsolatedScanOutcome>;
+  /** Scan one text for masking under the deadline; see {@link IsolatedMaskOutcome}. */
+  scanForMasking(text: string, opts?: IsolatedScanJobOptions): Promise<IsolatedMaskOutcome>;
   /** Measure one rule against the adversarial timing battery, under the deadline. */
   probe(rule: Rule): Promise<IsolatedProbeOutcome>;
   close(): Promise<void>;
@@ -274,12 +286,14 @@ export function buildIsolatedScanner(
     };
     return {
       scan: () => Promise.resolve(failure),
+      scanForMasking: () => Promise.resolve(failure),
       probe: () => Promise.resolve(failure),
       close: () => Promise.resolve(),
     };
   }
   return {
     scan: (text, context, jobOpts) => settleOutcome(() => built.scan(text, context, jobOpts)),
+    scanForMasking: (text, jobOpts) => settleOutcome(() => built.scanForMasking(text, jobOpts)),
     probe: (rule) => settleOutcome(() => built.probe(rule)),
     async close() {
       try {
@@ -297,7 +311,10 @@ const OUTCOME_STATUSES = {
   ok: true,
   timeout: true,
   unavailable: true,
-} satisfies Record<(IsolatedScanOutcome | IsolatedProbeOutcome)['status'], true>;
+} satisfies Record<
+  (IsolatedScanOutcome | IsolatedMaskOutcome | IsolatedProbeOutcome)['status'],
+  true
+>;
 
 async function settleOutcome<T extends { status: string }>(
   run: () => Promise<T>,
@@ -602,7 +619,7 @@ export function createIsolatedScanner(
     budgetMs: number;
     startBudgetMs?: number | undefined;
     deadlineAt?: number | undefined;
-    build: (id: number) => ScanJob | ProbeJob;
+    build: (id: number) => ScanJob | ProbeJob | MaskScanJob;
     reply: (message: ScanWorkerMessage) => boolean;
   }
 
@@ -721,6 +738,28 @@ export function createIsolatedScanner(
             reply: (message) => {
               if (message.kind !== 'result') return false;
               resolve({ status: 'ok', findings: message.findings });
+              return true;
+            },
+          },
+          resolve,
+        );
+      });
+    },
+    scanForMasking(text, scanOpts) {
+      return enqueue<IsolatedMaskOutcome>((resolve) => {
+        runOne(
+          {
+            budgetMs: scanOpts?.budgetMs ?? budgetMs,
+            startBudgetMs: scanOpts?.startBudgetMs,
+            deadlineAt: scanOpts?.deadlineAt,
+            build: (id) => ({ kind: 'mask', id, text }),
+            reply: (message) => {
+              if (message.kind !== 'masked') return false;
+              resolve({
+                status: 'ok',
+                redactions: message.redactions,
+                findings: message.findings,
+              });
               return true;
             },
           },

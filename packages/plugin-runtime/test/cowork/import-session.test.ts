@@ -345,48 +345,55 @@ describe('importCoworkSession', () => {
     expect(onCaptures[0]?.root).toBe('local_msg');
   });
 
-  it('stores no Cowork transcript path on a captured message or a tool-call target', async () => {
-    const files = writeSession('local_nopath', `use this token ${GH_TOKEN} for the push`);
-    const userDir = join(root, 'org-1', 'user-1');
-    const sessionDir = join(userDir, 'local_nopath');
-    const ts = (n: number, s: number) =>
-      `2026-12-01T10:${String(n).padStart(2, '0')}:${String(s)}0.000Z`;
-    const call = (n: number, name: string, input: Record<string, unknown>) =>
-      assistantToolUse(n, name, input, ts(n, 0)) + toolResult(n, ts(n, 1));
-    appendFileSync(
-      files.transcriptPath ?? '',
-      call(7, 'Write', { file_path: join(sessionDir, 'outputs', 'a.md'), content: 'x' }) +
-        call(8, 'Write', { file_path: join(userDir, 'local_other', 'b.md'), content: 'x' }) +
-        call(9, 'mcp__workspace__bash', { command: `cat ${join(sessionDir, 'outputs', 'a.md')}` }) +
-        call(10, 'mcp__drive__upload', { path: join(sessionDir, 'outputs', 'a.md') }) +
-        call(11, 'Write', {
-          file_path: join(sessionDir.toUpperCase(), 'outputs', 'c.md'),
-          content: 'x',
-        }) +
-        call(12, 'mcp__workspace__bash', { command: `ls ${join(userDir, 'local_other')}` }),
-    );
-    await importCoworkSession(deps(), files);
-    const target = (n: number) =>
-      rows()
-        .filter((r) => r.event_type === 'tool_call')
-        .map(attrs)
-        .find((a) => a.tool_use_id === `toolu_${String(n)}`)?.target;
-    expect(target(7)).toBe('./outputs/a.md');
-    expect(target(8)).toBeUndefined();
-    expect(target(9)).toBe('cat ./outputs/a.md');
-    expect(target(10)).toBe(JSON.stringify({ path: './outputs/a.md' }));
-    expect(target(11)).toBe('./outputs/c.md');
-    expect(target(12)).toBeUndefined();
-    const raw = db();
-    try {
-      const dump = JSON.stringify(raw.prepare('SELECT * FROM audit_events').all()).toLowerCase();
-      expect(dump).not.toContain('org-1');
-      expect(dump).not.toContain('user-1');
-      expect(dump).not.toContain('local_other');
-    } finally {
-      raw.close();
-    }
-  });
+  // Cowork runs only on macOS, so its transcripts carry POSIX paths; on Windows
+  // the fixture's joined paths use backslashes no real transcript holds.
+  it.skipIf(process.platform === 'win32')(
+    'stores no Cowork transcript path on a captured message or a tool-call target',
+    async () => {
+      const files = writeSession('local_nopath', `use this token ${GH_TOKEN} for the push`);
+      const userDir = join(root, 'org-1', 'user-1');
+      const sessionDir = join(userDir, 'local_nopath');
+      const ts = (n: number, s: number) =>
+        `2026-12-01T10:${String(n).padStart(2, '0')}:${String(s)}0.000Z`;
+      const call = (n: number, name: string, input: Record<string, unknown>) =>
+        assistantToolUse(n, name, input, ts(n, 0)) + toolResult(n, ts(n, 1));
+      appendFileSync(
+        files.transcriptPath ?? '',
+        call(7, 'Write', { file_path: join(sessionDir, 'outputs', 'a.md'), content: 'x' }) +
+          call(8, 'Write', { file_path: join(userDir, 'local_other', 'b.md'), content: 'x' }) +
+          call(9, 'mcp__workspace__bash', {
+            command: `cat ${join(sessionDir, 'outputs', 'a.md')}`,
+          }) +
+          call(10, 'mcp__drive__upload', { path: join(sessionDir, 'outputs', 'a.md') }) +
+          call(11, 'Write', {
+            file_path: join(sessionDir.toUpperCase(), 'outputs', 'c.md'),
+            content: 'x',
+          }) +
+          call(12, 'mcp__workspace__bash', { command: `ls ${join(userDir, 'local_other')}` }),
+      );
+      await importCoworkSession(deps(), files);
+      const target = (n: number) =>
+        rows()
+          .filter((r) => r.event_type === 'tool_call')
+          .map(attrs)
+          .find((a) => a.tool_use_id === `toolu_${String(n)}`)?.target;
+      expect(target(7)).toBe('./outputs/a.md');
+      expect(target(8)).toBeUndefined();
+      expect(target(9)).toBe('cat ./outputs/a.md');
+      expect(target(10)).toBe(JSON.stringify({ path: './outputs/a.md' }));
+      expect(target(11)).toBe('./outputs/c.md');
+      expect(target(12)).toBeUndefined();
+      const raw = db();
+      try {
+        const dump = JSON.stringify(raw.prepare('SELECT * FROM audit_events').all()).toLowerCase();
+        expect(dump).not.toContain('org-1');
+        expect(dump).not.toContain('user-1');
+        expect(dump).not.toContain('local_other');
+      } finally {
+        raw.close();
+      }
+    },
+  );
 
   it('omits the session root cwd when it lies under the Cowork root', async () => {
     const files = writeSession('local_incwd');

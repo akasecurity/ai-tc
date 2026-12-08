@@ -1,4 +1,12 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -83,7 +91,8 @@ describe('the Cowork import lock', () => {
     const held = acquireCoworkLock(dataDir, NOW);
     if (held === undefined) throw new Error('lock not acquired');
     const copy = readFileSync(lock, 'utf8');
-    rmSync(lock);
+    // The original stays linked under another name so its inode cannot be reused.
+    renameSync(lock, `${lock}.original`);
     writeFileSync(lock, copy);
     held.renew(NOW + MINUTE);
     expect(readFileSync(lock, 'utf8')).toBe(copy);

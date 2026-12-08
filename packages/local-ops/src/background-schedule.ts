@@ -63,10 +63,11 @@ export interface BackgroundScheduleDeps {
   removeFile?: (path: string) => void;
   runLaunchctl?: (args: string[]) => boolean;
   /**
-   * Runs launchctl and returns its exit status; null when it could not be run
-   * or did not finish (a missing binary, a permission error, a timeout).
+   * Runs launchctl and returns its exit status and stderr; the status is null
+   * when it could not be run or did not finish (a missing binary, a permission
+   * error, a timeout).
    */
-  launchctlStatus?: (args: string[]) => number | null;
+  launchctlProbe?: (args: string[]) => LaunchctlAnswer;
   /**
    * Starting the detached child. Injectable for the same reason every other
    * boundary here is: without it a test of the argv actually spawns a process,
@@ -176,16 +177,32 @@ function defaultRunLaunchctl(args: string[]): boolean {
 
 const LAUNCHCTL_PROBE_TIMEOUT_MS = 15_000;
 
-function defaultLaunchctlStatus(args: string[]): number | null {
-  const run = spawnSync('launchctl', args, {
-    stdio: 'ignore',
-    timeout: LAUNCHCTL_PROBE_TIMEOUT_MS,
-  });
-  return run.error === undefined ? run.status : null;
+/** What one launchctl run answered: its exit status (null when it did not finish) and stderr. */
+export interface LaunchctlAnswer {
+  status: number | null;
+  stderr: string;
 }
 
-// The exit status `launchctl print` gives for a service launchd does not know.
+function defaultLaunchctlProbe(args: string[]): LaunchctlAnswer {
+  const run = spawnSync('launchctl', args, {
+    encoding: 'utf8',
+    stdio: ['ignore', 'ignore', 'pipe'],
+    timeout: LAUNCHCTL_PROBE_TIMEOUT_MS,
+  });
+  return {
+    status: run.error === undefined ? run.status : null,
+    stderr: typeof run.stderr === 'string' ? run.stderr : '',
+  };
+}
+
+// How `launchctl print gui/<uid>/<label>` answers for a label launchd does not
+// know, as observed on macOS: exit status 113, with stderr
+//   Bad request.
+//   Could not find service "<label>" in domain for user gui: <uid>
+// (`launchctl bootout` of the same label exits 3, "Boot-out failed: 3: No such
+// process".) Either the status or the stderr line counts as not loaded.
 const LAUNCHCTL_NO_SUCH_SERVICE = 113;
+const LAUNCHCTL_NO_SUCH_SERVICE_TEXT = 'Could not find service';
 
 // `process.getuid` is POSIX-only and typed as optional on a Windows-inclusive
 // lib target. Both callers are already gated to darwin before this runs, so
@@ -428,8 +445,12 @@ function unloadLaunchAgent(label: string, deps: BackgroundScheduleDeps): boolean
 // Whether launchd answers that it does not know `target`. Any other answer, or
 // a probe that could not run, is not taken as "not loaded".
 function notLoaded(target: string, deps: BackgroundScheduleDeps): boolean {
-  const status = (deps.launchctlStatus ?? defaultLaunchctlStatus)(['print', target]);
-  return status === LAUNCHCTL_NO_SUCH_SERVICE;
+  const answer = (deps.launchctlProbe ?? defaultLaunchctlProbe)(['print', target]);
+  if (answer.status === null) return false;
+  return (
+    answer.status === LAUNCHCTL_NO_SUCH_SERVICE ||
+    answer.stderr.includes(LAUNCHCTL_NO_SUCH_SERVICE_TEXT)
+  );
 }
 
 /**

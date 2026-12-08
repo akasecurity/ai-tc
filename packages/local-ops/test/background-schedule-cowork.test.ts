@@ -62,9 +62,9 @@ function harness(overrides: Partial<BackgroundScheduleDeps> = {}) {
       return true;
     },
     // launchd answers that it does not know the job, unless a case says otherwise.
-    launchctlStatus: (args) => {
+    launchctlProbe: (args) => {
       launchctlCalls.push(args);
-      return 113;
+      return { status: 113, stderr: '' };
     },
     ...overrides,
   };
@@ -506,9 +506,9 @@ describe('uninstallCoworkImport', () => {
       launchctlCalls.push(args);
       return args[0] !== 'bootout';
     };
-    deps.launchctlStatus = (args) => {
+    deps.launchctlProbe = (args) => {
       launchctlCalls.push(args);
-      return 0;
+      return { status: 0, stderr: '' };
     };
     expect(uninstallCoworkImport(BASE, deps)).toBe(false);
     expect(files.has(PLIST_PATH)).toBe(false);
@@ -535,9 +535,38 @@ describe('uninstallCoworkImport', () => {
   ] as const)('reports a refused bootout as not removed when %s', (_name, status) => {
     const { deps } = harness({
       runLaunchctl: () => false,
-      launchctlStatus: () => status,
+      launchctlProbe: () => ({ status, stderr: '' }),
     });
     expect(uninstallCoworkImport(BASE, deps)).toBe(false);
+  });
+
+  // What launchctl printed on a macOS host for a label launchd does not know:
+  // bootout exits 3 ("Boot-out failed: 3: No such process"), and print exits 113
+  // ("Bad request." then 'Could not find service "<label>" in domain for user
+  // gui: <uid>'). The codes are written out here, not read from the module.
+  it('reports a clean removal of a job launchd had already unloaded', () => {
+    const exits: Record<string, number> = { bootout: 3, print: 113 };
+    const { deps, files } = harness({
+      runLaunchctl: (args) => exits[args[0] ?? ''] === 0,
+      launchctlProbe: (args) => ({
+        status: exits[args[0] ?? ''] ?? null,
+        stderr: `Bad request.\nCould not find service "${LABEL}" in domain for user gui: 501\n`,
+      }),
+    });
+    files.set(PLIST_PATH, 'stale');
+    expect(uninstallCoworkImport(BASE, deps)).toBe(true);
+    expect(files.has(PLIST_PATH)).toBe(false);
+  });
+
+  it("counts launchd's could-not-find-service answer as not loaded under another status", () => {
+    const { deps } = harness({
+      runLaunchctl: () => false,
+      launchctlProbe: () => ({
+        status: 1,
+        stderr: `Could not find service "${LABEL}" in domain for user gui: 501`,
+      }),
+    });
+    expect(uninstallCoworkImport(BASE, deps)).toBe(true);
   });
 
   it('reports a plist it could not remove even when the bootout succeeded', () => {

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -92,6 +92,15 @@ describe('the last-run marker', () => {
       reason: 'error',
     });
     if (process.platform !== 'win32') expect(statSync(missing).mode & 0o077).toBe(0);
+  });
+
+  it('tightens an existing data directory that drifted to a wider mode', (ctx) => {
+    if (process.platform === 'win32') ctx.skip('Windows has no POSIX directory modes');
+    const data = join(dir, 'data');
+    mkdirSync(data);
+    chmodSync(data, 0o755);
+    writeCoworkLastRun(data, { status: 'skipped', at: AT.toISOString(), reason: 'error' });
+    expect(statSync(data).mode & 0o077).toBe(0);
   });
 
   it('does not throw when the data directory cannot be created', () => {

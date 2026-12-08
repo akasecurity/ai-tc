@@ -2,10 +2,10 @@
 // the AKA data directory: the CLI's scheduled run writes it, and the dashboard's
 // Cowork section reads it.
 
-import { mkdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { DATA_DIR_MODE, writeOwnerOnlyFileSync } from '@akasecurity/persistence';
+import { ensureDataDirSync, writeOwnerOnlyFileSync } from '@akasecurity/persistence';
 import {
   CoworkLastRun,
   type CoworkLastRunRecord,
@@ -33,13 +33,13 @@ export function coworkLastRunOf(result: CoworkRunResult, at: Date): CoworkLastRu
 }
 
 /**
- * Records `run` as the last one, replacing the previous entry. A missing data
- * directory is created owner-only first, since a run that failed for want of it
- * is the one most worth recording. Never throws.
+ * Records `run` as the last one, replacing the previous entry. The data
+ * directory is first created, or tightened, owner-only, since a run that failed
+ * for want of it is the one most worth recording. Never throws.
  */
 export function writeCoworkLastRun(dataDir: string, run: CoworkLastRun): void {
   try {
-    mkdirSync(dataDir, { recursive: true, mode: DATA_DIR_MODE });
+    ensureDataDirSync(dataDir);
     writeOwnerOnlyFileSync(join(dataDir, COWORK_LAST_RUN_FILE), `${JSON.stringify(run)}\n`);
   } catch {
     // The dashboard shows the previous run, or none.

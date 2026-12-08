@@ -209,6 +209,7 @@ const EXPECTED = {
   // would be wrong: whatever bits a store file drifted to are not a target.
   'packages/persistence/src/paths.ts#tmp': 'via writeExclusiveOwnerOnlySync',
   'packages/plugin-runtime/src/attached/forward-policy.ts#tmp': 'constant',
+  'packages/plugin-runtime/src/cowork/cursor.ts#tmp': 'constant',
   'packages/plugin-sdk/src/account/claude-session.ts#tmp': 'constant',
   'plugins/claude-code/src/hooks/message-display-transform.ts#tmp': 'constant',
   'plugins/claude-code/src/mod/handoff.ts#tmp': 'constant',

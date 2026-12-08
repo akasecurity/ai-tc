@@ -76,6 +76,8 @@ export interface CoworkImportDeps {
   ruleVersions?: Record<string, string> | undefined;
   /** Clock for the grants' `observedAt` and the age of a tool call without a result. */
   now?: (() => number) | undefined;
+  /** Restamps the import's lock; called as the session is read and written. */
+  renew?: (() => void) | undefined;
 }
 
 const HARNESS_INTERFACE = 'cowork';
@@ -122,7 +124,9 @@ export async function importCoworkSession(
   const sessionId = files.localId;
   const cursor = readCoworkCursor(deps.dataDir, sessionId);
 
+  const renew = deps.renew ?? (() => undefined);
   const audit = readAudit(files.auditPath, cursor);
+  renew();
   const now = deps.now ?? Date.now;
   const read =
     files.transcriptPath === undefined
@@ -149,6 +153,7 @@ export async function importCoworkSession(
     stampScopeKey(deps.gateway, repoKey);
 
   const result: CoworkSessionResult = { ...EMPTY, held: transcript.held };
+  renew();
   try {
     const assistants = usage.filter((r): r is AssistantUsageRecord => r.kind === 'assistant');
     const provider = await writeRoot(
@@ -191,6 +196,7 @@ export async function importCoworkSession(
     }
 
     for (const message of messages) {
+      renew();
       const scopeKey = stamp(scopeKeyOf(host(message.cwd)));
       const captured = await deps.runtime.capture(
         {

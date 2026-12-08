@@ -316,6 +316,23 @@ describe('importCoworkSession', () => {
     expect(vm?.scope_key).toBeUndefined();
   });
 
+  it('renews the import lock as the session is read and written', async () => {
+    let renewals = 0;
+    const result = await importCoworkSession(
+      {
+        ...deps(),
+        renew: () => {
+          renewals += 1;
+        },
+      },
+      writeSession('local_renew'),
+    );
+    expect(result.messagesScanned).toBeGreaterThan(0);
+    // Once between the audit and transcript reads, once before the writes, and
+    // once per message scanned.
+    expect(renewals).toBeGreaterThanOrEqual(result.messagesScanned + 2);
+  });
+
   it('records a finding for a message, under the Cowork session', async () => {
     const result = await importCoworkSession(
       deps(),

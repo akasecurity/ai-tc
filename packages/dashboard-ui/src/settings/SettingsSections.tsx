@@ -46,6 +46,11 @@ const subscribeToEdited = (onChange: () => void): (() => void) => {
   };
 };
 
+/** The sections holding an answer not saved yet. */
+export function unsavedSettingsSections(): readonly SettingsSectionId[] {
+  return editedSections;
+}
+
 /** Whether the settings form holds an answer not saved yet. */
 export function hasUnsavedSettings(): boolean {
   return editedSections.length > 0;

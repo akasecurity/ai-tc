@@ -1072,7 +1072,10 @@ function SettingsForm({
         : `${String(edited.length)} sections`;
 
   // An unsaved answer is lost when the page unloads (a reload, or leaving the
-  // dashboard), so the browser asks first while there is one.
+  // dashboard), so the browser asks first while there is one. The browser's
+  // prompt is the only one an unload allows. Leaving through the dashboard's
+  // own links or through Back and Forward asks in UnsavedSettingsGuard, which
+  // the app shell mounts above the routed page.
   useEffect(() => {
     if (!dirty) return undefined;
     const ask = (event: BeforeUnloadEvent): void => {
@@ -1081,48 +1084,6 @@ function SettingsForm({
     window.addEventListener('beforeunload', ask);
     return () => {
       window.removeEventListener('beforeunload', ask);
-    };
-  }, [dirty]);
-
-  // The dashboard's own links change pages without unloading this one, so the
-  // browser never asks for them. While an answer is unsaved, a click on a link
-  // to another page of the dashboard asks here first, and stays if told to. A
-  // link within this page (a section of Settings) changes nothing the form holds.
-  // The browser's Back and Forward buttons change pages through history, which
-  // raises neither `beforeunload` nor `click`; UnsavedSettingsHistoryGuard,
-  // mounted in the app's layout above the routed page, asks for those.
-  // `window.confirm` because the answer is needed synchronously, before the
-  // click reaches the router.
-  useEffect(() => {
-    if (!dirty) return undefined;
-    const leave = (event: MouseEvent): void => {
-      if (
-        event.defaultPrevented ||
-        event.button !== 0 ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.shiftKey ||
-        event.altKey
-      ) {
-        return;
-      }
-      const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
-      if (!(link instanceof HTMLAnchorElement)) return;
-      if (link.target !== '' && link.target !== '_self') return;
-      if (link.hasAttribute('download')) return;
-      const to = new URL(link.href, window.location.href);
-      const here = window.location;
-      // Another site unloads this page, which the browser itself asks about.
-      if (to.origin !== here.origin) return;
-      if (to.pathname === here.pathname && to.search === here.search) return;
-      if (window.confirm(LEAVE_WITH_UNSAVED_QUESTION)) return;
-      event.preventDefault();
-      event.stopPropagation();
-    };
-    // Capture, so the answer is in before the router's own handler runs.
-    document.addEventListener('click', leave, true);
-    return () => {
-      document.removeEventListener('click', leave, true);
     };
   }, [dirty]);
 
@@ -1514,9 +1475,6 @@ function SettingsForm({
 
 export const CONNECTION_SECTION_LABEL = 'Connection';
 
-/** Asked before a link leaves Settings while an answer is unsaved. */
-export const LEAVE_WITH_UNSAVED_QUESTION =
-  'You have unsaved changes in Settings. Leave this page without saving them?';
 export const CONNECTION_DEPLOYMENT_TITLE = 'Deployment';
 export const CONNECTION_DEPLOYMENT_LEAD =
   'The control plane this machine reports to. Detection, policy and history still run against ' +

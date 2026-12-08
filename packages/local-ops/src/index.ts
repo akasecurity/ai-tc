@@ -4,11 +4,16 @@ export type { BackgroundScheduleDeps } from './background-schedule.ts';
 export {
   BACKGROUND_SYNC_INTERVAL_SECONDS,
   backgroundSyncLabel,
+  COWORK_IMPORT_INTERVAL_SECONDS,
+  coworkImportLabel,
   installBackgroundSync,
+  installCoworkImport,
   renderPlist,
+  shQuote,
   type SyncRunStart,
   triggerHistorySyncRun,
   uninstallBackgroundSync,
+  uninstallCoworkImport,
 } from './background-schedule.ts';
 export { claudeAvailable, installClaudePlugin, updateClaudePlugin } from './claude-plugin.ts';
 export type { CliPluginBin, CliPluginManager } from './cli-plugin-manager.ts';

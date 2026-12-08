@@ -458,6 +458,30 @@ export {
 
 // Settings views — the web twin of the `/aka:setup` wizard's editable knobs.
 export {
+  ENROLLMENT_GOVERNED_NOTICE,
+  ENROLLMENT_LOCAL_NOTE,
+  ENROLLMENT_SECTION_DESCRIPTION,
+  ENROLLMENT_SECTION_LABEL,
+  ENROLLMENT_UNAVAILABLE_NOTICES,
+  EnrollmentView,
+  type EnrollmentViewProps,
+} from './settings/EnrollmentView.tsx';
+export {
+  DEFAULT_SETTINGS_SECTION,
+  SETTINGS_SECTIONS,
+  type SettingsSectionId,
+} from './settings/settings-sections.ts';
+export {
+  reportEditedSections,
+  type SettingsBadge,
+  SettingsLayout,
+  SettingsSection,
+  SettingsSectionHeader,
+  settingsSectionLabel,
+  useActiveSettingsSection,
+  useUnsavedSettingsAnswers,
+} from './settings/SettingsSections.tsx';
+export {
   SIGHTING_SHARE_CHOICES,
   type SightingShareChoice,
   SightingSharingView,
@@ -471,6 +495,7 @@ export {
   SyncPanelView,
   type SyncPanelViewProps,
 } from './settings/SyncPanelView.tsx';
+export { UnsavedSettingsHistoryGuard } from './settings/UnsavedSettingsHistoryGuard.tsx';
 export {
   WorkspaceSettingsFormView,
   type WorkspaceSettingsFormViewProps,

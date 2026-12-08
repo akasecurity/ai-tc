@@ -41,13 +41,13 @@ const LIVE_EFFECT_CLAIMS = [
 
 describe('Settings page head', () => {
   const source = readFileSync(PAGE, 'utf8');
-  const head = /<PageHead[\s\S]*?\/>/.exec(source)?.[0];
+  const head = /<SettingsLayout[\s\S]*?>/.exec(source)?.[0];
   const sub = head === undefined ? undefined : /\bsub="([^"]*)"/.exec(head)?.[1];
 
-  it('renders a PageHead with a literal subtitle', () => {
+  it('renders the layout with a literal subtitle', () => {
     // Fails loudly if the subtitle stops being a string literal here — moving it
     // behind an expression would take it out of this guard's reach silently.
-    expect(head, `no <PageHead .../> found in ${PAGE}`).toBeDefined();
+    expect(head, `no <SettingsLayout ...> found in ${PAGE}`).toBeDefined();
     expect(sub, `no literal sub="..." found in ${head ?? ''}`).toBeDefined();
   });
 

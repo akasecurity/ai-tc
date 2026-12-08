@@ -51,7 +51,7 @@ vi.mock('@akasecurity/local-ops', async (importActual) => {
   };
 });
 
-const { default: UpdatesPage } = await import('../../app/(app)/updates/page.tsx');
+const { UpdatesSection: UpdatesPage } = await import('../../app/(app)/updates/UpdatesSection.tsx');
 const { UpdatesClient } = await import('../../app/(app)/updates/UpdatesClient.tsx');
 
 type ClientProps = ComponentProps<typeof UpdatesClient>;

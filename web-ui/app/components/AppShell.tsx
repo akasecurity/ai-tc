@@ -18,7 +18,6 @@ import {
   ListIcon,
   LockIcon,
   PolicyIcon,
-  RefreshIcon,
   SearchIcon,
   SettingsIcon,
   ShieldCheckIcon,
@@ -50,7 +49,6 @@ const NAV: NavItem[] = [
   { label: 'Allow rules', icon: CheckCircleIcon, href: '/allow-rules' },
   { label: 'Vault', icon: LockIcon, href: '/vault' },
   { label: 'Scan', icon: SearchIcon, href: '/scan' },
-  { label: 'Updates', icon: RefreshIcon, href: '/updates' },
   { label: 'Settings', icon: SettingsIcon, href: '/settings' },
 ];
 
@@ -142,7 +140,10 @@ function NavRow({ item, active }: { item: NavItem; active: boolean }) {
 function TopBar() {
   return (
     <header className="flex items-center gap-4 border-b border-border bg-surface px-6 h-16">
-      <div className="ml-auto flex items-center gap-2">
+      {/* A page may place its own trail and status here (Settings does). */}
+      <div id="app-topbar-start" className="flex min-w-0 items-center gap-2" />
+      <div className="ml-auto flex items-center gap-3">
+        <div id="app-topbar-end" className="flex items-center gap-3" />
         <ThemeToggle />
       </div>
     </header>

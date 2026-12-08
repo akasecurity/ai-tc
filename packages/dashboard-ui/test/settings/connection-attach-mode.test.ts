@@ -127,8 +127,23 @@ const render = (props: Partial<WorkspaceSettingsFormViewProps> = {}): string =>
     }),
   );
 
-/** Text as the server render writes it: the sentences carry apostrophes, which it escapes. */
-const inMarkup = (text: string): string => text.replaceAll("'", '&#x27;');
+/**
+ * The forwarding notice as a reader sees it: its parts' paragraphs and list
+ * items in order, without the part titles, or '' when the row renders none.
+ */
+function forwardingText(html: string): string {
+  const start = html.indexOf('data-slot="connection-forwarding"');
+  if (start === -1) return '';
+  const end = html.indexOf('</details>', start);
+  return html
+    .slice(html.indexOf('>', start) + 1, end === -1 ? undefined : end)
+    .replace(/<h4[^>]*>[^<]*<\/h4>/g, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/<[^>]*$/, ' ')
+    .replaceAll('&#x27;', "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 /** The markup between the mode group and the key hint that follows it. */
 function modeGroup(html: string): string {
@@ -375,8 +390,8 @@ describe('an attached machine', () => {
     });
     expect(html).toContain('data-slot="connection-mode"');
     expect(html).toContain(CONNECTION_MODE_SCOPED);
-    expect(html).toContain(inMarkup(CONNECTION_FORWARDING_NOTICE_SCOPED));
-    expect(html).not.toContain(inMarkup(CONNECTION_FORWARDING_NOTICE));
+    expect(forwardingText(html)).toBe(CONNECTION_FORWARDING_NOTICE_SCOPED);
+    expect(html).toContain('data-slot="connection-flow"');
   });
 
   it('names a machine-wide attachment and keeps the machine-wide notice', () => {
@@ -386,8 +401,7 @@ describe('an attached machine', () => {
       attachmentMode: 'machine',
     });
     expect(html).toContain(CONNECTION_MODE_MACHINE);
-    expect(html).toContain(inMarkup(CONNECTION_FORWARDING_NOTICE));
-    expect(html).not.toContain(inMarkup(CONNECTION_FORWARDING_NOTICE_SCOPED));
+    expect(forwardingText(html)).toBe(CONNECTION_FORWARDING_NOTICE);
   });
 
   it('names no mode when the host reports none, and describes the wider case', () => {
@@ -395,7 +409,7 @@ describe('an attached machine', () => {
     // never less, so it is the one a row that cannot tell renders.
     const html = render({ settings: attached, onDetach: () => undefined });
     expect(html).not.toContain('data-slot="connection-mode"');
-    expect(html).toContain(inMarkup(CONNECTION_FORWARDING_NOTICE));
+    expect(forwardingText(html)).toBe(CONNECTION_FORWARDING_NOTICE);
   });
 });
 

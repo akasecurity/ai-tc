@@ -40,7 +40,8 @@ export interface CoworkDeps {
   importCowork?: typeof importCowork | undefined;
   /** Installs the background job; false when it could not be installed. */
   install?: ((base: string) => boolean) | undefined;
-  uninstall?: ((base: string) => void) | undefined;
+  /** Removes the background job; false when it could not be removed. */
+  uninstall?: ((base: string) => boolean) | undefined;
   /** The CLI's own version; `null` when unknown. Default: read from its package.json. */
   version?: string | null | undefined;
 }

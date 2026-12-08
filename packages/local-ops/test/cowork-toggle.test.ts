@@ -54,7 +54,7 @@ describe('enableCoworkImport', () => {
       expect(setting()).toBe('on');
       return true;
     });
-    disableCoworkImport(base, { managed: null, uninstall: () => undefined });
+    disableCoworkImport(base, { managed: null, uninstall: () => true });
     expect(enableCoworkImport(`${base}/`, { platform: 'darwin', managed: null, install })).toBe(
       'installed',
     );
@@ -94,6 +94,7 @@ describe('disableCoworkImport', () => {
   it('removes the job before writing off', () => {
     const uninstall = vi.fn(() => {
       expect(setting()).toBe('on');
+      return true;
     });
     expect(disableCoworkImport(`${base}/`, { managed: null, uninstall })).toEqual({});
     expect(uninstall).toHaveBeenCalledWith(coworkJobBase(base));
@@ -112,6 +113,13 @@ describe('disableCoworkImport', () => {
       },
     });
     expect(result).toEqual({ uninstall: { error: boom } });
+    expect(setting()).toBe('off');
+  });
+
+  it('returns a removal that reported failure, and still writes off', () => {
+    const result = disableCoworkImport(base, { managed: null, uninstall: () => false });
+    expect(result.uninstall?.error).toBeInstanceOf(Error);
+    expect(result.write).toBeUndefined();
     expect(setting()).toBe('off');
   });
 

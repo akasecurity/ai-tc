@@ -432,8 +432,15 @@ describe('uninstallCoworkImport', () => {
         throw new Error('read-only');
       },
     });
-    uninstallCoworkImport(BASE, deps);
+    expect(uninstallCoworkImport(BASE, deps)).toBe(false);
     expect(launchctlCalls).toEqual([['bootout', `${DOMAIN}/${LABEL}`]]);
+  });
+
+  it('reports a removal that succeeded, and true off macOS where there is no job', () => {
+    const { deps } = harness();
+    installCoworkImport(BASE, deps);
+    expect(uninstallCoworkImport(BASE, deps)).toBe(true);
+    expect(uninstallCoworkImport(BASE, { ...deps, platform: 'linux' })).toBe(true);
   });
 
   it.each(['linux', 'win32'] as const)('does nothing on %s', (platform) => {

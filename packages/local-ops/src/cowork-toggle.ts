@@ -20,7 +20,8 @@ export interface CoworkToggleDeps {
   managed?: ManagedSettings | null | undefined;
   /** Installs the job; false when it could not be installed. */
   install?: ((base: string) => boolean) | undefined;
-  uninstall?: ((base: string) => void) | undefined;
+  /** Removes the job; false when it could not be removed. */
+  uninstall?: ((base: string) => boolean) | undefined;
 }
 
 /**
@@ -72,7 +73,9 @@ export function disableCoworkImport(
 ): CoworkDisableResult {
   const result: CoworkDisableResult = {};
   try {
-    (deps.uninstall ?? uninstallCoworkImport)(coworkJobBase(base));
+    if (!(deps.uninstall ?? uninstallCoworkImport)(coworkJobBase(base))) {
+      result.uninstall = { error: new Error('The Cowork import job could not be removed.') };
+    }
   } catch (error) {
     result.uninstall = { error };
   }

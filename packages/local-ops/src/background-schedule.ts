@@ -509,14 +509,17 @@ function hasControlCharacter(value: string): boolean {
 }
 
 /**
- * Remove the Cowork import LaunchAgent for `base`, best-effort and macOS only.
- * Touches only this job's label and plist; the sync job is left alone.
+ * Remove the Cowork import LaunchAgent for `base`, macOS only. Touches only this
+ * job's label and plist; the sync job is left alone. Returns false when a step
+ * threw (the plist could not be removed, for one); true otherwise, including off
+ * macOS, where there is no job.
  */
-export function uninstallCoworkImport(base: string, deps: BackgroundScheduleDeps = {}): void {
+export function uninstallCoworkImport(base: string, deps: BackgroundScheduleDeps = {}): boolean {
   try {
-    if ((deps.platform ?? process.platform) !== 'darwin') return;
+    if ((deps.platform ?? process.platform) !== 'darwin') return true;
     unloadLaunchAgent(coworkImportLabel(base), deps);
+    return true;
   } catch {
-    // Best-effort, like uninstallBackgroundSync.
+    return false;
   }
 }

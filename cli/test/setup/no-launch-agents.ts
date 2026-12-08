@@ -9,5 +9,5 @@ import { vi } from 'vitest';
 vi.mock('@akasecurity/local-ops', async (importActual) => ({
   ...(await importActual<typeof LocalOps>()),
   installCoworkImport: vi.fn(() => true),
-  uninstallCoworkImport: vi.fn(),
+  uninstallCoworkImport: vi.fn(() => true),
 }));

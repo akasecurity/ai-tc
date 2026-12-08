@@ -35,7 +35,7 @@ const IMPORTED: CoworkImportResult = {
 function fakes(over: Partial<CoworkDeps> = {}) {
   const importCowork = vi.fn((): Promise<CoworkImportResult> => Promise.resolve(IMPORTED));
   const install = vi.fn<(base: string) => boolean>(() => true);
-  const uninstall = vi.fn();
+  const uninstall = vi.fn<(base: string) => boolean>(() => true);
   const deps: CoworkDeps = {
     home: userHome,
     platform: 'darwin',
@@ -224,7 +224,7 @@ describe('aka cowork enable and disable', () => {
   });
 
   it('disable uninstalls the job even when the settings write fails, and reports the failure', async () => {
-    const uninstall = vi.fn();
+    const uninstall = vi.fn<(base: string) => boolean>(() => true);
     const settingsDir = join(base, 'settings');
     mkdirSync(settingsDir, { recursive: true });
     mkdirSync(join(settingsDir, 'settings.json'));
@@ -249,6 +249,15 @@ describe('aka cowork enable and disable', () => {
     expect(thrown).toBeInstanceOf(Error);
     expect((thrown as Error).message).not.toBe('launchctl refused');
     expect(out(stderr)).toContain('launchctl refused');
+  });
+
+  it('disable fails when the job reports it could not be removed, with settings written', async () => {
+    const { deps } = fakes({ uninstall: vi.fn(() => false) });
+    await expect(runCowork(argv('disable'), deps)).rejects.toThrow(
+      'The Cowork import job could not be removed.',
+    );
+    expect(readEffectiveSettings(base, null).settings.coworkImport).toBe('off');
+    expect(out(stdout)).not.toContain('Cowork import disabled.');
   });
 
   it('disable throws the uninstall failure once settings are written', async () => {

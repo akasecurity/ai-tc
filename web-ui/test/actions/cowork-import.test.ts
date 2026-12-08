@@ -28,7 +28,7 @@ vi.mock('next/cache', () => ({ revalidatePath: () => undefined }));
 const job = vi.hoisted(() => ({
   applies: true,
   installed: true,
-  removeError: undefined as Error | undefined,
+  removed: true,
   calls: [] as string[],
   settingAtCall: [] as string[],
 }));
@@ -46,7 +46,7 @@ vi.mock('@akasecurity/local-ops', async (importActual) => {
     uninstallCoworkImport: (base: string) => {
       job.calls.push(`uninstall ${base}`);
       job.settingAtCall.push(read().coworkImport);
-      if (job.removeError !== undefined) throw job.removeError;
+      return job.removed;
     },
   };
 });
@@ -60,7 +60,7 @@ beforeEach(() => {
 afterEach(() => {
   job.applies = true;
   job.installed = true;
-  job.removeError = undefined;
+  job.removed = true;
   job.calls = [];
   job.settingAtCall = [];
 });
@@ -93,7 +93,7 @@ describe('setCoworkImport', () => {
   });
 
   it('reports a job that could not be removed, with the setting off', async () => {
-    job.removeError = new Error('launchctl refused');
+    job.removed = false;
     expect(await setCoworkImport({ value: 'off' })).toEqual({
       ok: false,
       error: COWORK_JOB_NOT_REMOVED,

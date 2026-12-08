@@ -9,6 +9,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  writeFileSync,
   writeSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -21,10 +22,13 @@ export const COWORK_LOCK_NAME = 'cowork-import.lock';
 /** How old a lock must be before another run may take it over. */
 export const COWORK_LOCK_STALE_MS = 10 * 60 * 1000;
 
-/** What a run that took the lock needs to release it: its token and the file's inode. */
+/** What a run that took the lock needs to renew and release it. */
 export interface HeldCoworkLock {
   token: string;
+  /** The inode of the file this run created. */
   ino: number;
+  /** Restamps the lock with `now` while it still holds this run's token. */
+  renew: (now: number) => void;
 }
 
 /**
@@ -32,7 +36,8 @@ export interface HeldCoworkLock {
  * A lock older than {@link COWORK_LOCK_STALE_MS} is first moved aside under a
  * unique name, so of two runs taking over the same stale lock only the one
  * whose move succeeds goes on; a run that finds it moved a live lock puts it
- * back. Undefined when another run holds the lock. `onStale` runs after the
+ * back. A lock stamped further ahead than the stale age is stale too.
+ * Undefined when another run holds the lock. `onStale` runs after the
  * lock is judged stale and before it is moved.
  */
 export function acquireCoworkLock(
@@ -44,7 +49,7 @@ export function acquireCoworkLock(
   mkdirSync(dataDir, { recursive: true, mode: DATA_DIR_MODE });
   const created = create(path, now);
   if (created !== undefined) return created;
-  if (now - lockTime(path) < COWORK_LOCK_STALE_MS) return undefined;
+  if (!isStale(path, now)) return undefined;
   onStale?.();
   const aside = asideName(path);
   try {
@@ -52,7 +57,7 @@ export function acquireCoworkLock(
   } catch {
     return undefined;
   }
-  if (now - lockTime(aside) < COWORK_LOCK_STALE_MS) {
+  if (!isStale(aside, now)) {
     putBack(aside, path);
     return undefined;
   }
@@ -68,6 +73,8 @@ export function acquireCoworkLock(
 export function releaseCoworkLock(dataDir: string, held: HeldCoworkLock): void {
   const path = join(dataDir, COWORK_LOCK_NAME);
   const aside = asideName(path);
+  // While the lock is aside there is none in place: a run taking over in that
+  // moment proceeds alongside the one the lock is put back for.
   try {
     renameSync(path, aside);
   } catch {
@@ -92,7 +99,15 @@ function create(path: string, now: number): HeldCoworkLock | undefined {
   try {
     const ino = fstatSync(fd).ino;
     writeSync(fd, JSON.stringify({ pid: process.pid, at: now, token }));
-    return { token, ino };
+    const renew = (at: number): void => {
+      if (lockToken(path) !== token) return;
+      try {
+        writeFileSync(path, JSON.stringify({ pid: process.pid, at, token }));
+      } catch {
+        // The lock keeps its earlier stamp.
+      }
+    };
+    return { token, ino, renew };
   } catch {
     removeQuietly(path);
     return undefined;
@@ -109,14 +124,28 @@ function asideName(path: string): string {
   return `${path}.${randomUUID()}`;
 }
 
-// Restores a lock moved aside, unless a run created a new one meanwhile.
+// Restores a lock moved aside, unless a run created a new one meanwhile. On a
+// filesystem that cannot link, the lock is renamed back instead, and left
+// aside when that fails too: it then goes stale rather than being lost.
 function putBack(aside: string, path: string): void {
   try {
     linkSync(aside, path);
-  } catch {
+  } catch (err) {
+    if (!isCode(err, 'EEXIST')) {
+      try {
+        renameSync(aside, path);
+      } catch {
+        // Left aside.
+      }
+      return;
+    }
     // A new lock is in place; it stands.
   }
   removeQuietly(aside);
+}
+
+function isCode(err: unknown, code: string): boolean {
+  return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === code;
 }
 
 function removeQuietly(path: string): void {
@@ -145,6 +174,13 @@ function lockToken(path: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+// Whether a lock was stamped longer ago than COWORK_LOCK_STALE_MS, or further
+// ahead than that (a clock that moved back).
+function isStale(path: string, now: number): boolean {
+  const age = now - lockTime(path);
+  return age >= COWORK_LOCK_STALE_MS || age <= -COWORK_LOCK_STALE_MS;
 }
 
 // When a lock was taken: the time it records, else its file's modification time.

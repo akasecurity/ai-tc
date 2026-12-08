@@ -374,6 +374,31 @@ describe('importCowork', () => {
     expect(readFileSync(lock, 'utf8')).toBe(stealer);
   });
 
+  it('renews its lock after each session', async () => {
+    addSession('local_a', { createdAt: NOW - DAY });
+    addSession('local_b', { createdAt: NOW - DAY });
+    const lock = join(dataDir, 'cowork-import.lock');
+    const seen: unknown[] = [];
+    const restore = setDefaultGatewayFactory((config, meta) => {
+      const gateway = standaloneGatewayFactory(config, meta);
+      const merge = gateway.mergeSessionAttributes?.bind(gateway);
+      gateway.mergeSessionAttributes = async (...args) => {
+        seen.push((JSON.parse(readFileSync(lock, 'utf8')) as { at: unknown }).at);
+        if (merge !== undefined) await merge(...args);
+      };
+      return gateway;
+    });
+    let clock = NOW;
+    try {
+      const result = await run({ now: () => (clock += 60_000) });
+      expect(result).toMatchObject({ status: 'imported', sessions: 2 });
+    } finally {
+      restore();
+    }
+    expect(seen).toHaveLength(2);
+    expect(Number(seen[1])).toBeGreaterThan(Number(seen[0]));
+  });
+
   it('passes the caller build identity to the gateway resolver', async () => {
     addSession('local_a', { createdAt: NOW - DAY });
     const seen: (GatewayMeta | undefined)[] = [];

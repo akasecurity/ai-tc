@@ -99,7 +99,7 @@ export async function importCowork(opts: CoworkImportOptions): Promise<CoworkImp
 
     if (throttled()) return { status: 'skipped', reason: 'throttled' };
 
-    return await runImport(opts, root, now, (g) => {
+    return await runImport(opts, root, now, lock.renew, (g) => {
       gateway = g;
     });
   } catch {
@@ -120,6 +120,7 @@ async function runImport(
   opts: CoworkImportOptions,
   root: string,
   now: () => number,
+  renew: (now: number) => void,
   hold: (gateway: DataGateway) => void,
 ): Promise<CoworkImportResult> {
   const installedAt = storeBirthtime(opts);
@@ -146,6 +147,8 @@ async function runImport(
     const found = discoverCoworkSessions(root);
     const total = { sessions: 0, toolCalls: 0, findings: 0, skipped: found.skipped, unchanged: 0 };
     for (const files of found.sessions) {
+      // The lock is restamped before each session, so a long run stays live.
+      renew(now());
       const meta = files.meta ?? readCoworkSessionMeta(files.metaPath);
       if (meta === undefined || !eligible(meta, access, onboardedAt, windowStart)) {
         total.skipped += 1;

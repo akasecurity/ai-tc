@@ -52,6 +52,32 @@ describe('the Cowork import lock', () => {
     expect(readdirSync(dataDir)).toEqual([COWORK_LOCK_NAME]);
   });
 
+  it('is not taken over while its run renews it', () => {
+    const held = acquireCoworkLock(dataDir, NOW);
+    if (held === undefined) throw new Error('lock not acquired');
+    held.renew(NOW + 9 * MINUTE);
+    expect(acquireCoworkLock(dataDir, NOW + 15 * MINUTE)).toBeUndefined();
+    expect(tokenIn(lock)).toBe(held.token);
+    expect(acquireCoworkLock(dataDir, NOW + 20 * MINUTE)).toBeDefined();
+  });
+
+  it('is not renewed by a run whose lock was taken over', () => {
+    const held = acquireCoworkLock(dataDir, NOW);
+    if (held === undefined) throw new Error('lock not acquired');
+    rmSync(lock);
+    const other = lockBody(2, NOW, 'another-run');
+    writeFileSync(lock, other);
+    held.renew(NOW + MINUTE);
+    expect(readFileSync(lock, 'utf8')).toBe(other);
+  });
+
+  it('is taken over when it is stamped further ahead than the stale age', () => {
+    writeFileSync(lock, lockBody(1, NOW + 11 * MINUTE, 'future'));
+    const held = acquireCoworkLock(dataDir, NOW);
+    expect(held).toBeDefined();
+    expect(tokenIn(lock)).toBe(held?.token);
+  });
+
   it('is released by its own run', () => {
     const held = acquireCoworkLock(dataDir, NOW);
     if (held === undefined) throw new Error('lock not acquired');

@@ -409,6 +409,33 @@ describe('uninstallCoworkImport', () => {
     expect(launchctlCalls).toEqual([['bootout', `${DOMAIN}/${LABEL}`]]);
   });
 
+  it('removes the plist before booting the job out, since the job may be the caller', () => {
+    const events: string[] = [];
+    const { deps } = harness();
+    installCoworkImport(BASE, deps);
+    uninstallCoworkImport(BASE, {
+      ...deps,
+      removeFile: (p) => {
+        events.push(`rm ${p}`);
+      },
+      runLaunchctl: (args) => {
+        events.push(args.join(' '));
+        return true;
+      },
+    });
+    expect(events).toEqual([`rm ${PLIST_PATH}`, `bootout ${DOMAIN}/${LABEL}`]);
+  });
+
+  it('still boots the job out when the plist cannot be removed', () => {
+    const { deps, launchctlCalls } = harness({
+      removeFile: () => {
+        throw new Error('read-only');
+      },
+    });
+    uninstallCoworkImport(BASE, deps);
+    expect(launchctlCalls).toEqual([['bootout', `${DOMAIN}/${LABEL}`]]);
+  });
+
   it.each(['linux', 'win32'] as const)('does nothing on %s', (platform) => {
     const { deps, files, launchctlCalls } = harness({ platform });
     files.set(PLIST_PATH, 'stale');

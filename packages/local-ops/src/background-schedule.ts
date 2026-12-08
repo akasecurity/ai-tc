@@ -359,15 +359,24 @@ function loadLaunchAgent(
   }
 }
 
-/** Boot out a LaunchAgent and remove its plist. */
+/**
+ * Remove a LaunchAgent's plist, then boot it out. The plist goes first because
+ * the caller may be the job itself, which the bootout ends; a plist left behind
+ * would load the job again at the next login. The bootout runs even when the
+ * plist cannot be removed.
+ */
 function unloadLaunchAgent(label: string, deps: BackgroundScheduleDeps): void {
-  (deps.runLaunchctl ?? defaultRunLaunchctl)(['bootout', `${guiDomain()}/${label}`]);
-  (
-    deps.removeFile ??
-    ((p: string) => {
-      rmSync(p, { force: true });
-    })
-  )(plistPathFor(label, deps));
+  const path = plistPathFor(label, deps);
+  try {
+    (
+      deps.removeFile ??
+      ((p: string) => {
+        rmSync(p, { force: true });
+      })
+    )(path);
+  } finally {
+    (deps.runLaunchctl ?? defaultRunLaunchctl)(['bootout', `${guiDomain()}/${label}`]);
+  }
 }
 
 /**

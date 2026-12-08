@@ -207,11 +207,17 @@ describe('an unsaved answer under the sub-navigation', () => {
 describe('Back or Forward with an unsaved answer', () => {
   // Stands in for the App Router's own `popstate` listener, added after the
   // guard has mounted, as the router's is. Listeners at `window` run in the
-  // order they were added, so only that order puts the guard first.
+  // order they were added, so only that order puts the guard first. Like the
+  // router, it unmounts the Settings page on a traversal to another page.
   let routerSaw: string[];
   const router = (): void => {
     routerSaw.push(window.location.pathname + window.location.hash);
+    if (window.location.pathname !== '/settings') {
+      mounted.root.render(<UnsavedSettingsHistoryGuard />);
+    }
   };
+  const settingsMounted = (): boolean =>
+    document.querySelector('[data-slot="settings-layout"]') !== null;
   const settingsState = { __NA: true, tree: 'settings' };
   const findingsState = { __NA: true, tree: 'findings' };
 
@@ -273,7 +279,7 @@ describe('Back or Forward with an unsaved answer', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     traverseTo('/findings', findingsState);
     expect(routerSaw).toEqual(['/findings']);
-    expect(window.location.pathname).toBe('/findings');
+    expect(settingsMounted()).toBe(false);
   });
 
   it('asks nothing when only the section fragment changes', () => {
@@ -282,6 +288,19 @@ describe('Back or Forward with an unsaved answer', () => {
     traverseTo('/settings#connection', settingsState);
     expect(confirm).not.toHaveBeenCalled();
     expect(routerSaw).toEqual(['/settings#connection']);
+    expect(stillUnsaved()).toBe(true);
+  });
+
+  it('asks again on a second Back after staying, and stays again', () => {
+    makeDirty();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    traverseTo('/findings', findingsState);
+    traverseTo('/activity', { __NA: true, tree: 'activity' });
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(routerSaw).toEqual([]);
+    expect(window.location.pathname + window.location.hash).toBe('/settings#web-chat');
+    expect(window.history.state).toEqual(settingsState);
+    expect(stillUnsaved()).toBe(true);
   });
 
   it('returns to the entry it left when the browser reports entry positions', () => {

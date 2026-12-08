@@ -245,10 +245,16 @@ function findingsOn(eventType: string): { root: string | null; maskedMatch: stri
 const attrs = (row: Row | undefined): Record<string, unknown> =>
   row?.attributes ? (JSON.parse(row.attributes) as Record<string, unknown>) : {};
 
-const deps = (): { gateway: DataGateway; runtime: PluginRuntime; dataDir: string } => ({
+const deps = (): {
+  gateway: DataGateway;
+  runtime: PluginRuntime;
+  dataDir: string;
+  coworkRoot: string;
+} => ({
   gateway,
   runtime,
   dataDir,
+  coworkRoot: root,
 });
 
 describe('importCoworkSession', () => {
@@ -325,36 +331,41 @@ describe('importCoworkSession', () => {
   it('stores no Cowork transcript path on a captured message or a tool-call target', async () => {
     const files = writeSession('local_nopath', `use this token ${GH_TOKEN} for the push`);
     const userDir = join(root, 'org-1', 'user-1');
+    const sessionDir = join(userDir, 'local_nopath');
+    const ts = (n: number, s: number) =>
+      `2026-12-01T10:${String(n).padStart(2, '0')}:${String(s)}0.000Z`;
+    const call = (n: number, name: string, input: Record<string, unknown>) =>
+      assistantToolUse(n, name, input, ts(n, 0)) + toolResult(n, ts(n, 1));
     appendFileSync(
       files.transcriptPath ?? '',
-      assistantToolUse(
-        7,
-        'Write',
-        { file_path: join(userDir, 'local_nopath', 'outputs', 'a.md'), content: 'x' },
-        '2026-12-01T10:07:00.000Z',
-      ) +
-        toolResult(7, '2026-12-01T10:07:10.000Z') +
-        assistantToolUse(
-          8,
-          'Write',
-          { file_path: join(userDir, 'local_other', 'b.md'), content: 'x' },
-          '2026-12-01T10:08:00.000Z',
-        ) +
-        toolResult(8, '2026-12-01T10:08:10.000Z'),
+      call(7, 'Write', { file_path: join(sessionDir, 'outputs', 'a.md'), content: 'x' }) +
+        call(8, 'Write', { file_path: join(userDir, 'local_other', 'b.md'), content: 'x' }) +
+        call(9, 'mcp__workspace__bash', { command: `cat ${join(sessionDir, 'outputs', 'a.md')}` }) +
+        call(10, 'mcp__drive__upload', { path: join(sessionDir, 'outputs', 'a.md') }) +
+        call(11, 'Write', {
+          file_path: join(sessionDir.toUpperCase(), 'outputs', 'c.md'),
+          content: 'x',
+        }) +
+        call(12, 'mcp__workspace__bash', { command: `ls ${join(userDir, 'local_other')}` }),
     );
-    await importCoworkSession({ ...deps(), coworkRoot: root }, files);
-    const writes = rows()
-      .filter((r) => r.event_type === 'tool_call')
-      .map(attrs);
-    expect(writes.find((a) => a.tool_use_id === 'toolu_7')?.target).toBe(join('outputs', 'a.md'));
-    const other = writes.find((a) => a.tool_use_id === 'toolu_8');
-    expect(other).toBeDefined();
-    expect(other).not.toHaveProperty('target');
+    await importCoworkSession(deps(), files);
+    const target = (n: number) =>
+      rows()
+        .filter((r) => r.event_type === 'tool_call')
+        .map(attrs)
+        .find((a) => a.tool_use_id === `toolu_${String(n)}`)?.target;
+    expect(target(7)).toBe('./outputs/a.md');
+    expect(target(8)).toBeUndefined();
+    expect(target(9)).toBe('cat ./outputs/a.md');
+    expect(target(10)).toBe(JSON.stringify({ path: './outputs/a.md' }));
+    expect(target(11)).toBe('./outputs/c.md');
+    expect(target(12)).toBeUndefined();
     const raw = db();
     try {
-      const dump = JSON.stringify(raw.prepare('SELECT * FROM audit_events').all());
+      const dump = JSON.stringify(raw.prepare('SELECT * FROM audit_events').all()).toLowerCase();
       expect(dump).not.toContain('org-1');
       expect(dump).not.toContain('user-1');
+      expect(dump).not.toContain('local_other');
     } finally {
       raw.close();
     }
@@ -366,7 +377,7 @@ describe('importCoworkSession', () => {
     mkdirSync(inside, { recursive: true });
     const meta = JSON.parse(readFileSync(files.metaPath, 'utf8')) as Record<string, unknown>;
     writeFileSync(files.metaPath, JSON.stringify({ ...meta, cwd: inside }));
-    await importCoworkSession({ ...deps(), coworkRoot: root }, files);
+    await importCoworkSession(deps(), files);
     const rootAttrs = attrs(rows().find((r) => r.id === 'local_incwd'));
     expect(rootAttrs).not.toHaveProperty('cwd');
     expect(JSON.stringify(rootAttrs)).not.toContain('org-1');

@@ -19,6 +19,18 @@ export { claudeAvailable, installClaudePlugin, updateClaudePlugin } from './clau
 export type { CliPluginBin, CliPluginManager } from './cli-plugin-manager.ts';
 export { createCliPluginManager, hostCliVersion, versionTokenFrom } from './cli-plugin-manager.ts';
 export { codexAvailable, installCodexPlugin, updateCodexPlugin } from './codex-plugin.ts';
+export type {
+  CoworkDisableResult,
+  CoworkJobInstall,
+  CoworkStepFailure,
+  CoworkToggleDeps,
+} from './cowork-toggle.ts';
+export {
+  coworkJobApplies,
+  coworkJobBase,
+  disableCoworkImport,
+  enableCoworkImport,
+} from './cowork-toggle.ts';
 export type { EgressRecordResult } from './egress-record.ts';
 export { recordProjectEgress } from './egress-record.ts';
 export type { RunResult } from './exec.ts';

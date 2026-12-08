@@ -1,0 +1,85 @@
+// Turning the background Cowork import on and off, shared by `aka cowork
+// enable | disable` and the dashboard's Settings action, so both change the
+// setting and the scheduled job the same way.
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { resolve } from 'node:path';
+
+import { applyOnboarding } from '@akasecurity/persistence';
+import { coworkRoot } from '@akasecurity/plugin-sdk';
+import type { ManagedSettings } from '@akasecurity/schema';
+
+import { installCoworkImport, uninstallCoworkImport } from './background-schedule.ts';
+
+/** Collaborators of the toggle, replaceable so tests never touch launchd. */
+export interface CoworkToggleDeps {
+  platform?: NodeJS.Platform | undefined;
+  /** The user's home directory, where Cowork keeps its sessions. Default: the OS home. */
+  home?: string | undefined;
+  /** The administrator's overlay; `null` for none. Default: read from the machine. */
+  managed?: ManagedSettings | null | undefined;
+  /** Installs the job; false when it could not be installed. */
+  install?: ((base: string) => boolean) | undefined;
+  uninstall?: ((base: string) => void) | undefined;
+}
+
+/**
+ * The AKA home as the background job is named and installed for: absolute, with
+ * no trailing separator, so every install and uninstall addresses one job.
+ */
+export function coworkJobBase(base: string): string {
+  return resolve(base);
+}
+
+/** Whether this machine can run the job: macOS, with Cowork sessions under the home. */
+export function coworkJobApplies(deps: CoworkToggleDeps = {}): boolean {
+  if ((deps.platform ?? process.platform) !== 'darwin') return false;
+  return existsSync(coworkRoot(deps.home ?? homedir()));
+}
+
+/** What enabling did to the job: installed, failed to install, or none off macOS. */
+export type CoworkJobInstall = 'installed' | 'failed' | 'unsupported';
+
+/**
+ * Writes `coworkImport: 'on'` under the settings lock, then installs the job on
+ * macOS. A failed settings write throws, and nothing is installed.
+ */
+export function enableCoworkImport(base: string, deps: CoworkToggleDeps = {}): CoworkJobInstall {
+  applyOnboarding({ coworkImport: 'on' }, base, deps.managed);
+  if ((deps.platform ?? process.platform) !== 'darwin') return 'unsupported';
+  return (deps.install ?? installCoworkImport)(coworkJobBase(base)) ? 'installed' : 'failed';
+}
+
+/** A failure of one step of `disableCoworkImport`, carrying what was thrown. */
+export interface CoworkStepFailure {
+  error: unknown;
+}
+
+/** What failed while disabling; both absent when both steps succeeded. */
+export interface CoworkDisableResult {
+  uninstall?: CoworkStepFailure | undefined;
+  write?: CoworkStepFailure | undefined;
+}
+
+/**
+ * Removes the job, then writes `coworkImport: 'off'` under the settings lock.
+ * The write runs even when the removal failed. Never throws: each step's
+ * failure is returned.
+ */
+export function disableCoworkImport(
+  base: string,
+  deps: CoworkToggleDeps = {},
+): CoworkDisableResult {
+  const result: CoworkDisableResult = {};
+  try {
+    (deps.uninstall ?? uninstallCoworkImport)(coworkJobBase(base));
+  } catch (error) {
+    result.uninstall = { error };
+  }
+  try {
+    applyOnboarding({ coworkImport: 'off' }, base, deps.managed);
+  } catch (error) {
+    result.write = { error };
+  }
+  return result;
+}

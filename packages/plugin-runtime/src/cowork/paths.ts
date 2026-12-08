@@ -1,11 +1,8 @@
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 
 import type { CoworkSessionMeta } from './session-meta.ts';
 
-/** Where Claude Desktop keeps Cowork session records under a home directory. */
-export function coworkRoot(home: string): string {
-  return join(home, 'Library', 'Application Support', 'Claude', 'local-agent-mode-sessions');
-}
+export { coworkRoot } from '@akasecurity/plugin-sdk';
 
 /**
  * Whether `target` equals or sits inside `dir`, lexically. A child whose name

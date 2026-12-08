@@ -1,16 +1,18 @@
-import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { installCoworkImport, uninstallCoworkImport } from '@akasecurity/local-ops';
+import type { CoworkToggleDeps } from '@akasecurity/local-ops';
 import {
-  applyOnboarding,
-  readEffectiveSettings,
-  readManagedSettings,
-} from '@akasecurity/persistence';
+  coworkJobApplies,
+  coworkJobBase,
+  disableCoworkImport,
+  enableCoworkImport,
+  installCoworkImport,
+  uninstallCoworkImport,
+} from '@akasecurity/local-ops';
+import { readEffectiveSettings, readManagedSettings } from '@akasecurity/persistence';
 import type { CoworkImportResult } from '@akasecurity/plugin-runtime';
-import { coworkRoot, importCowork } from '@akasecurity/plugin-runtime';
+import { importCowork } from '@akasecurity/plugin-runtime';
 import { dataDir } from '@akasecurity/plugin-sdk';
 import type { ManagedSettings, WorkspaceSettings } from '@akasecurity/schema';
 
@@ -39,13 +41,7 @@ export interface CoworkDeps {
   uninstall?: ((base: string) => void) | undefined;
 }
 
-/**
- * The AKA home as the background job is named and installed for: absolute, with
- * no trailing separator, so every install and uninstall addresses one job.
- */
-export function coworkJobBase(base: string): string {
-  return resolve(base);
-}
+export { coworkJobBase };
 
 /** What `ensureCoworkJob` did: nothing to do, the job is in place, or the install failed. */
 export type CoworkJobOutcome = 'skipped' | 'installed' | 'failed';
@@ -65,9 +61,8 @@ export function ensureCoworkJob(
   coworkImport: WorkspaceSettings['coworkImport'],
   deps: CoworkDeps = {},
 ): CoworkJobOutcome {
-  if ((deps.platform ?? process.platform) !== 'darwin') return 'skipped';
   if (coworkImport === 'off') return 'skipped';
-  if (!existsSync(coworkRoot(deps.home ?? homedir()))) return 'skipped';
+  if (!coworkJobApplies({ platform: deps.platform, home: deps.home })) return 'skipped';
   return (deps.install ?? installCoworkImport)(coworkJobBase(base)) ? 'installed' : 'failed';
 }
 
@@ -168,12 +163,16 @@ export async function coworkPreRun(base: string, deps: CoworkDeps = {}): Promise
   }
 }
 
-function setCoworkImport(
-  base: string,
-  value: WorkspaceSettings['coworkImport'],
-  deps: CoworkDeps,
-): void {
-  applyOnboarding({ coworkImport: value }, base, managedOf(deps));
+// The shared toggle's collaborators. The installer and uninstaller are always
+// handed over, never left to the toggle's own defaults, so the ones this module
+// imports are the ones that run.
+function toggleDeps(deps: CoworkDeps): CoworkToggleDeps {
+  return {
+    platform: deps.platform,
+    managed: managedOf(deps),
+    install: deps.install ?? installCoworkImport,
+    uninstall: deps.uninstall ?? uninstallCoworkImport,
+  };
 }
 
 // `aka cowork <import | enable | disable>` — the Claude Desktop Cowork import.
@@ -200,9 +199,7 @@ export async function runCowork(argv: string[], deps: CoworkDeps = {}): Promise<
     return;
   }
   if (verb === 'enable') {
-    setCoworkImport(base, 'on', deps);
-    const onMac = (deps.platform ?? process.platform) === 'darwin';
-    if (onMac && !(deps.install ?? installCoworkImport)(coworkJobBase(base))) {
+    if (enableCoworkImport(base, toggleDeps(deps)) === 'failed') {
       process.stderr.write(`Cowork import turned on. ${JOB_FAILED_TEXT}\n`);
       process.exitCode = 1;
       return;
@@ -212,23 +209,16 @@ export async function runCowork(argv: string[], deps: CoworkDeps = {}): Promise<
   }
   // The job is removed even when the settings write then fails; when both
   // fail, the removal's failure is printed and the write's is thrown.
-  let uninstallFailure: { error: unknown } | undefined;
-  try {
-    (deps.uninstall ?? uninstallCoworkImport)(coworkJobBase(base));
-  } catch (error) {
-    uninstallFailure = { error };
-  }
-  try {
-    setCoworkImport(base, 'off', deps);
-  } catch (writeError) {
-    if (uninstallFailure !== undefined) {
+  const failed = disableCoworkImport(base, toggleDeps(deps));
+  if (failed.write !== undefined) {
+    if (failed.uninstall !== undefined) {
       process.stderr.write(
-        `Could not remove the Cowork import job: ${messageOf(uninstallFailure.error)}\n`,
+        `Could not remove the Cowork import job: ${messageOf(failed.uninstall.error)}\n`,
       );
     }
-    throw writeError;
+    throw failed.write.error;
   }
-  if (uninstallFailure !== undefined) throw uninstallFailure.error;
+  if (failed.uninstall !== undefined) throw failed.uninstall.error;
   process.stdout.write('Cowork import disabled.\n');
 }
 

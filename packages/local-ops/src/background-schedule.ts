@@ -86,6 +86,11 @@ export function shQuote(value: string): string {
  * failing every half hour for as long as the user stays logged in. The plist
  * is removed BEFORE the bootout, since the bootout ends this very process.
  *
+ * A single failed check is treated as PERMANENT, on purpose. An AKA home on a
+ * volume that is not mounted when the job fires, or a binary that is briefly
+ * missing, removes the job just the same, and nothing restores it until the
+ * next `aka attach` writes the plist again.
+ *
  * The real command reaches the script as positional parameters (`"$@"`), so
  * none of it is spliced into the script text except through `shQuote`.
  */

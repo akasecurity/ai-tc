@@ -474,6 +474,7 @@ export {
   SettingsSectionHeader,
   settingsSectionLabel,
   useActiveSettingsSection,
+  useUnsavedSettingsAnswers,
 } from './settings/SettingsSections.tsx';
 export {
   SIGHTING_SHARE_CHOICES,
@@ -489,6 +490,7 @@ export {
   SyncPanelView,
   type SyncPanelViewProps,
 } from './settings/SyncPanelView.tsx';
+export { UnsavedSettingsHistoryGuard } from './settings/UnsavedSettingsHistoryGuard.tsx';
 export {
   WorkspaceSettingsFormView,
   type WorkspaceSettingsFormViewProps,

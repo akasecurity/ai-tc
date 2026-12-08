@@ -1,4 +1,3 @@
-import { UnsavedSettingsHistoryGuard } from '@akasecurity/dashboard-ui';
 import type { ReactNode } from 'react';
 
 import { AppShell } from '../components/AppShell';
@@ -10,11 +9,6 @@ import { storeVersionSkew } from '../lib/db';
 // parens keep the URLs flat (/security, /findings, …). The transition provider
 // wraps the shell so the progress bar in the shell and the dimming in each
 // page's client read the same pending flag.
-//
-// The history guard sits here too, beside the provider and above the routed
-// page: it asks before Back or Forward leaves Settings with an unsaved answer,
-// and a listener inside the page would be unmounted by the traversal it has to
-// stop.
 //
 // The skew check sits HERE rather than in each page because it is the one store
 // failure a page cannot report for itself: a throw from `db()` reaches the error
@@ -39,7 +33,6 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const skew = storeVersionSkew();
   return (
     <NavigationTransitionProvider>
-      <UnsavedSettingsHistoryGuard />
       <AppShell>{skew === null ? children : <StoreSkewNotice skew={skew} />}</AppShell>
     </NavigationTransitionProvider>
   );

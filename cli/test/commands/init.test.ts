@@ -24,7 +24,8 @@ import {
   managedPluginInstall,
   writeCache,
 } from '@akasecurity/local-ops';
-import { keysDir, openLocalDatabase } from '@akasecurity/persistence';
+import { applyOnboarding, keysDir, openLocalDatabase } from '@akasecurity/persistence';
+import { coworkRoot } from '@akasecurity/plugin-runtime';
 import { bundledDetections, dataDir, dbPath, settingsDir } from '@akasecurity/plugin-sdk';
 import type { DetectionDetail } from '@akasecurity/schema';
 import { DEFAULT_ACTIONS, defaultWorkspaceSettings } from '@akasecurity/schema';
@@ -43,6 +44,7 @@ vi.mock('@akasecurity/local-ops', async (importActual) => {
   const actual = await importActual<typeof LocalOps>();
   return {
     ...actual,
+    installCoworkImport: vi.fn(),
     installedPluginVersions: vi.fn(() => new Map<string, string>()),
     managedPluginInstall: vi.fn((): LocalOps.ManagedInstallLookup | null => null),
   };
@@ -149,6 +151,49 @@ describe('plugin-install offer identity', () => {
     const out = stdout.mock.calls.map((c) => String(c[0])).join('');
     expect(out).toContain('AKA Security');
     expect(out).toContain('We secure agent harnesses at the source.');
+  });
+});
+
+describe('runInit and the Cowork background job', () => {
+  const withRoot = (): {
+    cowork: { home: string; platform: 'darwin'; install: () => void };
+    install: ReturnType<typeof vi.fn>;
+  } => {
+    const userHome = join(dir, 'user');
+    mkdirSync(coworkRoot(userHome), { recursive: true });
+    const install = vi.fn();
+    return { cowork: { home: userHome, platform: 'darwin', install }, install };
+  };
+
+  it('installs the job and says how to turn it off when Cowork is present', async () => {
+    const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const { cowork, install } = withRoot();
+    await runInit(['--home', join(dir, '.aka')], { cowork: { ...cowork, managed: null } });
+    expect(install).toHaveBeenCalledWith(join(dir, '.aka'));
+    const out = stdout.mock.calls.map((c) => String(c[0])).join('');
+    expect(out.match(/background Cowork import/g)).toHaveLength(1);
+    expect(out).toContain('every 30 minutes');
+    expect(out).toContain('aka cowork disable');
+  });
+
+  it('installs nothing when Cowork has left no sessions', async () => {
+    const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const install = vi.fn();
+    await runInit(['--home', join(dir, '.aka')], {
+      cowork: { home: join(dir, 'empty'), platform: 'darwin', install, managed: null },
+    });
+    expect(install).not.toHaveBeenCalled();
+    expect(stdout.mock.calls.map((c) => String(c[0])).join('')).not.toContain('Cowork');
+  });
+
+  it('does not reinstall after the import was turned off', async () => {
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const home = join(dir, '.aka');
+    await runInit(['--home', home], { cowork: { home: join(dir, 'empty'), managed: null } });
+    applyOnboarding({ coworkImport: 'off' }, home, null);
+    const { cowork, install } = withRoot();
+    await runInit(['--home', home], { cowork: { ...cowork, managed: null } });
+    expect(install).not.toHaveBeenCalled();
   });
 });
 
@@ -1355,7 +1400,14 @@ describe('aka init through the real bin entry', () => {
     const child = spawn(
       process.execPath,
       ['--import', TSX_LOADER, join(CLI_ROOT, 'src', 'cli.ts'), ...args],
-      { cwd: CLI_ROOT, stdio: ['ignore', 'pipe', 'pipe'] },
+      {
+        cwd: CLI_ROOT,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        // The child inherits this process's environment, whose home the suite's
+        // setup file points at an empty directory: the child is the real CLI, so
+        // the test-file mock of the Cowork installer does not reach it, and a
+        // home holding Cowork sessions would install a real LaunchAgent.
+      },
     );
     // A ChildProcess `error` with no listener is rethrown as an UNCAUGHT
     // exception, which kills the vitest worker and takes the rest of the file

@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { posix } from 'node:path';
 
@@ -32,6 +32,13 @@ const BACKGROUND_SYNC_LABEL = 'com.akasecurity.aka.background-sync';
 // this path exists for when nothing else is running the drain, not to compete
 // with a session that already is.
 export const BACKGROUND_SYNC_INTERVAL_SECONDS = 30 * 60;
+
+// The prefix `coworkImportLabel` builds on; not exported for the same reason
+// as BACKGROUND_SYNC_LABEL.
+const COWORK_IMPORT_LABEL = 'com.akasecurity.aka.cowork-import';
+
+/** How often the scheduled Cowork import runs. */
+export const COWORK_IMPORT_INTERVAL_SECONDS = 30 * 60;
 
 export interface BackgroundScheduleDeps {
   platform?: NodeJS.Platform;
@@ -80,11 +87,24 @@ function launchAgentsDir(deps: BackgroundScheduleDeps): string {
  * `base` so two homes never collide.
  */
 export function backgroundSyncLabel(base: string): string {
-  return `${BACKGROUND_SYNC_LABEL}.${createHash('sha256').update(base).digest('hex').slice(0, 12)}`;
+  return hashedLabel(BACKGROUND_SYNC_LABEL, base);
 }
 
-function plistPath(base: string, deps: BackgroundScheduleDeps): string {
-  return posix.join(launchAgentsDir(deps), `${backgroundSyncLabel(base)}.plist`);
+/**
+ * The launchd label of the scheduled Cowork import for a given AKA home: the
+ * same per-base hash scheme as `backgroundSyncLabel`, under its own prefix, so
+ * the two jobs never share a plist or a bootout target.
+ */
+export function coworkImportLabel(base: string): string {
+  return hashedLabel(COWORK_IMPORT_LABEL, base);
+}
+
+function hashedLabel(prefix: string, base: string): string {
+  return `${prefix}.${createHash('sha256').update(base).digest('hex').slice(0, 12)}`;
+}
+
+function plistPathFor(label: string, deps: BackgroundScheduleDeps): string {
+  return posix.join(launchAgentsDir(deps), `${label}.plist`);
 }
 
 function escapeXml(value: string): string {
@@ -98,7 +118,11 @@ function escapeXml(value: string): string {
 
 // Exported so the test that pins the plist SHAPE and the code that writes it
 // read the same string, rather than a second hand-typed copy drifting from it.
-export function renderPlist(label: string, programArguments: readonly string[]): string {
+export function renderPlist(
+  label: string,
+  programArguments: readonly string[],
+  intervalSeconds: number = BACKGROUND_SYNC_INTERVAL_SECONDS,
+): string {
   const args = programArguments.map((a) => `    <string>${escapeXml(a)}</string>`).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -111,7 +135,7 @@ export function renderPlist(label: string, programArguments: readonly string[]):
 ${args}
   </array>
   <key>StartInterval</key>
-  <integer>${String(BACKGROUND_SYNC_INTERVAL_SECONDS)}</integer>
+  <integer>${String(intervalSeconds)}</integer>
   <key>RunAtLoad</key>
   <false/>
   <key>ProcessType</key>
@@ -274,48 +298,76 @@ export function installBackgroundSync(base: string, deps: BackgroundScheduleDeps
     if (reinvoke === null) return;
 
     const label = backgroundSyncLabel(base);
-    const content = renderPlist(label, [reinvoke.command, ...reinvoke.args]);
-    const path = plistPath(base, deps);
-    // Content-based idempotency: a plist byte-identical to what would be
-    // written is left alone and launchctl is not re-invoked. This can only
-    // see the FILE, not whether launchd still has the job loaded — a job
-    // unloaded out from under an unchanged plist (`launchctl bootout` run by
-    // hand, or any future path that unloads without removing the file) is not
-    // re-bootstrapped by a later re-attach until something else changes the
-    // plist. Self-healing at next login, when launchd re-reads the directory.
-    if ((deps.readFile ?? defaultReadFile)(path) === content) return;
-
-    (
-      deps.mkdir ??
-      ((dir: string) => {
-        mkdirSync(dir, { recursive: true });
-      })
-    )(launchAgentsDir(deps));
-    (
-      deps.writeFile ??
-      ((p: string, data: string) => {
-        writeFileSync(p, data);
-      })
-    )(path, content);
-
-    const domain = guiDomain();
-    const launchctl = deps.runLaunchctl ?? defaultRunLaunchctl;
-    // Unconditional bootout before bootstrap, ignoring its result: the first
-    // install has nothing loaded (a harmless no-op refusal), and a refresh
-    // must replace an already-loaded job rather than leave it running under
-    // its old argv.
-    launchctl(['bootout', `${domain}/${label}`]);
-    // bootstrap's result IS reported, unlike bootout's: by this point the
-    // previously-working job has already been booted out, so a bootstrap
-    // failure (a malformed plist, launchd's own "Bootstrap failed: 5:
-    // Input/output error") leaves the machine with no scheduler and this is
-    // the only signal available to say so.
-    if (!launchctl(['bootstrap', domain, path])) {
-      process.stderr.write(`[aka] background-sync: launchctl bootstrap failed for ${label}\n`);
-    }
+    loadLaunchAgent(
+      label,
+      renderPlist(label, [reinvoke.command, ...reinvoke.args]),
+      'background-sync',
+      deps,
+    );
   } catch {
     // Best-effort — see the doc comment above.
   }
+}
+
+/**
+ * Write a LaunchAgent plist and (re)load it. Shared by every scheduled job, so
+ * each gets the same idempotency and reload behaviour.
+ */
+function loadLaunchAgent(
+  label: string,
+  content: string,
+  jobName: string,
+  deps: BackgroundScheduleDeps,
+): void {
+  const path = plistPathFor(label, deps);
+  // Content-based idempotency: a plist byte-identical to what would be
+  // written is left alone and launchctl is not re-invoked. This can only
+  // see the FILE, not whether launchd still has the job loaded — a job
+  // unloaded out from under an unchanged plist (`launchctl bootout` run by
+  // hand, or any future path that unloads without removing the file) is not
+  // re-bootstrapped by a later re-attach until something else changes the
+  // plist. Self-healing at next login, when launchd re-reads the directory.
+  if ((deps.readFile ?? defaultReadFile)(path) === content) return;
+
+  (
+    deps.mkdir ??
+    ((dir: string) => {
+      mkdirSync(dir, { recursive: true });
+    })
+  )(launchAgentsDir(deps));
+  (
+    deps.writeFile ??
+    ((p: string, data: string) => {
+      writeFileSync(p, data);
+    })
+  )(path, content);
+
+  const domain = guiDomain();
+  const launchctl = deps.runLaunchctl ?? defaultRunLaunchctl;
+  // Unconditional bootout before bootstrap, ignoring its result: the first
+  // install has nothing loaded (a harmless no-op refusal), and a refresh
+  // must replace an already-loaded job rather than leave it running under
+  // its old argv.
+  launchctl(['bootout', `${domain}/${label}`]);
+  // bootstrap's result IS reported, unlike bootout's: by this point the
+  // previously-working job has already been booted out, so a bootstrap
+  // failure (a malformed plist, launchd's own "Bootstrap failed: 5:
+  // Input/output error") leaves the machine with no scheduler and this is
+  // the only signal available to say so.
+  if (!launchctl(['bootstrap', domain, path])) {
+    process.stderr.write(`[aka] ${jobName}: launchctl bootstrap failed for ${label}\n`);
+  }
+}
+
+/** Boot out a LaunchAgent and remove its plist. */
+function unloadLaunchAgent(label: string, deps: BackgroundScheduleDeps): void {
+  (deps.runLaunchctl ?? defaultRunLaunchctl)(['bootout', `${guiDomain()}/${label}`]);
+  (
+    deps.removeFile ??
+    ((p: string) => {
+      rmSync(p, { force: true });
+    })
+  )(plistPathFor(label, deps));
 }
 
 /**
@@ -331,17 +383,115 @@ export function installBackgroundSync(base: string, deps: BackgroundScheduleDeps
 export function uninstallBackgroundSync(base: string, deps: BackgroundScheduleDeps = {}): void {
   try {
     if ((deps.platform ?? process.platform) !== 'darwin') return;
-    (deps.runLaunchctl ?? defaultRunLaunchctl)([
-      'bootout',
-      `${guiDomain()}/${backgroundSyncLabel(base)}`,
-    ]);
-    (
-      deps.removeFile ??
-      ((p: string) => {
-        rmSync(p, { force: true });
-      })
-    )(plistPath(base, deps));
+    unloadLaunchAgent(backgroundSyncLabel(base), deps);
   } catch {
     // Best-effort — see installBackgroundSync.
+  }
+}
+
+/**
+ * Quote one value for a POSIX shell: wrapped in single quotes, with each
+ * embedded `'` written as `'\''` (close, escaped quote, reopen). Nothing inside
+ * single quotes is expanded, so the shell reads the value back byte for byte.
+ */
+export function shQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+/** The path a symlink chain ends at, or the path as given when it cannot be resolved. */
+function realPathOrSelf(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+/** The arguments the scheduled Cowork import passes after the subcommand. */
+function coworkImportArgs(base: string): string[] {
+  return ['import', '--scheduled', '--home', base];
+}
+
+/**
+ * The `/bin/sh -c` script the Cowork import job runs.
+ *
+ * It runs the import only while the AKA home is a directory and the command
+ * (and, in the plain-node shape, its entry script) still exists. Otherwise the
+ * job removes itself: it deletes its own plist, then boots itself out. The plist
+ * goes first because the bootout ends this script's process.
+ */
+function coworkImportScript(input: {
+  base: string;
+  command: string;
+  entry: string | undefined;
+  argv: readonly string[];
+  bootoutTarget: string;
+  plistPath: string;
+}): string {
+  const checks = [`[ -d ${shQuote(input.base)} ]`, `[ -x ${shQuote(input.command)} ]`];
+  if (input.entry !== undefined) checks.push(`[ -f ${shQuote(input.entry)} ]`);
+  return [
+    `if ${checks.join(' && ')}; then`,
+    `  exec ${input.argv.map(shQuote).join(' ')}`,
+    'fi',
+    `rm -f ${shQuote(input.plistPath)}`,
+    `launchctl bootout ${shQuote(input.bootoutTarget)}`,
+    '',
+  ].join('\n');
+}
+
+/**
+ * Install (or refresh) the LaunchAgent that runs `aka cowork import --scheduled`
+ * for `base` every COWORK_IMPORT_INTERVAL_SECONDS, best-effort and macOS only.
+ *
+ * The command and entry script are written as their resolved real paths, so a
+ * job installed from a shell whose PATH runs through a per-shell symlink
+ * directory keeps working after that shell exits. Idempotent in the same way
+ * as `installBackgroundSync`.
+ */
+export function installCoworkImport(base: string, deps: BackgroundScheduleDeps = {}): void {
+  try {
+    if ((deps.platform ?? process.platform) !== 'darwin') return;
+    const extraArgs = coworkImportArgs(base);
+    const reinvoke = (deps.reinvoke ?? reinvokeArgv)('cowork', extraArgs);
+    if (reinvoke === null) return;
+
+    // The plain-node shape carries the entry script ahead of the subcommand.
+    const hasEntry = reinvoke.args.length === extraArgs.length + 2;
+    const command = realPathOrSelf(reinvoke.command);
+    const entry = hasEntry ? realPathOrSelf(reinvoke.args[0] ?? '') : undefined;
+    const rest = hasEntry ? reinvoke.args.slice(1) : reinvoke.args;
+    const argv = entry === undefined ? [command, ...rest] : [command, entry, ...rest];
+
+    const label = coworkImportLabel(base);
+    const script = coworkImportScript({
+      base,
+      command,
+      entry,
+      argv,
+      bootoutTarget: `${guiDomain()}/${label}`,
+      plistPath: plistPathFor(label, deps),
+    });
+    loadLaunchAgent(
+      label,
+      renderPlist(label, ['/bin/sh', '-c', script], COWORK_IMPORT_INTERVAL_SECONDS),
+      'cowork-import',
+      deps,
+    );
+  } catch {
+    // Best-effort, like installBackgroundSync.
+  }
+}
+
+/**
+ * Remove the Cowork import LaunchAgent for `base`, best-effort and macOS only.
+ * Touches only this job's label and plist; the sync job is left alone.
+ */
+export function uninstallCoworkImport(base: string, deps: BackgroundScheduleDeps = {}): void {
+  try {
+    if ((deps.platform ?? process.platform) !== 'darwin') return;
+    unloadLaunchAgent(coworkImportLabel(base), deps);
+  } catch {
+    // Best-effort, like uninstallBackgroundSync.
   }
 }

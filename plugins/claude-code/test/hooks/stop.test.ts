@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -31,6 +31,12 @@ vi.mock('../../src/hooks/shared.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof Shared>()),
   readStdin: () => Promise.resolve(stop.stdin),
   countFailOpen: () => undefined,
+}));
+const coworkTriggers = vi.hoisted(() => ({ calls: [] as unknown[][] }));
+vi.mock('../../src/cowork-trigger.ts', () => ({
+  triggerCoworkImport: (...args: unknown[]) => {
+    coworkTriggers.calls.push(args);
+  },
 }));
 vi.mock('../../src/history/reconcile-trigger.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof ReconcileTrigger>()),
@@ -104,6 +110,54 @@ describe('the Stop entry', () => {
     }
     expect(stop.logAtTrigger).toHaveLength(1);
     expect(stop.logAtTrigger[0]).toMatch(/"k":"w"/);
+  });
+
+  it('starts the Cowork import once', async () => {
+    const t = dev.transcript(randomUUID());
+    stop.stdin = JSON.stringify({
+      session_id: t.sessionId,
+      transcript_path: t.path,
+      cwd: dev.personal,
+      hook_event_name: 'Stop',
+      stop_hook_active: false,
+    });
+    coworkTriggers.calls.length = 0;
+    vi.resetModules();
+    const exit = vi
+      .spyOn(process, 'exit')
+      .mockImplementation((() => undefined) as typeof process.exit);
+    try {
+      await import('../../src/hooks/stop.ts');
+    } finally {
+      exit.mockRestore();
+    }
+    expect(coworkTriggers.calls).toHaveLength(1);
+    expect(coworkTriggers.calls[0]).toEqual([dev.dataDir, { coworkImport: 'on' }]);
+  });
+
+  it('passes a turned-off Cowork import to the trigger', async () => {
+    const settingsPath = join(dev.base, 'settings', 'settings.json');
+    const settings = JSON.parse(readFileSync(settingsPath, 'utf8')) as Record<string, unknown>;
+    writeFileSync(settingsPath, JSON.stringify({ ...settings, coworkImport: 'off' }));
+    const t = dev.transcript(randomUUID());
+    stop.stdin = JSON.stringify({
+      session_id: t.sessionId,
+      transcript_path: t.path,
+      cwd: dev.personal,
+      hook_event_name: 'Stop',
+      stop_hook_active: false,
+    });
+    coworkTriggers.calls.length = 0;
+    vi.resetModules();
+    const exit = vi
+      .spyOn(process, 'exit')
+      .mockImplementation((() => undefined) as typeof process.exit);
+    try {
+      await import('../../src/hooks/stop.ts');
+    } finally {
+      exit.mockRestore();
+    }
+    expect(coworkTriggers.calls).toEqual([[dev.dataDir, { coworkImport: 'off' }]]);
   });
 });
 

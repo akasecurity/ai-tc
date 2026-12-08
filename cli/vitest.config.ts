@@ -37,6 +37,14 @@ const noHostCodexConfigGuard = fileURLToPath(
 // See the setup file; no-wasm-code-gc-guard.test.js derives which packages owe it.
 const noWasmCodeGc = fileURLToPath(new URL('../test/setup/no-wasm-code-gc.ts', import.meta.url));
 
+// And with an empty home, which a spawned child inherits, so the real bin
+// never reads or writes the developer's own home.
+const noHostHome = fileURLToPath(new URL('../test/setup/no-host-home.ts', import.meta.url));
+
+// And with the Cowork LaunchAgent installer replaced, so no case can write a
+// plist into the real ~/Library/LaunchAgents.
+const noLaunchAgents = fileURLToPath(new URL('./test/setup/no-launch-agents.ts', import.meta.url));
+
 // The CLI suite exercises real node:sqlite file I/O, which runs slowly under
 // Turbo's parallel task load, so raise the per-test AND per-hook timeouts above
 // vitest's 5s/10s defaults (mirrors packages/persistence/vitest.config.ts).
@@ -48,7 +56,9 @@ export default defineConfig({
       noManagedSettingsGuard,
       noHostClaudeConfigGuard,
       noHostCodexConfigGuard,
+      noHostHome,
       noWasmCodeGc,
+      noLaunchAgents,
     ],
     coverage: coverageOptions(import.meta.url),
     environment: 'node',

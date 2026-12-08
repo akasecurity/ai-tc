@@ -14,6 +14,7 @@ import type { AvailableCredential } from '@akasecurity/schema';
 import { isVaultConsentValid, SOURCE_TOOL } from '@akasecurity/schema';
 
 import { INSTALL_ROOT, PLUGIN_PACKAGE } from '../build-info.ts';
+import type { triggerCoworkImport } from '../cowork-trigger.ts';
 import { credentialBrief } from '../credentials/brief.ts';
 import { saveCredentialLookups } from '../credentials/pasted.ts';
 import type { triggerReconcile } from '../history/reconcile-trigger.ts';
@@ -33,6 +34,7 @@ export interface SessionStartDeps {
   readonly claudeConfigDir: string | undefined;
   readonly handleSessionStart: typeof handleSessionStart;
   readonly triggerReconcile: typeof triggerReconcile;
+  readonly triggerCoworkImport: typeof triggerCoworkImport;
   readonly emit: (output: HookOutput) => Promise<void>;
   /** The clock the session's boundary and login view are stamped with; the entry passes none. */
   readonly now?: (() => number) | undefined;
@@ -137,6 +139,8 @@ export async function runSessionStart(
   if (sessionId !== undefined && transcriptPath !== undefined) {
     deps.triggerReconcile(config.dataDir, sessionId, transcriptPath);
   }
+  // Cowork catch-up: the same detached, throttled import the Stop hook starts.
+  deps.triggerCoworkImport(config.dataDir, { coworkImport: config.settings.coworkImport });
 
   // Standing vault-protocol brief: only when the user has granted vault
   // consent does this hook give the model anything — the brief teaches the

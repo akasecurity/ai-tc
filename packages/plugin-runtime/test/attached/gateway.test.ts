@@ -70,6 +70,7 @@ const PORT_METHODS = [
   'configInventoryReport',
   'readSessionProvider',
   'readSessionBilling',
+  'mergeSessionAttributes',
   'facets',
   'getPolicyBundle',
   'consumeException',
@@ -1815,6 +1816,35 @@ describe('the local scope key never reaches the client', () => {
       expect(body).not.toContain('scope_key');
       expect(body).not.toContain(KEY);
     }
+  });
+});
+
+describe('the local Cowork grants never reach the client', () => {
+  it('are absent from the single and the batch route, and the other attributes stay', async () => {
+    const sent: unknown[] = [];
+    const calls: Calls = { order: [], delivered: [], batchSizes: [] };
+    const client = makeClient(calls, {
+      recordAuditEvent: (body) => {
+        sent.push(body);
+        return Promise.resolve();
+      },
+      recordAuditEvents: (bodies) => {
+        sent.push(...bodies);
+        return Promise.resolve({ accepted: bodies.length });
+      },
+    });
+    const { gateway } = build({ client, local: makeLocal(calls) });
+    const attributes = { provider: 'anthropic', cowork_grants: { folders: ['/Users/me/p'] } };
+
+    await gateway.recordAuditEvent(auditEvent({ id: 'cw-1', attributes }));
+    await gateway.recordAuditEvents([auditEvent({ id: 'cw-2', attributes })]);
+
+    // Positive control: both forwards reached the client.
+    expect(sent).toHaveLength(2);
+    for (const body of sent) {
+      expect((body as { attributes?: unknown }).attributes).toEqual({ provider: 'anthropic' });
+    }
+    expect(JSON.stringify(sent)).not.toContain('cowork_grants');
   });
 });
 

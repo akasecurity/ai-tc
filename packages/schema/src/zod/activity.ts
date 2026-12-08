@@ -8,6 +8,7 @@
 // fields (service method params only).
 import * as z from 'zod';
 
+import { CoworkGrants } from './cowork.ts';
 import { Severity } from './finding.ts';
 import { Harness } from './harness-map.ts';
 import { TokenRollup } from './meta.ts';
@@ -160,6 +161,8 @@ export const ActivitySession = ActivitySessionSummary.extend({
   commits: z.number().int().nonnegative(),
   /** Audit timeline, oldest → newest. */
   events: z.array(AuditEvent),
+  /** What a Claude Desktop Cowork session was granted; absent for other sessions. */
+  coworkGrants: CoworkGrants.optional(),
 }).meta({ id: 'ActivitySession' });
 export type ActivitySession = z.infer<typeof ActivitySession>;
 

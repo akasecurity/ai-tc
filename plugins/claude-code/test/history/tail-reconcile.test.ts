@@ -28,6 +28,7 @@ function config(dataDir: string, consented = false): PluginConfig {
       vaultInlineReveal: 'masked',
       redactFallback: 'warn',
       bodyRetention: { enabled: false, retainDays: 30 },
+      coworkImport: 'on',
       ...(consented
         ? {
             vaultConsent: {

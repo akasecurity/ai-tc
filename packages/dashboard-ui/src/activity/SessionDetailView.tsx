@@ -4,7 +4,7 @@
 // props) and renders its own loading / error / empty states, so both apps share
 // one behaviour. Token figures + time labels are derived from the semantic
 // @akasecurity/schema `ActivitySession` (raw counts + ISO timestamps).
-import type { ActivitySession, SessionTokenReport } from '@akasecurity/schema';
+import { type ActivitySession, HARNESS, type SessionTokenReport } from '@akasecurity/schema';
 import { Button, cn, Skeleton } from '@akasecurity/ui-kit';
 import { useState } from 'react';
 
@@ -23,6 +23,7 @@ import { Provider, PROVIDERS } from '../shared/Provider.tsx';
 import { WidgetEmpty, WidgetError } from '../shared/widget-state.tsx';
 import { MetaChips, SessionStatusBadge, ToolChip } from './atoms.tsx';
 import { AuditTimelineView, type BuildActivityLinkHref } from './AuditTimelineView.tsx';
+import { CoworkGrantsSummary } from './CoworkGrantsSummary.tsx';
 import {
   cacheHitPct,
   dayLabel,
@@ -221,6 +222,10 @@ function DetailBody({
         </div>
       </div>
 
+      {session.coworkGrants && (
+        <CoworkGrantsSummary grants={session.coworkGrants} locale={locale} />
+      )}
+
       {/* Token + tool band */}
       <div className="flex shrink-0 flex-wrap items-center gap-5 border-b border-border bg-surface-2 px-5 py-3">
         <div className="flex items-center gap-3.5">
@@ -322,7 +327,11 @@ function DetailBody({
       {/* Footer */}
       <div className="flex shrink-0 items-center gap-2 border-t border-border px-5 py-2.5 text-xs text-text-3">
         <TerminalIcon aria-hidden focusable={false} className="size-3.5" />
-        <span className="font-mono">Source: ~/.claude/audit.log</span>
+        <span className="font-mono">
+          {session.harness === HARNESS.ClaudeDesktop
+            ? "Imported from Claude Desktop's session files"
+            : 'Source: ~/.claude/audit.log'}
+        </span>
         <Button
           variant="link"
           tone="primary"

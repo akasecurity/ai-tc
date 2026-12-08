@@ -1,0 +1,404 @@
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { removeTree, removeTrees } from '../../../test/helpers/remove-tree.ts';
+import type { BackgroundScheduleDeps } from '../src/background-schedule.ts';
+import {
+  backgroundSyncLabel,
+  COWORK_IMPORT_INTERVAL_SECONDS,
+  coworkImportLabel,
+  installBackgroundSync,
+  installCoworkImport,
+  shQuote,
+  uninstallCoworkImport,
+} from '../src/background-schedule.ts';
+
+// Every launchctl call is injected. The cases that run the rendered script
+// write the plist into a temp HOME and run `/bin/sh` with a stub `launchctl`
+// first on PATH, so nothing here reaches the real launchd or the real
+// ~/Library/LaunchAgents.
+
+const BASE = '/home/x/.aka';
+const OTHER_BASE = '/tmp/scratch';
+const DOMAIN = `gui/${String(process.getuid?.() ?? 0)}`;
+const LABEL = coworkImportLabel(BASE);
+const PLIST_PATH = `/Users/x/Library/LaunchAgents/${LABEL}.plist`;
+
+function harness(overrides: Partial<BackgroundScheduleDeps> = {}) {
+  const files = new Map<string, string>();
+  const launchctlCalls: string[][] = [];
+  const deps: BackgroundScheduleDeps = {
+    platform: 'darwin',
+    homeDir: () => '/Users/x',
+    reinvoke: (subcommand, extraArgs = []) => ({
+      command: '/opt/aka-test/bin/aka',
+      args: [subcommand, ...extraArgs],
+    }),
+    readFile: (p) => files.get(p) ?? null,
+    writeFile: (p, data) => {
+      files.set(p, data);
+    },
+    mkdir: () => undefined,
+    removeFile: (p) => {
+      files.delete(p);
+    },
+    runLaunchctl: (args) => {
+      launchctlCalls.push(args);
+      return true;
+    },
+    ...overrides,
+  };
+  return { deps, files, launchctlCalls };
+}
+
+function unescapeXml(value: string): string {
+  return value
+    .replaceAll('&apos;', "'")
+    .replaceAll('&quot;', '"')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&amp;', '&');
+}
+
+/** The ProgramArguments strings of a rendered plist, XML-unescaped. */
+function programArguments(plist: string): string[] {
+  const array = /<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/.exec(plist)?.[1];
+  if (array === undefined) throw new Error('no ProgramArguments in plist');
+  return [...array.matchAll(/<string>([\s\S]*?)<\/string>/g)].map((m) => unescapeXml(m[1] ?? ''));
+}
+
+const tempDirs: string[] = [];
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'aka-cowork-schedule-'));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  removeTrees(tempDirs.splice(0));
+});
+
+function writeExecutable(path: string, body: string): void {
+  writeFileSync(path, `#!/bin/sh\n${body}\n`);
+  chmodSync(path, 0o755);
+}
+
+interface ScriptWorld {
+  home: string;
+  base: string;
+  stubBin: string;
+  launchctlLog: string;
+  akaLog: string;
+  akaCommand: string;
+}
+
+/** A temp HOME, an AKA base, a stub `launchctl` and a stub `aka` that record their argv. */
+function scriptWorld(baseName = 'aka home'): ScriptWorld {
+  const root = tempDir();
+  const home = join(root, 'home');
+  const base = join(root, baseName);
+  const stubBin = join(root, 'stub-bin');
+  const launchctlLog = join(root, 'launchctl.log');
+  const akaLog = join(root, 'aka.log');
+  const akaCommand = join(root, 'tools', 'aka');
+  mkdirSync(home);
+  mkdirSync(base);
+  mkdirSync(stubBin);
+  mkdirSync(join(root, 'tools'));
+  writeExecutable(join(stubBin, 'launchctl'), `printf '%s\\n' "$*" >> ${shQuote(launchctlLog)}`);
+  writeExecutable(akaCommand, `for a in "$@"; do printf '%s\\n' "$a"; done >> ${shQuote(akaLog)}`);
+  return { home, base, stubBin, launchctlLog, akaLog, akaCommand };
+}
+
+/** Install into the world's temp HOME with real file writes and an injected launchctl. */
+function installInto(
+  world: ScriptWorld,
+  reinvoke?: BackgroundScheduleDeps['reinvoke'],
+): { plistPath: string; script: string } {
+  installCoworkImport(world.base, {
+    platform: 'darwin',
+    homeDir: () => world.home,
+    reinvoke:
+      reinvoke ??
+      ((subcommand, extraArgs = []) => ({
+        command: world.akaCommand,
+        args: [subcommand, ...extraArgs],
+      })),
+    runLaunchctl: () => true,
+  });
+  const plistPath = join(
+    world.home,
+    'Library',
+    'LaunchAgents',
+    `${coworkImportLabel(world.base)}.plist`,
+  );
+  const args = programArguments(readFileSync(plistPath, 'utf8'));
+  expect(args.slice(0, 2)).toEqual(['/bin/sh', '-c']);
+  expect(args).toHaveLength(3);
+  return { plistPath, script: args[2] ?? '' };
+}
+
+function runScript(world: ScriptWorld, script: string): number | null {
+  const result = spawnSync('/bin/sh', ['-c', script], {
+    env: { PATH: [world.stubBin, '/usr/bin', '/bin'].join(delimiter) },
+    encoding: 'utf8',
+  });
+  return result.status;
+}
+
+function readLog(path: string): string[] {
+  return existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean) : [];
+}
+
+describe('coworkImportLabel', () => {
+  it('is distinct from the sync job label for the same base, and distinct per base', () => {
+    expect(coworkImportLabel(BASE)).not.toBe(backgroundSyncLabel(BASE));
+    expect(coworkImportLabel(BASE)).not.toBe(coworkImportLabel(OTHER_BASE));
+    expect(coworkImportLabel(BASE)).toBe(coworkImportLabel(BASE));
+  });
+
+  it('uses the same per-base hash suffix as the sync job', () => {
+    expect(coworkImportLabel(BASE)).toMatch(/^com\.akasecurity\.aka\.cowork-import\.[0-9a-f]{12}$/);
+    const suffix = (label: string) => label.slice(label.lastIndexOf('.') + 1);
+    expect(suffix(coworkImportLabel(BASE))).toBe(suffix(backgroundSyncLabel(BASE)));
+  });
+});
+
+describe('installCoworkImport', () => {
+  it('writes a plist that runs every 30 minutes, not at load, under /bin/sh -c', () => {
+    const { deps, files } = harness();
+    installCoworkImport(BASE, deps);
+
+    const content = files.get(PLIST_PATH);
+    expect(content).toBeDefined();
+    expect(COWORK_IMPORT_INTERVAL_SECONDS).toBe(1800);
+    expect(content).toContain(`<string>${LABEL}</string>`);
+    expect(content).toMatch(/<key>StartInterval<\/key>\s*<integer>1800<\/integer>/);
+    expect(content).toMatch(/<key>RunAtLoad<\/key>\s*<false\/>/);
+    const args = programArguments(content ?? '');
+    expect(args.slice(0, 2)).toEqual(['/bin/sh', '-c']);
+    expect(args[2]).toContain(
+      `exec '/opt/aka-test/bin/aka' 'cowork' 'import' '--scheduled' '--home' '${BASE}'`,
+    );
+  });
+
+  it('loads the job via bootout then bootstrap', () => {
+    const { deps, launchctlCalls } = harness();
+    installCoworkImport(BASE, deps);
+    expect(launchctlCalls).toEqual([
+      ['bootout', `${DOMAIN}/${LABEL}`],
+      ['bootstrap', DOMAIN, PLIST_PATH],
+    ]);
+  });
+
+  it('is idempotent: an already-current plist is neither rewritten nor reloaded', () => {
+    const { deps, launchctlCalls } = harness();
+    installCoworkImport(BASE, deps);
+    launchctlCalls.length = 0;
+    let wrote = false;
+    installCoworkImport(BASE, {
+      ...deps,
+      writeFile: () => {
+        wrote = true;
+      },
+    });
+    expect(wrote).toBe(false);
+    expect(launchctlCalls).toEqual([]);
+  });
+
+  it('does nothing when the CLI cannot resolve a re-invocation', () => {
+    const { deps, files, launchctlCalls } = harness({ reinvoke: () => null });
+    installCoworkImport(BASE, deps);
+    expect(files.size).toBe(0);
+    expect(launchctlCalls).toEqual([]);
+  });
+
+  it.each(['linux', 'win32'] as const)('does nothing on %s', (platform) => {
+    const { deps, files, launchctlCalls } = harness({ platform });
+    installCoworkImport(BASE, deps);
+    expect(files.size).toBe(0);
+    expect(launchctlCalls).toEqual([]);
+  });
+
+  it('never throws even when every seam throws', () => {
+    expect(() => {
+      installCoworkImport(BASE, {
+        platform: 'darwin',
+        homeDir: () => {
+          throw new Error('boom');
+        },
+        runLaunchctl: () => true,
+      });
+    }).not.toThrow();
+  });
+
+  it('renders a command under a per-shell symlinked directory as its real target', () => {
+    const root = tempDir();
+    const realBin = join(root, 'node-versions', 'v24', 'bin');
+    mkdirSync(realBin, { recursive: true });
+    writeExecutable(join(realBin, 'node'), 'exit 0');
+    writeFileSync(join(realBin, 'cli.js'), '');
+    const shellBin = join(root, 'fnm_multishells', '12345_1700000000000');
+    mkdirSync(shellBin, { recursive: true });
+    symlinkSync(realBin, join(shellBin, 'bin'));
+
+    const { deps, files } = harness({
+      reinvoke: (subcommand, extraArgs = []) => ({
+        command: join(shellBin, 'bin', 'node'),
+        args: [join(shellBin, 'bin', 'cli.js'), subcommand, ...extraArgs],
+      }),
+    });
+    installCoworkImport(BASE, deps);
+
+    const script = programArguments(files.get(PLIST_PATH) ?? '')[2] ?? '';
+    const realNode = realpathSync(join(realBin, 'node'));
+    const realEntry = realpathSync(join(realBin, 'cli.js'));
+    expect(script).toContain(`exec ${shQuote(realNode)} ${shQuote(realEntry)} 'cowork'`);
+    expect(script).not.toContain('fnm_multishells');
+  });
+
+  it('keeps a command path it cannot resolve as given', () => {
+    const { deps, files } = harness();
+    installCoworkImport(BASE, deps);
+    expect(programArguments(files.get(PLIST_PATH) ?? '')[2]).toContain("'/opt/aka-test/bin/aka'");
+  });
+});
+
+describe('the rendered self-check script', () => {
+  it('plist command removes itself when the home is gone', (ctx) => {
+    if (process.platform === 'win32') ctx.skip('a LaunchAgent script needs a POSIX /bin/sh');
+    const world = scriptWorld();
+    const { plistPath, script } = installInto(world);
+    expect(existsSync(plistPath)).toBe(true);
+    removeTree(world.base);
+
+    expect(runScript(world, script)).toBe(0);
+
+    expect(readLog(world.launchctlLog)).toEqual([
+      `bootout ${DOMAIN}/${coworkImportLabel(world.base)}`,
+    ]);
+    expect(existsSync(plistPath)).toBe(false);
+    expect(readLog(world.akaLog)).toEqual([]);
+  });
+
+  it('removes itself when the command is no longer executable', (ctx) => {
+    if (process.platform === 'win32') ctx.skip('a LaunchAgent script needs a POSIX /bin/sh');
+    const world = scriptWorld();
+    const { plistPath, script } = installInto(world);
+    rmSync(world.akaCommand);
+
+    runScript(world, script);
+
+    expect(readLog(world.launchctlLog)).toEqual([
+      `bootout ${DOMAIN}/${coworkImportLabel(world.base)}`,
+    ]);
+    expect(existsSync(plistPath)).toBe(false);
+  });
+
+  it('removes itself when the plain-node entry script is gone', (ctx) => {
+    if (process.platform === 'win32') ctx.skip('a LaunchAgent script needs a POSIX /bin/sh');
+    const world = scriptWorld();
+    const entry = join(world.home, 'cli.js');
+    writeFileSync(entry, '');
+    const { plistPath, script } = installInto(world, (subcommand, extraArgs = []) => ({
+      command: world.akaCommand,
+      args: [entry, subcommand, ...extraArgs],
+    }));
+    rmSync(entry);
+
+    runScript(world, script);
+
+    expect(readLog(world.launchctlLog)).toHaveLength(1);
+    expect(existsSync(plistPath)).toBe(false);
+    expect(readLog(world.akaLog)).toEqual([]);
+  });
+
+  it('runs the scheduled import when the home and command are present, quoting a hostile base', (ctx) => {
+    if (process.platform === 'win32') ctx.skip('a LaunchAgent script needs a POSIX /bin/sh');
+    const world = scriptWorld(`it's a $HOME "home" ;rm`);
+    const { plistPath, script } = installInto(world);
+
+    expect(runScript(world, script)).toBe(0);
+
+    expect(readLog(world.akaLog)).toEqual([
+      'cowork',
+      'import',
+      '--scheduled',
+      '--home',
+      world.base,
+    ]);
+    expect(readLog(world.launchctlLog)).toEqual([]);
+    expect(existsSync(plistPath)).toBe(true);
+  });
+});
+
+describe('shQuote', () => {
+  it('wraps in single quotes and closes, escapes and reopens around an embedded quote', () => {
+    expect(shQuote('plain')).toBe("'plain'");
+    expect(shQuote("it's")).toBe("'it'\\''s'");
+  });
+
+  it.for([`/tmp/it's here`, '/tmp/$HOME and `id`', `a'b'' "c" \\ $(x) *`, ''])(
+    'round-trips %j through /bin/sh',
+    (value, ctx) => {
+      if (process.platform === 'win32') ctx.skip('needs a POSIX /bin/sh');
+      const out = spawnSync('/bin/sh', ['-c', `printf '%s' ${shQuote(value)}`], {
+        encoding: 'utf8',
+      });
+      expect(out.stdout).toBe(value);
+    },
+  );
+});
+
+describe('uninstallCoworkImport', () => {
+  it('boots out the job and removes its plist, leaving the sync job plist untouched', () => {
+    const { deps, files, launchctlCalls } = harness();
+    installBackgroundSync(BASE, deps);
+    installCoworkImport(BASE, deps);
+    const syncPath = `/Users/x/Library/LaunchAgents/${backgroundSyncLabel(BASE)}.plist`;
+    const syncContent = files.get(syncPath);
+    expect(syncContent).toBeDefined();
+    expect(files.has(PLIST_PATH)).toBe(true);
+    launchctlCalls.length = 0;
+
+    uninstallCoworkImport(BASE, deps);
+
+    expect(files.has(PLIST_PATH)).toBe(false);
+    expect(files.get(syncPath)).toBe(syncContent);
+    expect(launchctlCalls).toEqual([['bootout', `${DOMAIN}/${LABEL}`]]);
+  });
+
+  it.each(['linux', 'win32'] as const)('does nothing on %s', (platform) => {
+    const { deps, files, launchctlCalls } = harness({ platform });
+    files.set(PLIST_PATH, 'stale');
+    uninstallCoworkImport(BASE, deps);
+    expect(files.has(PLIST_PATH)).toBe(true);
+    expect(launchctlCalls).toEqual([]);
+  });
+
+  it('never throws even when every seam throws', () => {
+    expect(() => {
+      uninstallCoworkImport(BASE, {
+        platform: 'darwin',
+        homeDir: () => {
+          throw new Error('boom');
+        },
+        runLaunchctl: () => true,
+      });
+    }).not.toThrow();
+  });
+});

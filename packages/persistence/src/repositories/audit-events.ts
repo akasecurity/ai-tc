@@ -24,6 +24,7 @@ export class SqliteAuditEventsRepository {
   private readonly insertStmt: StatementSync;
   private readonly upsertLlmCallStmt: StatementSync;
   private readonly upsertSessionRootStmt: StatementSync;
+  private readonly mergeSessionAttributesStmt: StatementSync;
 
   constructor(private readonly db: DatabaseSync) {
     // INSERT OR IGNORE for every NON-session row. Descendant events carry random
@@ -167,6 +168,13 @@ export class SqliteAuditEventsRepository {
          attributes        = excluded.attributes
        WHERE audit_events.attributes IS NULL AND excluded.attributes IS NOT NULL`,
     );
+    // Only `attributes` is assigned: `synced_at` and `outbox_owed` keep their
+    // values, so a merge never makes a delivered root owed again.
+    this.mergeSessionAttributesStmt = db.prepare(
+      `UPDATE audit_events
+          SET attributes = json_patch(json_patch(coalesce(attributes, '{}'), :clear), :patch)
+        WHERE id = :id AND event_type = 'session'`,
+    );
   }
 
   // Run `fn` inside a single SQLite transaction (BEGIN…COMMIT). One reconcile pass
@@ -231,6 +239,22 @@ export class SqliteAuditEventsRepository {
   // call it before writing any session-scoped row.
   ensureSessionRoot(sessionId: string, startedAt: string): void {
     this.insertAuditEvent({ id: sessionId, eventType: 'session', startedAt });
+  }
+
+  // Merge `patch` onto a session root's stored attributes: each top-level key in
+  // the patch replaces the stored value wholesale (nested members the patch
+  // omits are dropped, arrays are replaced), and a null value removes the key.
+  // A missing id, or an id that is not a session root, changes nothing. Delivery
+  // bookkeeping is not touched.
+  mergeSessionAttributes(sessionId: string, patch: Record<string, unknown>): void {
+    // `clear` nulls every patched key first so a nested object is replaced
+    // rather than merged member by member.
+    const clear = Object.fromEntries(Object.keys(patch).map((key) => [key, null]));
+    this.mergeSessionAttributesStmt.run({
+      id: sessionId,
+      clear: JSON.stringify(clear),
+      patch: JSON.stringify(patch),
+    });
   }
 
   // Insert one transcript-derived `llm_call` leaf. Unlike `insertAuditEvent`

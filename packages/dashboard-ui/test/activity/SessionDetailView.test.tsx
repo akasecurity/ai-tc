@@ -103,3 +103,38 @@ describe('SessionDetailView measures its Started day label against the instant i
     expect(html).toContain('Yesterday');
   });
 });
+
+describe('SessionDetailView Cowork grants summary', () => {
+  const coworkGrants = {
+    folders: ['/Users/dev/notes'],
+    connectors: [],
+    allowedDomains: ['example.com'],
+    tools: [],
+    mcpServers: [],
+    plugins: [],
+    observedAt: '2026-07-05T08:00:00.000Z',
+  };
+
+  it('renders the summary when the session carries grants', () => {
+    const html = render({ session: session({ coworkGrants }) });
+    expect(html).toContain('Allowed domains');
+    expect(html).toContain('/Users/dev/notes');
+  });
+
+  it('renders no summary for a session without grants', () => {
+    const html = render();
+    expect(html).not.toContain('Allowed domains');
+  });
+});
+
+describe('SessionDetailView source footer', () => {
+  it('names the audit log for a Claude Code session', () => {
+    expect(render()).toContain('~/.claude/audit.log');
+  });
+
+  it('does not name the Claude Code audit log for a Cowork session', () => {
+    const html = render({ session: session({ harness: 'claudedesktop' }) });
+    expect(html).not.toContain('~/.claude/audit.log');
+    expect(html).toContain('Imported from Claude Desktop&#x27;s session files');
+  });
+});

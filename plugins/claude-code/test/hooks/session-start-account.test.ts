@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { handleSessionStart } from '@akasecurity/plugin-runtime';
@@ -60,6 +60,7 @@ function deps(overrides: Partial<SessionStartDeps> = {}): SessionStartDeps {
     claudeConfigDir: undefined,
     handleSessionStart,
     triggerReconcile: () => undefined,
+    triggerCoworkImport: () => undefined,
     emit: () => Promise.resolve(),
     ...overrides,
   };
@@ -92,6 +93,31 @@ const lines = (sessionId: string): string[] =>
 describe('SessionStart records the session before the session start runs', () => {
   beforeEach(() => {
     dev.attach();
+  });
+
+  it('starts the Cowork import once in the catch-up', async () => {
+    dev.login({ org: dev.workOrg });
+    const t = dev.transcript(randomUUID());
+    const triggered: unknown[][] = [];
+    await runSessionStart(
+      payload(t, 'startup'),
+      deps({ triggerCoworkImport: (...args) => void triggered.push(args) }),
+    );
+    expect(triggered).toEqual([[dev.dataDir, { coworkImport: 'on' }]]);
+  });
+
+  it('passes a turned-off Cowork import to the catch-up trigger', async () => {
+    const settingsPath = join(dev.base, 'settings', 'settings.json');
+    const settings = JSON.parse(readFileSync(settingsPath, 'utf8')) as Record<string, unknown>;
+    writeFileSync(settingsPath, JSON.stringify({ ...settings, coworkImport: 'off' }));
+    dev.login({ org: dev.workOrg });
+    const t = dev.transcript(randomUUID());
+    const triggered: unknown[][] = [];
+    await runSessionStart(
+      payload(t, 'startup'),
+      deps({ triggerCoworkImport: (...args) => void triggered.push(args) }),
+    );
+    expect(triggered).toEqual([[dev.dataDir, { coworkImport: 'off' }]]);
   });
 
   it('a resume killed inside the session start still has its boundary', async () => {

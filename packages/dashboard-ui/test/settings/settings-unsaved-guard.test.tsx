@@ -340,4 +340,24 @@ describe('Back or Forward with an unsaved answer', () => {
     expect(routerSaw).toEqual([]);
     expect(stillUnsaved()).toBe(true);
   });
+
+  it('stops expecting a return that never arrives', () => {
+    vi.useFakeTimers();
+    try {
+      const navigation = { currentEntry: { index: 4 } };
+      Object.defineProperty(window, 'navigation', { value: navigation, configurable: true });
+      makeDirty();
+      vi.spyOn(window, 'confirm').mockReturnValue(false);
+      vi.spyOn(window.history, 'go').mockImplementation(() => undefined);
+      navigation.currentEntry = { index: 3 };
+      traverseTo('/findings', findingsState);
+      vi.advanceTimersByTime(1000);
+      // A later traversal to that entry is an ordinary one, and reaches the router.
+      navigation.currentEntry = { index: 4 };
+      traverseTo('/settings#web-chat', settingsState);
+      expect(routerSaw).toEqual(['/settings#web-chat']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -14,6 +14,9 @@ interface NavigationEntries {
 const entryIndex = (): number | undefined =>
   (window as Window & { navigation?: NavigationEntries }).navigation?.currentEntry?.index;
 
+/** How long a return to the Settings entry may take before it is no longer expected. */
+const RETURN_WINDOW_MS = 1000;
+
 const samePage = (a: URL, b: URL): boolean => a.pathname === b.pathname && a.search === b.search;
 
 interface HomeEntry {
@@ -64,16 +67,29 @@ export function UnsavedSettingsHistoryGuard(): null {
     let home = currentEntry();
     // The position of the entry being returned to while that traversal is
     // under way. The traversal landing there is kept from the router; any other
-    // is answered as usual.
+    // is answered as usual. It expires after `RETURN_WINDOW_MS`, and with any
+    // other traversal.
     let returningTo: number | undefined;
+    let expiry: ReturnType<typeof setTimeout> | undefined;
+    const disarm = (): void => {
+      returningTo = undefined;
+      clearTimeout(expiry);
+      expiry = undefined;
+    };
+    const arm = (index: number): void => {
+      disarm();
+      returningTo = index;
+      expiry = setTimeout(disarm, RETURN_WINDOW_MS);
+    };
 
     answer.current = (event) => {
       if (returningTo !== undefined && entryIndex() === returningTo) {
-        returningTo = undefined;
+        disarm();
         event.stopImmediatePropagation();
         home = currentEntry();
         return;
       }
+      disarm();
       if (samePage(new URL(window.location.href), new URL(home.url))) {
         home = currentEntry();
         return;
@@ -83,7 +99,7 @@ export function UnsavedSettingsHistoryGuard(): null {
       const now = entryIndex();
       if (home.index !== undefined && now !== undefined && now !== home.index) {
         // Back to the entry left; the entries after it stay as they were.
-        returningTo = home.index;
+        arm(home.index);
         window.history.go(home.index - now);
       } else {
         // Without entry positions, a new entry for Settings, which drops the
@@ -104,6 +120,7 @@ export function UnsavedSettingsHistoryGuard(): null {
     window.addEventListener('hashchange', moved);
     return () => {
       answer.current = null;
+      disarm();
       window.removeEventListener('hashchange', moved);
     };
   }, [unsaved]);

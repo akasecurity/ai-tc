@@ -6,10 +6,15 @@ import {
   SettingsSectionHeader,
   type SettingsSectionId,
 } from '@akasecurity/dashboard-ui';
-import { coworkJobApplies, readEnrollmentOverview } from '@akasecurity/local-ops';
+import {
+  coworkJobApplies,
+  coworkJobInstalled,
+  readEnrollmentOverview,
+} from '@akasecurity/local-ops';
 import {
   codingScopeExtrasAt,
   dataDir,
+  defaultDataDir,
   managedConnectionHold,
   managedScopedRefusal,
   readControlPlaneAttachmentMode,
@@ -65,8 +70,13 @@ export default async function SettingsPage() {
   const webChatWithheld = webChatWithholding(settingsDir(), settings);
   // Mode, answer and reason only; the credential stays on the server.
   const sightingSharing = readSightingSharing();
-  // The setting on file, and whether this machine can run its background job.
-  const coworkImport = { value: settings.coworkImport, applies: coworkJobApplies() };
+  // The setting on file, whether this machine can run its background job, and
+  // whether that job is installed for this home.
+  const coworkImport = {
+    value: settings.coworkImport,
+    applies: coworkJobApplies(),
+    installed: coworkJobInstalled(defaultDataDir()),
+  };
   const renderedAt = renderInstant();
   // NULL ON A STANDALONE MACHINE, and then nothing is rendered at all. The
   // panel describes a relationship with a deployment: a machine without one has

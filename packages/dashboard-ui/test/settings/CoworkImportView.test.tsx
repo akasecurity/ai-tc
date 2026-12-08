@@ -8,6 +8,7 @@ import {
   COWORK_IMPORT_DESCRIPTION,
   COWORK_IMPORT_LABEL,
   COWORK_IMPORT_UNAVAILABLE_NOTE,
+  COWORK_JOB_MISSING_NOTE,
   CoworkImportView,
 } from '../../src/settings/CoworkImportView.tsx';
 import {
@@ -20,6 +21,7 @@ import {
 const state = (over: Partial<CoworkImportToggle> = {}): CoworkImportToggle => ({
   value: 'on',
   applies: true,
+  installed: true,
   ...over,
 });
 
@@ -67,6 +69,23 @@ describe('CoworkImportView', () => {
     expect(switchOf(markup)).toContain(' disabled=""');
   });
 
+  it('says the job is missing, with a reinstall, when on with no job installed', () => {
+    const markup = html(state({ installed: false }));
+    expect(markup).toContain(COWORK_JOB_MISSING_NOTE);
+    expect(markup).toContain('data-slot="cowork-import-reinstall"');
+    expect(COWORK_JOB_MISSING_NOTE).toMatch(/not installed/);
+  });
+
+  it.each([
+    ['installed', state({ installed: true })],
+    ['off', state({ value: 'off', installed: false })],
+    ['not applicable', state({ applies: false, installed: false })],
+  ])('says nothing of the job when %s', (_name, s) => {
+    const markup = html(s);
+    expect(markup).not.toContain(COWORK_JOB_MISSING_NOTE);
+    expect(markup).not.toContain('data-slot="cowork-import-reinstall"');
+  });
+
   it('shows an error the save returned', () => {
     const markup = html(state(), 'The background job could not be installed.');
     expect(markup).toContain('role="alert"');
@@ -95,5 +114,22 @@ describe('CoworkImportView interaction', () => {
       });
     }
     expect(sent).toEqual(['off', 'on']);
+  });
+
+  it('turns the import on again when reinstall is pressed', () => {
+    const sent: string[] = [];
+    mounted = mountRoot();
+    renderRoot(
+      mounted.root,
+      <CoworkImportView state={state({ installed: false })} onChange={(v) => sent.push(v)} />,
+    );
+    const button = mounted.host.querySelector<HTMLButtonElement>(
+      '[data-slot="cowork-import-reinstall"]',
+    );
+    expect(button).not.toBeNull();
+    act(() => {
+      button?.click();
+    });
+    expect(sent).toEqual(['on']);
   });
 });

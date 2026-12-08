@@ -589,6 +589,15 @@ function hasControlCharacter(value: string): boolean {
 }
 
 /**
+ * Whether the Cowork import LaunchAgent for `base` has its plist in place. False
+ * off macOS, where there is no job.
+ */
+export function coworkImportInstalled(base: string, deps: BackgroundScheduleDeps = {}): boolean {
+  if ((deps.platform ?? process.platform) !== 'darwin') return false;
+  return (deps.readFile ?? defaultReadFile)(plistPathFor(coworkImportLabel(base), deps)) !== null;
+}
+
+/**
  * Remove the Cowork import LaunchAgent for `base`, macOS only. Touches only this
  * job's label and plist; the sync job is left alone. Returns false when the
  * plist could not be removed or launchd refused to boot out a loaded job; true

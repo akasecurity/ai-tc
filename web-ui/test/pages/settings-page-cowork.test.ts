@@ -1,7 +1,8 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import type * as NodeOs from 'node:os';
 import { join } from 'node:path';
 
+import { coworkImportLabel, coworkJobBase } from '@akasecurity/local-ops';
 import { applyOnboarding } from '@akasecurity/persistence';
 import { coworkRoot } from '@akasecurity/plugin-sdk';
 import type { CoworkImportToggle } from '@akasecurity/schema';
@@ -33,8 +34,16 @@ async function coworkState(): Promise<CoworkImportToggle> {
 }
 
 describe('the settings route — Cowork import', () => {
-  it('hands the panel the default setting, not applying with no Cowork sessions', async () => {
-    expect(await coworkState()).toEqual({ value: 'on', applies: false });
+  it('hands the panel the default setting, not applying and with no job, on a fresh machine', async () => {
+    expect(await coworkState()).toEqual({ value: 'on', applies: false, installed: false });
+  });
+
+  it("hands the panel the job's state: installed once its plist is in place on macOS", async () => {
+    const agents = join(osHome.dir, 'Library', 'LaunchAgents');
+    mkdirSync(agents, { recursive: true });
+    const label = coworkImportLabel(coworkJobBase(join(osHome.dir, '.aka')));
+    writeFileSync(join(agents, `${label}.plist`), '<plist/>');
+    expect((await coworkState()).installed).toBe(process.platform === 'darwin');
   });
 
   it('hands the panel the setting on file, applying on macOS once Cowork is present', async () => {
@@ -43,6 +52,7 @@ describe('the settings route — Cowork import', () => {
     expect(await coworkState()).toEqual({
       value: 'off',
       applies: process.platform === 'darwin',
+      installed: false,
     });
   });
 });

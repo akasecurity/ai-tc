@@ -159,13 +159,14 @@ export const SetCoworkImportInput = z.object({
 export type SetCoworkImportInput = z.infer<typeof SetCoworkImportInput>;
 
 /**
- * What the Settings page shows for the Cowork import: the setting on file, and
+ * What the Settings page shows for the Cowork import: the setting on file,
  * whether this machine can run its background job (macOS, with Cowork sessions
- * present).
+ * present), and whether that job is installed.
  */
 export const CoworkImportToggle = z.object({
   value: z.enum(['on', 'off']),
   applies: z.boolean(),
+  installed: z.boolean(),
 });
 export type CoworkImportToggle = z.infer<typeof CoworkImportToggle>;
 

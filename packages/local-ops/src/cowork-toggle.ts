@@ -9,7 +9,11 @@ import { applyOnboarding } from '@akasecurity/persistence';
 import { coworkRoot } from '@akasecurity/plugin-sdk';
 import type { ManagedSettings } from '@akasecurity/schema';
 
-import { installCoworkImport, uninstallCoworkImport } from './background-schedule.ts';
+import {
+  coworkImportInstalled,
+  installCoworkImport,
+  uninstallCoworkImport,
+} from './background-schedule.ts';
 
 /** Collaborators of the toggle, replaceable so tests never touch launchd. */
 export interface CoworkToggleDeps {
@@ -36,6 +40,15 @@ export function coworkJobBase(base: string): string {
 export function coworkJobApplies(deps: CoworkToggleDeps = {}): boolean {
   if ((deps.platform ?? process.platform) !== 'darwin') return false;
   return existsSync(coworkRoot(deps.home ?? homedir()));
+}
+
+/** Whether the job for `base` is installed: macOS, with its plist in place. */
+export function coworkJobInstalled(base: string, deps: CoworkToggleDeps = {}): boolean {
+  const home = deps.home;
+  return coworkImportInstalled(coworkJobBase(base), {
+    platform: deps.platform ?? process.platform,
+    ...(home === undefined ? {} : { homeDir: () => home }),
+  });
 }
 
 /** What enabling did to the job: installed, failed to install, or none off macOS. */

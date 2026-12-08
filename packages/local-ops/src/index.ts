@@ -6,6 +6,7 @@ export {
   BACKGROUND_SYNC_INTERVAL_SECONDS,
   backgroundSyncLabel,
   COWORK_IMPORT_INTERVAL_SECONDS,
+  coworkImportInstalled,
   coworkImportLabel,
   installBackgroundSync,
   installCoworkImport,
@@ -29,6 +30,7 @@ export type {
 export {
   coworkJobApplies,
   coworkJobBase,
+  coworkJobInstalled,
   disableCoworkImport,
   enableCoworkImport,
 } from './cowork-toggle.ts';

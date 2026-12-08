@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,9 +7,11 @@ import { coworkRoot } from '@akasecurity/plugin-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { removeTree } from '../../../test/helpers/remove-tree.ts';
+import { coworkImportLabel } from '../src/background-schedule.ts';
 import {
   coworkJobApplies,
   coworkJobBase,
+  coworkJobInstalled,
   disableCoworkImport,
   enableCoworkImport,
 } from '../src/cowork-toggle.ts';
@@ -45,6 +47,29 @@ describe('coworkJobApplies', () => {
     mkdirSync(coworkRoot(home), { recursive: true });
     expect(coworkJobApplies({ platform: 'darwin', home })).toBe(true);
     expect(coworkJobApplies({ platform: 'linux', home })).toBe(false);
+  });
+});
+
+describe('coworkJobInstalled', () => {
+  it("holds on macOS while the job's plist is in place", () => {
+    const home = join(root, 'user');
+    expect(coworkJobInstalled(base, { platform: 'darwin', home })).toBe(false);
+    const agents = join(home, 'Library', 'LaunchAgents');
+    mkdirSync(agents, { recursive: true });
+    writeFileSync(join(agents, `${coworkImportLabel(coworkJobBase(base))}.plist`), '<plist/>');
+    expect(coworkJobInstalled(`${base}/`, { platform: 'darwin', home })).toBe(true);
+    expect(coworkJobInstalled(base, { platform: 'linux', home })).toBe(false);
+  });
+
+  it("does not count another home's job", () => {
+    const home = join(root, 'user');
+    const agents = join(home, 'Library', 'LaunchAgents');
+    mkdirSync(agents, { recursive: true });
+    writeFileSync(
+      join(agents, `${coworkImportLabel(coworkJobBase(join(root, 'other')))}.plist`),
+      '',
+    );
+    expect(coworkJobInstalled(base, { platform: 'darwin', home })).toBe(false);
   });
 });
 

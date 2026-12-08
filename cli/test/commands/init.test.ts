@@ -1403,11 +1403,10 @@ describe('aka init through the real bin entry', () => {
       {
         cwd: CLI_ROOT,
         stdio: ['ignore', 'pipe', 'pipe'],
-        // An empty user home: the child is the real CLI, so the test-file mock of
-        // the Cowork installer does not reach it, and a home holding Cowork
-        // sessions would install a real LaunchAgent.
-        // eslint-disable-next-line n/no-process-env
-        env: { ...process.env, HOME: join(dir, 'user-home'), USERPROFILE: join(dir, 'user-home') },
+        // The child inherits this process's environment, whose home the suite's
+        // setup file points at an empty directory: the child is the real CLI, so
+        // the test-file mock of the Cowork installer does not reach it, and a
+        // home holding Cowork sessions would install a real LaunchAgent.
       },
     );
     // A ChildProcess `error` with no listener is rethrown as an UNCAUGHT

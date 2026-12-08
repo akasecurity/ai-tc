@@ -22,6 +22,8 @@ export interface TurnStripProps {
   lostRef?: RefObject<boolean>;
   /** The focused segment left the page and none that was beside it remains. */
   onFocusLost?: () => void;
+  /** Drawn inside a toolbar row: no band of its own, and 22 px tall. */
+  inline?: boolean;
 }
 
 function turnLabel(turn: TranscriptTurn, index: number, locale: string): string {
@@ -80,6 +82,7 @@ export function TurnStrip({
   busy = false,
   lostRef,
   onFocusLost,
+  inline = false,
 }: TurnStripProps) {
   const ownLostRef = useRef(false);
   const [held, setHeld] = useState<string | null>(null);
@@ -103,12 +106,17 @@ export function TurnStrip({
 
   if (turns.length === 0) return null;
   return (
-    <div className="flex min-w-0 shrink-0 items-center gap-2 border-b border-border bg-surface px-4 py-1.5 max-sm:px-2">
+    <div
+      className={cn(
+        'flex min-w-0 items-center gap-2',
+        inline ? 'flex-1' : 'shrink-0 border-b border-border bg-surface px-4 py-1.5 max-sm:px-2',
+      )}
+    >
       <div
         role="group"
         aria-label="Turns"
         onKeyDown={moveFocus}
-        className="flex min-w-0 flex-1 gap-1 overflow-x-auto p-1"
+        className={cn('flex min-w-0 flex-1 gap-1 overflow-x-auto', inline ? 'p-0.5' : 'p-1')}
       >
         {turns.map((turn, index) => {
           const label = turnLabel(turn, index, locale);
@@ -138,7 +146,8 @@ export function TurnStrip({
               }}
               style={{ flexGrow: stepCount(turn), flexShrink: 0, flexBasis: 0, minWidth: 24 }}
               className={cn(
-                'grid h-6 cursor-pointer place-items-center rounded-sm border p-0',
+                'grid cursor-pointer place-items-center rounded-sm border p-0',
+                inline ? 'h-5.5' : 'h-6',
                 FOCUS,
                 turn.findingCount > 0
                   ? 'border-sev-critical-ink bg-sev-critical-fill text-sev-critical-ink'

@@ -165,7 +165,9 @@ function parityOf(theme: ThemeId, kind: TranscriptStep['kind']): Parity {
   expandAll(host);
   return {
     pres: [...host.querySelectorAll('pre')].map((el) => el.textContent),
-    buttons: [...host.querySelectorAll('button')].map(accessibleName),
+    buttons: [...host.querySelectorAll('button:not([data-slot="capture-note"])')].map(
+      accessibleName,
+    ),
     notes: [...host.querySelectorAll('ul[aria-label="AKA notes"]')].map(
       (el) => el.parentElement?.outerHTML ?? '',
     ),
@@ -373,6 +375,17 @@ describe('source looks', () => {
     }
   });
 
+  it('caps the neutral theme’s turns at a reading width, from the left, and draws the source themes full width', () => {
+    const neutral = themeFor('cursor');
+    expect(neutral.turn).toMatch(/(^|\s)max-w-\[100ch\](\s|$)/);
+    for (const theme of [neutral, themeFor('claudecode'), themeFor('codex')]) {
+      expect(`${theme.shell} ${theme.turn}`).not.toMatch(/mx-auto/);
+    }
+    for (const harness of ['claudecode', 'codex'] as const) {
+      expect(`${themeFor(harness).shell} ${themeFor(harness).turn}`).not.toMatch(/max-w-/);
+    }
+  });
+
   it('draws both source themes in monospace on their own colours', () => {
     expect(themeFor('claudecode').shell).toMatch(/\bfont-mono\b/);
     expect(themeFor('claudecode').shell).toMatch(/\bbg-src-claudecode-bg\b/);
@@ -399,6 +412,8 @@ describe('source looks', () => {
     expect(host.textContent).toContain('⏺');
     expect(host.textContent).toContain('Read(src/a.ts)');
     expect(host.textContent).toContain('⎿');
+    const mark = [...host.querySelectorAll('span')].find((el) => el.textContent === '⎿');
+    expect(mark?.parentElement?.className).toContain('grid-cols-[2ch_minmax(0,1fr)]');
   });
 
   it('heads a Codex run of reads or searches as explored, and other calls as ran', () => {

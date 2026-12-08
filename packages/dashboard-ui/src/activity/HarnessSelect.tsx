@@ -21,6 +21,7 @@ export function HarnessSelect({
   value,
   onChange,
   options,
+  compact = false,
 }: {
   value: Harness[];
   onChange: (next: Harness[]) => void;
@@ -28,6 +29,8 @@ export function HarnessSelect({
    * that actually have data so the menu isn't padded with unused ones. Rendered
    * in the canonical HARNESS_IDS order regardless of the passed order. */
   options?: Harness[];
+  /** Fits a narrow trigger: one line, with "All harnesses" shown as "All". */
+  compact?: boolean;
 }) {
   // Offer the present harnesses, but ALWAYS keep an already-selected one visible
   // even if it dropped out of the current range's facets — otherwise narrowing
@@ -58,13 +61,27 @@ export function HarnessSelect({
           all ? 'border-border-field' : 'border-primary',
         )}
       >
-        <TerminalIcon
-          aria-hidden
-          focusable={false}
-          className={cn('size-3.5 shrink-0', all ? 'text-text-3' : 'text-primary')}
-        />
-        <span className="flex-1 text-left font-medium text-text">{label}</span>
-        {!all && (
+        {!compact && (
+          <TerminalIcon
+            aria-hidden
+            focusable={false}
+            className={cn('size-3.5 shrink-0', all ? 'text-text-3' : 'text-primary')}
+          />
+        )}
+        {compact ? (
+          <span className="min-w-0 flex-1 truncate text-left font-medium text-text">
+            {all ? (
+              <>
+                All<span className="sr-only"> harnesses</span>
+              </>
+            ) : (
+              label
+            )}
+          </span>
+        ) : (
+          <span className="flex-1 text-left font-medium text-text">{label}</span>
+        )}
+        {!all && !compact && (
           <Badge variant="primary" className="px-1.5 py-0 text-label bg-surface-2">
             {value.length}
           </Badge>
@@ -75,7 +92,10 @@ export function HarnessSelect({
           className="size-3.5 shrink-0 text-text-3 transition-transform group-data-[state=open]:rotate-180"
         />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-(--radix-dropdown-menu-trigger-width)">
+      <DropdownMenuContent
+        align="start"
+        className={cn('w-(--radix-dropdown-menu-trigger-width)', compact && 'min-w-48')}
+      >
         <DropdownMenuCheckboxItem
           checked={all}
           onCheckedChange={() => {

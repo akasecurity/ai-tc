@@ -14,6 +14,9 @@ import type { EventKind } from '@akasecurity/schema';
 import type { TranscriptMark } from '../account/index.ts';
 import { credentialOrgOf } from '../account/index.ts';
 
+export type { TailRead } from './tail-read.ts';
+export { readTail } from './tail-read.ts';
+
 // One scannable unit pulled from a transcript. `occurredAt` is the record's own
 // ISO timestamp so a recorded finding lands on the timeline when it really
 // leaked, not at scan time.

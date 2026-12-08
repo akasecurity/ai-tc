@@ -156,6 +156,43 @@ describe('importCowork', () => {
     });
   });
 
+  it('creates no lock file on a throttled call, and answers throttled over a held lock', async () => {
+    addSession('local_a', { createdAt: NOW - DAY });
+    expect(await run({ throttleMs: 60_000 })).toMatchObject({ status: 'imported' });
+    const old = new Date(NOW - DAY);
+    utimesSync(dataDir, old, old);
+    expect(await run({ throttleMs: 60_000, now: () => NOW + 1_000 })).toEqual({
+      status: 'skipped',
+      reason: 'throttled',
+    });
+    expect(statSync(dataDir).mtimeMs).toBe(old.getTime());
+
+    const lock = join(dataDir, 'cowork-import.lock');
+    writeFileSync(lock, JSON.stringify({ pid: 1, at: NOW }));
+    expect(await run({ throttleMs: 60_000, now: () => NOW + 2_000 })).toEqual({
+      status: 'skipped',
+      reason: 'throttled',
+    });
+    expect(existsSync(lock)).toBe(true);
+  });
+
+  it('re-checks the throttle once it holds the lock', async () => {
+    addSession('local_a', { createdAt: NOW - DAY });
+    let calls = 0;
+    // The first clock read passes the throttle; a run finishes in between; the
+    // read under the lock sees its marker.
+    const now = (): number => {
+      calls += 1;
+      if (calls === 2) writeFileSync(join(dataDir, 'cowork-import-last'), String(NOW));
+      return NOW + 1_000;
+    };
+    expect(await run({ throttleMs: 60_000, now })).toEqual({
+      status: 'skipped',
+      reason: 'throttled',
+    });
+    expect(existsSync(join(dataDir, 'cowork-import.lock'))).toBe(false);
+  });
+
   it('writes the lock and marker under dataDir only', async () => {
     addSession('local_a', { createdAt: NOW - DAY });
     await run({ throttleMs: 60_000 });

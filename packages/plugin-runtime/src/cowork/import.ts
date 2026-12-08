@@ -59,10 +59,10 @@ export type CoworkImportResult =
  * session created before onboarding is imported only under full historical
  * access (the administrator's value when set) and only within the look-back
  * window. A lock file and a throttle marker in `dataDir` keep runs from
- * overlapping or repeating. Never throws: a failure of the run as a whole (the
- * store cannot be opened, the data directory or lock cannot be written) returns
- * `{ status: 'skipped', reason: 'error' }`; a failure of one session counts as
- * one skipped session.
+ * overlapping or repeating; a throttled call takes no lock. Never throws: a
+ * failure of the run as a whole (the store cannot be opened, the data directory
+ * or lock cannot be written) returns `{ status: 'skipped', reason: 'error' }`;
+ * a failure of one session counts as one skipped session.
  */
 export async function importCowork(opts: CoworkImportOptions): Promise<CoworkImportResult> {
   const now = opts.now ?? Date.now;
@@ -75,13 +75,16 @@ export async function importCowork(opts: CoworkImportOptions): Promise<CoworkImp
     const root = coworkRoot(opts.home);
     if (!isDirectory(root)) return { status: 'skipped', reason: 'no-cowork' };
 
+    // The throttle is read before the lock, so a throttled call writes nothing,
+    // and again under it, since a run may have finished in between.
+    const throttleMs = opts.throttleMs ?? COWORK_IMPORT_THROTTLE_MS;
+    const throttled = (): boolean => throttleMs > 0 && isThrottled(opts.dataDir, now(), throttleMs);
+    if (throttled()) return { status: 'skipped', reason: 'throttled' };
+
     if (!acquireLock(opts.dataDir, now())) return { status: 'skipped', reason: 'locked' };
     lockHeld = true;
 
-    const throttleMs = opts.throttleMs ?? COWORK_IMPORT_THROTTLE_MS;
-    if (throttleMs > 0 && isThrottled(opts.dataDir, now(), throttleMs)) {
-      return { status: 'skipped', reason: 'throttled' };
-    }
+    if (throttled()) return { status: 'skipped', reason: 'throttled' };
     writeMarker(opts.dataDir, now());
 
     return await runImport(opts, root, now, (g) => {

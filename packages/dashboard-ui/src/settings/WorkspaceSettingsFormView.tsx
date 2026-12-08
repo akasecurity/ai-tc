@@ -1088,11 +1088,10 @@ function SettingsForm({
   // browser never asks for them. While an answer is unsaved, a click on a link
   // to another page of the dashboard asks here first, and stays if told to. A
   // link within this page (a section of Settings) changes nothing the form holds.
-  // The browser's Back and Forward buttons are not covered: they change pages
-  // through history, which raises neither `beforeunload` nor `click`, so an
-  // unsaved answer is still lost there without a question. A `popstate` guard
-  // cannot live here, since this form is unmounted by the traversal it would
-  // stop; it belongs in the app's layout, above the routed page.
+  // The browser's Back and Forward buttons change pages through history, which
+  // raises neither `beforeunload` nor `click`; `UnsavedSettingsHistoryGuard`,
+  // mounted in the app's layout above the routed page, asks for those, reading
+  // the sections this form reports as edited.
   // `window.confirm` because the answer is needed synchronously, before the
   // click reaches the router.
   useEffect(() => {

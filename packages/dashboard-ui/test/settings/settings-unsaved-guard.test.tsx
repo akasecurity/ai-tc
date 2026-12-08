@@ -2,13 +2,15 @@
 //
 // An unsaved answer stays in view under the sub-navigation: once the form is
 // dirty, its Save bar is shown in every section, and leaving the page asks
-// first. Neither holds for a form with nothing to save.
+// first. Neither holds for a form with nothing to save. The history guard the
+// app's layout mounts asks the same before Back or Forward leaves Settings.
 import type { WorkspaceSettings } from '@akasecurity/schema';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SETTINGS_SECTIONS } from '../../src/settings/settings-sections.ts';
 import { SettingsLayout } from '../../src/settings/SettingsSections.tsx';
+import { UnsavedSettingsHistoryGuard } from '../../src/settings/UnsavedSettingsHistoryGuard.tsx';
 import {
   LEAVE_WITH_UNSAVED_QUESTION,
   WEB_CHAT_CHOICES,
@@ -41,13 +43,16 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/settings#web-chat');
   renderRoot(
     mounted.root,
-    <SettingsLayout available={SETTINGS_SECTIONS.map((section) => section.id)}>
-      <WorkspaceSettingsFormView
-        settings={settings}
-        attachmentMode="scoped"
-        onSave={() => undefined}
-      />
-    </SettingsLayout>,
+    <>
+      <UnsavedSettingsHistoryGuard />
+      <SettingsLayout available={SETTINGS_SECTIONS.map((section) => section.id)}>
+        <WorkspaceSettingsFormView
+          settings={settings}
+          attachmentMode="scoped"
+          onSave={() => undefined}
+        />
+      </SettingsLayout>
+    </>,
   );
 });
 
@@ -196,5 +201,105 @@ describe('an unsaved answer under the sub-navigation', () => {
       expect(clickLink('/settings#connection').defaultPrevented).toBe(false);
       expect(confirm).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('Back or Forward with an unsaved answer', () => {
+  // Stands in for the App Router's own `popstate` listener, added after the
+  // guard has mounted, as the router's is. Capture as well, so only the order
+  // the two were added in puts the guard first, as in a browser that runs
+  // listeners at the target in that order.
+  let routerSaw: string[];
+  const router = (): void => {
+    routerSaw.push(window.location.pathname + window.location.hash);
+  };
+  const settingsState = { __NA: true, tree: 'settings' };
+  const findingsState = { __NA: true, tree: 'findings' };
+
+  beforeEach(() => {
+    routerSaw = [];
+    window.addEventListener('popstate', router, true);
+    window.history.replaceState(settingsState, '', '/settings#web-chat');
+  });
+
+  afterEach(() => {
+    window.removeEventListener('popstate', router, true);
+    Reflect.deleteProperty(window, 'navigation');
+    vi.restoreAllMocks();
+  });
+
+  const makeDirty = (): void => {
+    const description = WEB_CHAT_CHOICES.find((c) => c.value === 'granted')?.description ?? '';
+    const card = [...document.querySelectorAll('label')].find((el) =>
+      el.textContent.includes(description),
+    );
+    const radio = card?.querySelector<HTMLInputElement>('input[type="radio"]');
+    if (radio == null) throw new Error('no web chat choice');
+    act(() => {
+      radio.click();
+    });
+  };
+  const stillUnsaved = (): boolean =>
+    document.querySelector('[data-slot="settings-unsaved"]') !== null;
+
+  // As the browser traverses: the address is already the destination's when
+  // `popstate` is raised.
+  const traverseTo = (url: string, state: unknown): void => {
+    window.history.replaceState(state, '', url);
+    act(() => {
+      window.dispatchEvent(new PopStateEvent('popstate', { state }));
+    });
+  };
+
+  it('asks nothing while the form is clean', () => {
+    const confirm = vi.spyOn(window, 'confirm');
+    traverseTo('/findings', findingsState);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(routerSaw).toEqual(['/findings']);
+  });
+
+  it('asks first, and on stay keeps the router out and returns to Settings with the answer intact', () => {
+    makeDirty();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    traverseTo('/findings', findingsState);
+    expect(confirm).toHaveBeenCalledWith(LEAVE_WITH_UNSAVED_QUESTION);
+    expect(routerSaw).toEqual([]);
+    expect(window.location.pathname + window.location.hash).toBe('/settings#web-chat');
+    expect(window.history.state).toEqual(settingsState);
+    expect(stillUnsaved()).toBe(true);
+  });
+
+  it('lets the router change pages once the user agrees to leave', () => {
+    makeDirty();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    traverseTo('/findings', findingsState);
+    expect(routerSaw).toEqual(['/findings']);
+    expect(window.location.pathname).toBe('/findings');
+  });
+
+  it('asks nothing when only the section fragment changes', () => {
+    makeDirty();
+    const confirm = vi.spyOn(window, 'confirm');
+    traverseTo('/settings#connection', settingsState);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(routerSaw).toEqual(['/settings#connection']);
+  });
+
+  it('returns to the entry it left when the browser reports entry positions', () => {
+    const navigation = { currentEntry: { index: 4 } };
+    Object.defineProperty(window, 'navigation', { value: navigation, configurable: true });
+    makeDirty();
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const go = vi.spyOn(window.history, 'go').mockImplementation((delta = 0) => {
+      navigation.currentEntry = { index: navigation.currentEntry.index + delta };
+      traverseTo('/settings#web-chat', settingsState);
+    });
+    navigation.currentEntry = { index: 3 };
+    traverseTo('/findings', findingsState);
+    expect(go).toHaveBeenCalledWith(1);
+    // Neither the departure nor the return reached the router.
+    expect(routerSaw).toEqual([]);
+    expect(window.location.pathname + window.location.hash).toBe('/settings#web-chat');
+    expect(stillUnsaved()).toBe(true);
   });
 });

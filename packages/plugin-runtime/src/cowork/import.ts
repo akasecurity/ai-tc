@@ -12,6 +12,7 @@ import type { CoworkSessionFiles } from './discover.ts';
 import { discoverCoworkSessions } from './discover.ts';
 import { importCoworkSession } from './import-session.ts';
 import { coworkRoot } from './paths.ts';
+import type { CoworkSessionMeta } from './session-meta.ts';
 import { readCoworkSessionMeta } from './session-meta.ts';
 
 /** How long a completed or started run suppresses the next one. */
@@ -131,7 +132,8 @@ async function runImport(
     const found = discoverCoworkSessions(root);
     const total = { sessions: 0, toolCalls: 0, findings: 0, skipped: found.skipped, unchanged: 0 };
     for (const files of found.sessions) {
-      if (!eligible(files, access, onboardedAt, windowStart)) {
+      const meta = readCoworkSessionMeta(files.metaPath);
+      if (meta === undefined || !eligible(meta, access, onboardedAt, windowStart)) {
         total.skipped += 1;
         continue;
       }
@@ -144,7 +146,7 @@ async function runImport(
           total.unchanged += 1;
           continue;
         }
-        const result = await importCoworkSession(deps, files);
+        const result = await importCoworkSession(deps, files, meta);
         if (result.failed) {
           total.skipped += 1;
           continue;
@@ -176,13 +178,11 @@ async function runImport(
 // Whether a session may be imported: one created after onboarding always; one
 // created before only under full access and inside the look-back window.
 function eligible(
-  files: CoworkSessionFiles,
+  meta: CoworkSessionMeta,
   access: 'full' | 'session-only',
   onboardedAt: number | undefined,
   windowStart: number,
 ): boolean {
-  const meta = readCoworkSessionMeta(files.metaPath);
-  if (meta === undefined) return false;
   const at = meta.createdAt ?? meta.lastActivityAt;
   if (at === undefined) return false;
   const afterOnboarding =

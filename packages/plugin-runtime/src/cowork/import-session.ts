@@ -103,13 +103,15 @@ const EMPTY: CoworkSessionResult = {
  * use with its target masked and scanned, commits made by its shell commands,
  * and a capture of every message that carries a finding. Every row is keyed
  * by the session's `local_<id>` and written idempotently. The cursor advances
- * only after every write succeeded. Cowork's own files are only read.
+ * only after every write succeeded. Cowork's own files are only read. `known`
+ * is the session record when the caller has already read it.
  */
 export async function importCoworkSession(
   deps: CoworkImportDeps,
   files: CoworkSessionFiles,
+  known?: CoworkSessionMeta,
 ): Promise<CoworkSessionResult> {
-  const meta = readCoworkSessionMeta(files.metaPath);
+  const meta = known ?? readCoworkSessionMeta(files.metaPath);
   if (meta === undefined) return { ...EMPTY, failed: true };
   const sessionId = files.localId;
   const cursor = readCoworkCursor(deps.dataDir, sessionId);
@@ -510,7 +512,8 @@ function hostCallKey(
   return toolCallScopeKey(
     {
       cwd: host(tc.cwd),
-      filePaths: tc.filePaths?.map((path) => host(path) ?? path),
+      // Every named path is a host path here, which toHostPath returns unchanged.
+      filePaths: tc.filePaths,
       searchRoot: host(tc.searchRoot),
       keyless: tc.keyless,
     },

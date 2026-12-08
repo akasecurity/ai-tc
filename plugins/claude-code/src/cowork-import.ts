@@ -23,6 +23,8 @@ import {
 import { importCowork } from '@akasecurity/plugin-runtime';
 import type { ManagedSettings } from '@akasecurity/schema';
 
+import { pluginBuild } from './build-info.ts';
+
 try {
   const base = defaultDataDir();
   let managed: ManagedSettings | null = null;
@@ -37,6 +39,7 @@ try {
     dataDir: dataDir(base),
     settings,
     managed: managed ?? undefined,
+    pluginBuild: pluginBuild(),
   });
 } catch {
   // Fail-open: the next trigger retries.

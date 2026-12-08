@@ -3,7 +3,12 @@ import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { installCoworkImport, uninstallCoworkImport } from '@akasecurity/local-ops';
+import {
+  CLI_PACKAGE,
+  cliVersion,
+  installCoworkImport,
+  uninstallCoworkImport,
+} from '@akasecurity/local-ops';
 import {
   applyOnboarding,
   readEffectiveSettings,
@@ -36,6 +41,8 @@ export interface CoworkDeps {
   importCowork?: typeof importCowork | undefined;
   install?: ((base: string) => void) | undefined;
   uninstall?: ((base: string) => void) | undefined;
+  /** The CLI's own version; `null` when unknown. Default: read from its package.json. */
+  version?: string | null | undefined;
 }
 
 /**
@@ -79,11 +86,13 @@ async function importNow(
 ): Promise<CoworkImportResult> {
   const managed = managedOf(deps);
   const { settings } = readEffectiveSettings(base, managed);
+  const version = deps.version === undefined ? cliVersion() : deps.version;
   const result = await (deps.importCowork ?? importCowork)({
     home: deps.home ?? homedir(),
     dataDir: dataDir(base),
     settings,
     managed: managed ?? undefined,
+    pluginBuild: version === null ? undefined : { package: CLI_PACKAGE, version },
     ...(mode.manual ? { throttleMs: 0, ignoreDisabled: true } : {}),
   });
   if (mode.manual) ensureCoworkJob(base, settings.coworkImport, deps);

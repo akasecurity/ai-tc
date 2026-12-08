@@ -15,10 +15,11 @@ import { defaultWorkspaceSettings } from '@akasecurity/schema';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { removeTree } from '../../../../test/helpers/remove-tree.ts';
+import type { GatewayMeta } from '../../src/attached/factory.ts';
 import { readCoworkCursor } from '../../src/cowork/cursor.ts';
 import { COWORK_IMPORT_THROTTLE_MS, importCowork } from '../../src/cowork/import.ts';
 import { coworkRoot } from '../../src/cowork/paths.ts';
-import { setDefaultGatewayFactory } from '../../src/resolve.ts';
+import { setDefaultGatewayFactory, standaloneGatewayFactory } from '../../src/resolve.ts';
 import { migratedStore } from '../helpers/store-templates.ts';
 
 const NOW = Date.parse('2026-12-08T12:00:00.000Z');
@@ -271,6 +272,22 @@ describe('importCowork', () => {
       utimesSync(files.transcript, new Date(NOW), new Date(NOW + 5000));
       expect(await run()).toMatchObject({ sessions: 1, unchanged: 0 });
     });
+  });
+
+  it('passes the caller build identity to the gateway resolver', async () => {
+    addSession('local_a', { createdAt: NOW - DAY });
+    const seen: (GatewayMeta | undefined)[] = [];
+    const restore = setDefaultGatewayFactory((config, meta) => {
+      seen.push(meta);
+      return standaloneGatewayFactory(config, meta);
+    });
+    const build = { package: '@akasecurity/ai-tc-claude-code', version: '1.2.3' };
+    try {
+      expect(await run({ pluginBuild: build })).toMatchObject({ status: 'imported' });
+    } finally {
+      restore();
+    }
+    expect(seen).toEqual([{ pluginBuild: build }]);
   });
 
   it('never throws and reports an error when the gateway cannot open', async () => {

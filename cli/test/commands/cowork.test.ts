@@ -71,6 +71,20 @@ afterEach(() => {
 });
 
 describe('aka cowork import', () => {
+  it('passes the CLI build identity to the import, and none when the version is unknown', async () => {
+    addRoot();
+    const known = fakes({ version: '9.9.9' });
+    await runCowork(argv('import'), known.deps);
+    expect(known.importCowork).toHaveBeenCalledWith(
+      expect.objectContaining({ pluginBuild: { package: '@akasecurity/cli', version: '9.9.9' } }),
+    );
+    const unknown = fakes({ version: null });
+    await coworkPreRun(base, unknown.deps);
+    expect(unknown.importCowork).toHaveBeenCalledWith(
+      expect.objectContaining({ pluginBuild: undefined }),
+    );
+  });
+
   it('runs a manual import with no throttle, ignoring the disabled setting, and installs the job', async () => {
     addRoot();
     const { deps, importCowork, install } = fakes();

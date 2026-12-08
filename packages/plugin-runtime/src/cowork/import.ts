@@ -6,6 +6,7 @@ import type { DataGateway, PluginConfig } from '@akasecurity/plugin-sdk';
 import { createPluginRuntime, DATA_DIR_MODE, DATA_FILE_MODE } from '@akasecurity/plugin-sdk';
 import type { ManagedSettings, WorkspaceSettings } from '@akasecurity/schema';
 
+import type { PluginBuildInfo } from '../attached/plugin-block.ts';
 import { resolveDataGateway } from '../resolve.ts';
 import { readCoworkCursor, writeCoworkCursor } from './cursor.ts';
 import type { CoworkSessionFiles } from './discover.ts';
@@ -38,6 +39,11 @@ export interface CoworkImportOptions {
   throttleMs?: number | undefined;
   /** Import even when `coworkImport` is off (an explicit, manual run). */
   ignoreDisabled?: boolean | undefined;
+  /**
+   * The calling artifact's build identity, carried into the gateway so an
+   * attached machine's posture report from this run names the build.
+   */
+  pluginBuild?: PluginBuildInfo | undefined;
 }
 
 export type CoworkImportResult =
@@ -108,7 +114,7 @@ async function runImport(
   hold: (gateway: DataGateway) => void,
 ): Promise<CoworkImportResult> {
   const installedAt = storeBirthtime(opts);
-  const gateway = resolveDataGateway(pluginConfig(opts));
+  const gateway = resolveDataGateway(pluginConfig(opts), { pluginBuild: opts.pluginBuild });
   hold(gateway);
   const runtime = createPluginRuntime(gateway, opts.settings, { dataDir: opts.dataDir });
   try {

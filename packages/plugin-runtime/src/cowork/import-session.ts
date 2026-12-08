@@ -56,6 +56,11 @@ export interface CoworkSessionResult {
   grantsUpdated: boolean;
   /** True when the session could not be read or a write failed; its cursor is unchanged. */
   failed: boolean;
+  /**
+   * True when the cursor stopped before a recent tool call that has no result
+   * yet, so a later run reads it again.
+   */
+  held: boolean;
 }
 
 export interface CoworkImportDeps {
@@ -66,7 +71,7 @@ export interface CoworkImportDeps {
   coworkRoot?: string | undefined;
   /** Installed pack version per rule id, so a finding cites the version that fired. */
   ruleVersions?: Record<string, string> | undefined;
-  /** Clock for the grants' `observedAt`. */
+  /** Clock for the grants' `observedAt` and the age of a tool call without a result. */
   now?: (() => number) | undefined;
 }
 
@@ -75,6 +80,10 @@ const HARNESS_INTERFACE = 'cowork';
 // An absolute path with no `.git` above it, used when the session names no host
 // working directory, so no project is resolved.
 const NO_PROJECT_CWD = '/nonexistent/aka-cowork/no-project';
+
+// How long a tool call with no result yet is waited for; an older one is
+// written without its result.
+const PENDING_TOOL_CALL_MS = 10 * 60 * 1000;
 
 // The longest audit line read back for the session's setup.
 const MAX_INIT_LINE_BYTES = 4 * 1024 * 1024;
@@ -86,6 +95,7 @@ const EMPTY: CoworkSessionResult = {
   findings: 0,
   grantsUpdated: false,
   failed: false,
+  held: false,
 };
 
 /**
@@ -106,10 +116,12 @@ export async function importCoworkSession(
   const cursor = readCoworkCursor(deps.dataDir, sessionId);
 
   const audit = readAudit(files.auditPath, cursor);
-  const transcript =
+  const now = deps.now ?? Date.now;
+  const read =
     files.transcriptPath === undefined
       ? { chunk: '', nextOffset: cursor.transcriptOffset, from: cursor.transcriptOffset }
       : readTail(files.transcriptPath, cursor.transcriptOffset);
+  const transcript = holdPendingToolCall(read, now());
   const seedPromptId =
     transcript.from === cursor.transcriptOffset ? cursor.lastPromptId : undefined;
 
@@ -117,7 +129,7 @@ export async function importCoworkSession(
     keyUserTurns: true,
     seedPromptId,
   });
-  const toolCalls = parseTranscriptToolCalls(transcript.chunk);
+  const toolCalls = toolCallsOf(read.chunk, transcript);
   const messages = parseTranscript(transcript.chunk, 0, Infinity, files.transcriptPath ?? '');
 
   let lastPromptId = seedPromptId;
@@ -129,7 +141,7 @@ export async function importCoworkSession(
   const stamp = (repoKey: string | undefined): string | undefined =>
     stampScopeKey(deps.gateway, repoKey);
 
-  const result: CoworkSessionResult = { ...EMPTY };
+  const result: CoworkSessionResult = { ...EMPTY, held: transcript.held };
   try {
     const assistants = usage.filter((r): r is AssistantUsageRecord => r.kind === 'assistant');
     const provider = await writeRoot(
@@ -184,7 +196,7 @@ export async function importCoworkSession(
     }
 
     if (deps.gateway.mergeSessionAttributes !== undefined) {
-      const grants = CoworkGrants.parse(buildGrants(meta, audit.init, (deps.now ?? Date.now)()));
+      const grants = CoworkGrants.parse(buildGrants(meta, audit.init, now()));
       await deps.gateway.mergeSessionAttributes(sessionId, { [COWORK_GRANTS_ATTRIBUTE]: grants });
       result.grantsUpdated = true;
     }
@@ -199,6 +211,88 @@ export async function importCoworkSession(
     auditInitOffset: audit.initOffset,
   });
   return result;
+}
+
+// ─── transcript ───
+
+interface TranscriptRead {
+  chunk: string;
+  nextOffset: number;
+  from: number;
+  /** True when the chunk stops before a tool call still waiting for its result. */
+  held: boolean;
+}
+
+// The read cut before the first line holding a `tool_use` that has no
+// `tool_result` in the read and is newer than PENDING_TOOL_CALL_MS before
+// `nowMs`. An older unanswered call is taken as abandoned and kept.
+function holdPendingToolCall(
+  read: { chunk: string; nextOffset: number; from: number },
+  nowMs: number,
+): TranscriptRead {
+  const lines: { at: number; bytes: number; useIds: string[]; time: number }[] = [];
+  const answered = new Set<string>();
+  let at = 0;
+  let bytes = 0;
+  for (const line of read.chunk.split('\n')) {
+    const entry = { at, bytes, useIds: [] as string[], time: Number.NaN };
+    if (line.includes('"tool_use"') || line.includes('"tool_result"')) {
+      const blocks = contentBlocks(line);
+      if (blocks !== undefined) {
+        entry.time = Date.parse(blocks.timestamp ?? '');
+        for (const block of blocks.content) {
+          if (block.type === 'tool_use' && typeof block.id === 'string') {
+            entry.useIds.push(block.id);
+          } else if (block.type === 'tool_result' && typeof block.tool_use_id === 'string') {
+            answered.add(block.tool_use_id);
+          }
+        }
+      }
+    }
+    lines.push(entry);
+    at += line.length + 1;
+    bytes += Buffer.byteLength(line) + 1;
+  }
+  const since = nowMs - PENDING_TOOL_CALL_MS;
+  const pending = lines.find((l) => l.time > since && l.useIds.some((id) => !answered.has(id)));
+  if (pending === undefined) return { ...read, held: false };
+  return {
+    chunk: read.chunk.slice(0, pending.at),
+    nextOffset: read.from + pending.bytes,
+    from: read.from,
+    held: true,
+  };
+}
+
+// The content blocks and timestamp of one transcript line, or undefined when
+// it is not a JSON record with a content array.
+function contentBlocks(
+  line: string,
+): { timestamp: string | undefined; content: Record<string, unknown>[] } | undefined {
+  try {
+    const rec: unknown = JSON.parse(line);
+    if (typeof rec !== 'object' || rec === null) return undefined;
+    const { timestamp, message } = rec as Record<string, unknown>;
+    if (typeof message !== 'object' || message === null) return undefined;
+    const content = (message as Record<string, unknown>).content;
+    if (!Array.isArray(content)) return undefined;
+    return {
+      timestamp: typeof timestamp === 'string' ? timestamp : undefined,
+      content: content.filter(
+        (b): b is Record<string, unknown> => typeof b === 'object' && b !== null,
+      ),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+// The tool calls issued in the kept chunk, each with the result found anywhere
+// in the whole read, so a call answered after a held one keeps its result.
+function toolCallsOf(whole: string, kept: TranscriptRead): ToolCallRecord[] {
+  if (!kept.held) return parseTranscriptToolCalls(kept.chunk);
+  const issued = new Set(parseTranscriptToolCalls(kept.chunk).map((tc) => tc.toolUseId));
+  return parseTranscriptToolCalls(whole).filter((tc) => issued.has(tc.toolUseId));
 }
 
 // ─── audit log ───

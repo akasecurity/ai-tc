@@ -265,6 +265,32 @@ describe('importCowork', () => {
       expect(await run()).toMatchObject({ sessions: 1, unchanged: 0 });
     });
 
+    it('reads a session again while a tool call in it waits for its result', async () => {
+      const files = addSession('local_a', { createdAt: NOW - DAY });
+      const use = (at: number): string =>
+        line({
+          type: 'assistant',
+          sessionId: 'cli-local_a',
+          uuid: 'a1',
+          parentUuid: 'u1',
+          timestamp: new Date(at).toISOString(),
+          message: {
+            id: 'msg_1',
+            role: 'assistant',
+            content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'ls' } }],
+          },
+        });
+      writeFileSync(files.transcript, readFileSync(files.transcript, 'utf8') + use(NOW - 60_000));
+      expect(await run()).toMatchObject({ sessions: 1, toolCalls: 0 });
+      expect(readCoworkCursor(dataDir, 'local_a').fingerprint).toBeUndefined();
+      expect(await run({ now: () => NOW + 10 * 60_000 })).toMatchObject({
+        sessions: 1,
+        toolCalls: 1,
+        unchanged: 0,
+      });
+      expect(await run({ now: () => NOW + 10 * 60_000 })).toMatchObject({ unchanged: 1 });
+    });
+
     it('imports again when only the mtime changed', async () => {
       const files = addSession('local_a', { createdAt: NOW - DAY });
       await run();

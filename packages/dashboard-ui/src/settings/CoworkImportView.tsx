@@ -22,8 +22,9 @@ export interface CoworkImportViewProps {
 
 /**
  * The background Cowork import row: a switch that turns the import and its
- * scheduled job on or off, shown disabled with a reason where the job cannot
- * run.
+ * scheduled job on or off. Where the job cannot run the reason is shown and the
+ * switch cannot turn the import on, though an import already on can be turned
+ * off.
  */
 export function CoworkImportView({ state, onChange, busy, error }: CoworkImportViewProps) {
   const labelId = 'cowork-import-label';
@@ -46,7 +47,7 @@ export function CoworkImportView({ state, onChange, busy, error }: CoworkImportV
             onCheckedChange={(checked) => {
               onChange(checked ? 'on' : 'off');
             }}
-            disabled={!state.applies || busy === true}
+            disabled={(!state.applies && state.value === 'off') || busy === true}
             aria-labelledby={labelId}
             aria-describedby={descriptionId}
           />

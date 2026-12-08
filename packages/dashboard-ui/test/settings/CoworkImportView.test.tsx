@@ -48,10 +48,23 @@ describe('CoworkImportView', () => {
     expect(markup).not.toContain(COWORK_IMPORT_UNAVAILABLE_NOTE);
   });
 
-  it('is disabled with its reason where the job does not apply', () => {
-    const markup = html(state({ applies: false }));
+  it('cannot be turned on, and shows its reason, where the job does not apply', () => {
+    const markup = html(state({ value: 'off', applies: false }));
     expect(switchOf(markup)).toContain(' disabled=""');
     expect(markup).toContain(COWORK_IMPORT_UNAVAILABLE_NOTE);
+  });
+
+  it('can still be turned off, and shows its reason, where the job does not apply', () => {
+    const markup = html(state({ value: 'on', applies: false }));
+    expect(switchOf(markup)).not.toContain(' disabled=""');
+    expect(markup).toContain(COWORK_IMPORT_UNAVAILABLE_NOTE);
+  });
+
+  it('is disabled while a save is in flight', () => {
+    const markup = renderToStaticMarkup(
+      <CoworkImportView state={state({ applies: false })} onChange={() => undefined} busy />,
+    );
+    expect(switchOf(markup)).toContain(' disabled=""');
   });
 
   it('shows an error the save returned', () => {

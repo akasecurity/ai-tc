@@ -87,9 +87,10 @@ const NO_PROJECT_CWD = '/nonexistent/aka-cowork/no-project';
 // Cowork's workspace tools are its shell and fetch tools.
 const COWORK_TOOLS = { cowork: true } as const;
 
-// How long a tool call with no result yet is waited for; an older one is
-// written without its result.
-const PENDING_TOOL_CALL_MS = 10 * 60 * 1000;
+// How long a tool call with no result yet is waited for. An older one is
+// written without its result, and stays so: a result read on a later pass
+// names a call that pass does not issue, so the row is never enriched.
+const PENDING_TOOL_CALL_MS = 60 * 60 * 1000;
 
 // The longest audit line read back for the session's setup.
 const MAX_INIT_LINE_BYTES = 4 * 1024 * 1024;
@@ -267,6 +268,7 @@ function holdPendingToolCall(
   }
   const since = nowMs - PENDING_TOOL_CALL_MS;
   const until = nowMs + PENDING_TOOL_CALL_MS;
+  // A line whose timestamp does not parse has a NaN time and never holds.
   const pending = lines.find(
     (l) => l.time > since && l.time <= until && l.useIds.some((id) => !answered.has(id)),
   );

@@ -284,12 +284,12 @@ describe('importCowork', () => {
       writeFileSync(files.transcript, readFileSync(files.transcript, 'utf8') + use(NOW - 60_000));
       expect(await run()).toMatchObject({ sessions: 1, toolCalls: 0 });
       expect(readCoworkCursor(dataDir, 'local_a').fingerprint).toBeUndefined();
-      expect(await run({ now: () => NOW + 10 * 60_000 })).toMatchObject({
+      expect(await run({ now: () => NOW + 60 * 60_000 })).toMatchObject({
         sessions: 1,
         toolCalls: 1,
         unchanged: 0,
       });
-      expect(await run({ now: () => NOW + 10 * 60_000 })).toMatchObject({ unchanged: 1 });
+      expect(await run({ now: () => NOW + 60 * 60_000 })).toMatchObject({ unchanged: 1 });
     });
 
     it('imports again when only the mtime changed', async () => {

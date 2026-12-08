@@ -627,16 +627,36 @@ describe('importCoworkSession', () => {
       expect(toolRows()).toHaveLength(5);
     });
 
-    it('is written without a result once it is older than ten minutes', async () => {
+    it('is still held at fifty-nine minutes', async () => {
+      const { files } = withPending('local_long');
+      const result = await importCoworkSession({ ...deps(), now: at(USE_AT, 59 * 60_000) }, files);
+      expect(result.held).toBe(true);
+      expect(callRow(5)).toBeUndefined();
+    });
+
+    it('is written without a result once it is older than an hour', async () => {
       const { files } = withPending('local_abandoned');
       const result = await importCoworkSession(
-        { ...deps(), now: at(USE_AT, 10 * 60_000 + 1) },
+        { ...deps(), now: at(USE_AT, 60 * 60_000 + 1) },
         files,
       );
       expect(result.held).toBe(false);
       expect(result.toolCalls).toBe(5);
       expect(callRow(5)).toBeDefined();
       expect(callRow(5)?.is_error).toBeUndefined();
+    });
+
+    it('stays without its result when the result arrives after it was given up on', async () => {
+      // The row is written once; a result read on a later pass names a call
+      // that pass did not issue, so the row is never enriched.
+      const { files } = withPending('local_late');
+      await importCoworkSession({ ...deps(), now: at(USE_AT, 60 * 60_000 + 1) }, files);
+      appendFileSync(files.transcriptPath ?? '', toolResult(5, '2026-12-01T11:10:00.000Z'));
+      const second = await importCoworkSession({ ...deps(), now: at(USE_AT, 66 * 60_000) }, files);
+      expect(second.toolCalls).toBe(0);
+      expect(callRow(5)).toBeDefined();
+      expect(callRow(5)?.is_error).toBeUndefined();
+      expect(callRow(5)?.output_size).toBeUndefined();
     });
 
     it('does not hold the cursor for an unanswered call stamped far in the future', async () => {

@@ -45,13 +45,23 @@ const subscribeToEdited = (onChange: () => void): (() => void) => {
     editedListeners.delete(onChange);
   };
 };
+
+/** The sections holding an answer not saved yet. */
+export function unsavedSettingsSections(): readonly SettingsSectionId[] {
+  return editedSections;
+}
+
+/** Whether the settings form holds an answer not saved yet. */
+export function hasUnsavedSettings(): boolean {
+  return editedSections.length > 0;
+}
+
+/** Calls `onChange` whenever the sections holding unsaved answers change; returns the unsubscribe. */
+export function onUnsavedSettingsChange(onChange: () => void): () => void {
+  return subscribeToEdited(onChange);
+}
 const editedSnapshot = (): readonly SettingsSectionId[] => editedSections;
 const serverEditedSnapshot = (): readonly SettingsSectionId[] => NOTHING_EDITED;
-
-/** Whether the settings form, wherever it is mounted, holds an answer not saved yet. */
-export function useUnsavedSettingsAnswers(): boolean {
-  return useSyncExternalStore(subscribeToEdited, editedSnapshot, serverEditedSnapshot).length > 0;
-}
 
 const noSubscription = (): (() => void) => () => undefined;
 

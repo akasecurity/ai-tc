@@ -50,7 +50,7 @@ async function main(): Promise<void> {
   // Throttled, detached spawn — the hook never waits on the reconcile.
   triggerReconcile(config.dataDir, trigger.sessionId, trigger.transcriptPath);
   // Throttled, detached import of Cowork sessions — likewise never awaited.
-  triggerCoworkImport(config.dataDir);
+  triggerCoworkImport(config.dataDir, { coworkImport: config.settings.coworkImport });
 }
 
 try {

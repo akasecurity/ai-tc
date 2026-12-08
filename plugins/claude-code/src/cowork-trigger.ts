@@ -17,6 +17,8 @@ import { coworkRoot } from '@akasecurity/plugin-runtime';
 export interface CoworkTriggerDeps {
   /** The home directory whose Cowork records are looked for. Default: the user's home. */
   home?: string | undefined;
+  /** The `coworkImport` setting in force; `'off'` spawns nothing. */
+  coworkImport?: 'on' | 'off' | undefined;
   /** The detached-process starter. Default: `node:child_process` `spawn`. */
   spawn?: typeof spawn | undefined;
 }
@@ -29,6 +31,7 @@ export interface CoworkTriggerDeps {
 export function triggerCoworkImport(dataDir: string, deps: CoworkTriggerDeps = {}): void {
   try {
     if (dataDir === '') return;
+    if (deps.coworkImport === 'off') return;
     if (!existsSync(coworkRoot(deps.home ?? homedir()))) return;
     const here = dirname(fileURLToPath(import.meta.url));
     const child = (deps.spawn ?? spawn)(process.execPath, [join(here, 'cowork-import.js')], {

@@ -35,6 +35,15 @@ describe('triggerCoworkImport', () => {
     expect(s.calls).toHaveLength(0);
   });
 
+  it('spawns nothing when the cowork import is turned off', () => {
+    mkdirSync(coworkRoot(home), { recursive: true });
+    const s = fakeSpawn();
+    triggerCoworkImport('/data', { home, spawn: s.spawn, coworkImport: 'off' });
+    expect(s.calls).toHaveLength(0);
+    triggerCoworkImport('/data', { home, spawn: s.spawn, coworkImport: 'on' });
+    expect(s.calls).toHaveLength(1);
+  });
+
   it('spawns cowork-import.js detached and unref when Cowork exists', () => {
     mkdirSync(coworkRoot(home), { recursive: true });
     const s = fakeSpawn();

@@ -140,7 +140,7 @@ export async function runSessionStart(
     deps.triggerReconcile(config.dataDir, sessionId, transcriptPath);
   }
   // Cowork catch-up: the same detached, throttled import the Stop hook starts.
-  deps.triggerCoworkImport(config.dataDir);
+  deps.triggerCoworkImport(config.dataDir, { coworkImport: config.settings.coworkImport });
 
   // Standing vault-protocol brief: only when the user has granted vault
   // consent does this hook give the model anything — the brief teaches the

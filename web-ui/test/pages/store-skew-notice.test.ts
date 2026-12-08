@@ -30,8 +30,6 @@ vi.mock('node:os', async (importActual) => {
 
 const AppLayout = (await import('../../app/(app)/layout.tsx')).default;
 const { StoreSkewNotice } = await import('../../app/components/StoreSkewNotice.tsx');
-const { AppShell } = await import('../../app/components/AppShell.tsx');
-const { UnsavedSettingsHistoryGuard } = await import('@akasecurity/dashboard-ui');
 const { storeVersionSkew } = await import('../../app/lib/db.ts');
 
 const newHome = tempHomes('aka-web-skew-');
@@ -113,27 +111,12 @@ describe('storeVersionSkew', () => {
 });
 
 describe('the (app) layout', () => {
-  // NavigationTransitionProvider → [the history guard, AppShell → the decided child].
-  function providerChildren(element: ReactElement): ReactElement[] {
-    return (element.props as { children: ReactElement[] }).children;
-  }
   function childOf(element: ReactElement): unknown {
-    const shell = providerChildren(element).find((child) => child.type === AppShell);
-    if (shell === undefined) throw new Error('no AppShell under the provider');
-    return (shell.props as { children: unknown }).children;
+    // NavigationTransitionProvider → AppShell → the decided child.
+    const provider = element.props as { children: ReactElement };
+    const shell = provider.children.props as { children: unknown };
+    return shell.children;
   }
-
-  it('guards history traversal from above the routed page, beside the shell', () => {
-    openLocalDatabase(dataDir()).close();
-    resetSingleton();
-
-    const rendered = AppLayout({ children: 'the-pages' }) as ReactElement;
-
-    expect(providerChildren(rendered).map((child) => child.type)).toEqual([
-      UnsavedSettingsHistoryGuard,
-      AppShell,
-    ]);
-  });
 
   it('renders the pages when the store is healthy', () => {
     openLocalDatabase(dataDir()).close();

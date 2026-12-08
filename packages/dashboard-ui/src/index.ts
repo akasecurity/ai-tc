@@ -472,6 +472,7 @@ export {
   type SettingsSectionId,
 } from './settings/settings-sections.ts';
 export {
+  hasUnsavedSettings,
   reportEditedSections,
   type SettingsBadge,
   SettingsLayout,
@@ -479,7 +480,6 @@ export {
   SettingsSectionHeader,
   settingsSectionLabel,
   useActiveSettingsSection,
-  useUnsavedSettingsAnswers,
 } from './settings/SettingsSections.tsx';
 export {
   SIGHTING_SHARE_CHOICES,
@@ -495,7 +495,13 @@ export {
   SyncPanelView,
   type SyncPanelViewProps,
 } from './settings/SyncPanelView.tsx';
-export { UnsavedSettingsHistoryGuard } from './settings/UnsavedSettingsHistoryGuard.tsx';
+export {
+  LEAVE_UNSAVED_LEAVE,
+  LEAVE_UNSAVED_STAY,
+  LEAVE_UNSAVED_TITLE,
+  leaveUnsavedDescription,
+  UnsavedSettingsGuard,
+} from './settings/UnsavedSettingsGuard.tsx';
 export {
   WorkspaceSettingsFormView,
   type WorkspaceSettingsFormViewProps,

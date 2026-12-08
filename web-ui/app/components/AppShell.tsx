@@ -1,6 +1,6 @@
 'use client';
 
-import type { IconComponent } from '@akasecurity/dashboard-ui';
+import { type IconComponent, UnsavedSettingsGuard } from '@akasecurity/dashboard-ui';
 import { ThemeToggle } from '@akasecurity/dashboard-ui/theme/toggle';
 import { cn, TONE_SOFT } from '@akasecurity/ui-kit';
 import Link from 'next/link';
@@ -56,6 +56,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   return (
     <div className="flex h-screen overflow-hidden bg-canvas">
+      {/* Above the routed page, so a link or a Back or Forward that would
+          unmount the settings form can still be held while it has unsaved answers. */}
+      <UnsavedSettingsGuard />
       <Sidebar pathname={pathname} />
       <div className="relative flex min-w-0 flex-1 flex-col">
         <NavigationProgressBar />

@@ -25,6 +25,7 @@ import { handleSessionStart } from '@akasecurity/plugin-runtime';
 import { readClaudeAccountEnv } from '@akasecurity/plugin-sdk/account';
 
 import { pluginBuild } from '../build-info.ts';
+import { triggerCoworkImport } from '../cowork-trigger.ts';
 import { triggerReconcile } from '../history/reconcile-trigger.ts';
 import { credentialHandlesCanBeSupplied } from './hook-server/serves.ts';
 import { runSessionStart } from './session-start-run.ts';
@@ -76,6 +77,7 @@ async function main(): Promise<void> {
     claudeConfigDir: readClaudeAccountEnv().configDir,
     handleSessionStart,
     triggerReconcile,
+    triggerCoworkImport,
     emit,
     credentialHandlesCanBeSupplied: (settings) =>
       credentialHandlesCanBeSupplied(settings, process.env),

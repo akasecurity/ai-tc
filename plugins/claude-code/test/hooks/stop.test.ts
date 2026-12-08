@@ -32,6 +32,12 @@ vi.mock('../../src/hooks/shared.ts', async (importOriginal) => ({
   readStdin: () => Promise.resolve(stop.stdin),
   countFailOpen: () => undefined,
 }));
+const coworkTriggers = vi.hoisted(() => ({ calls: [] as string[] }));
+vi.mock('../../src/cowork-trigger.ts', () => ({
+  triggerCoworkImport: (dataDir: string) => {
+    coworkTriggers.calls.push(dataDir);
+  },
+}));
 vi.mock('../../src/history/reconcile-trigger.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof ReconcileTrigger>()),
   triggerReconcile: (dataDir: string, sessionId: string) => {
@@ -104,6 +110,28 @@ describe('the Stop entry', () => {
     }
     expect(stop.logAtTrigger).toHaveLength(1);
     expect(stop.logAtTrigger[0]).toMatch(/"k":"w"/);
+  });
+
+  it('starts the Cowork import once', async () => {
+    const t = dev.transcript(randomUUID());
+    stop.stdin = JSON.stringify({
+      session_id: t.sessionId,
+      transcript_path: t.path,
+      cwd: dev.personal,
+      hook_event_name: 'Stop',
+      stop_hook_active: false,
+    });
+    coworkTriggers.calls.length = 0;
+    vi.resetModules();
+    const exit = vi
+      .spyOn(process, 'exit')
+      .mockImplementation((() => undefined) as typeof process.exit);
+    try {
+      await import('../../src/hooks/stop.ts');
+    } finally {
+      exit.mockRestore();
+    }
+    expect(coworkTriggers.calls).toHaveLength(1);
   });
 });
 

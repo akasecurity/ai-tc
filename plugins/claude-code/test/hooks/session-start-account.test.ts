@@ -60,6 +60,7 @@ function deps(overrides: Partial<SessionStartDeps> = {}): SessionStartDeps {
     claudeConfigDir: undefined,
     handleSessionStart,
     triggerReconcile: () => undefined,
+    triggerCoworkImport: () => undefined,
     emit: () => Promise.resolve(),
     ...overrides,
   };
@@ -92,6 +93,17 @@ const lines = (sessionId: string): string[] =>
 describe('SessionStart records the session before the session start runs', () => {
   beforeEach(() => {
     dev.attach();
+  });
+
+  it('starts the Cowork import once in the catch-up', async () => {
+    dev.login({ org: dev.workOrg });
+    const t = dev.transcript(randomUUID());
+    const triggered: string[] = [];
+    await runSessionStart(
+      payload(t, 'startup'),
+      deps({ triggerCoworkImport: (dataDir) => void triggered.push(dataDir) }),
+    );
+    expect(triggered).toHaveLength(1);
   });
 
   it('a resume killed inside the session start still has its boundary', async () => {

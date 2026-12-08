@@ -14,6 +14,7 @@ import {
   coworkJobBase,
   coworkPreRun,
   ensureCoworkJob,
+  JOB_FAILED_TEXT,
   runCowork,
 } from '../../src/commands/cowork.ts';
 
@@ -356,6 +357,22 @@ describe('coworkPreRun', () => {
       expect.arrayContaining([expect.objectContaining({ throttleMs: 0 })]),
     );
     expect(install).toHaveBeenCalledWith(coworkJobBase(base));
+  });
+
+  it('prints the job note when the job could not be installed, and still resolves', async () => {
+    addRoot();
+    const install = vi.fn(() => false);
+    const { deps } = fakes({ install });
+    await expect(coworkPreRun(base, deps)).resolves.toBeUndefined();
+    expect(install).toHaveBeenCalledTimes(1);
+    expect(out(stderr)).toContain(JOB_FAILED_TEXT);
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('prints no job note when the job installed', async () => {
+    addRoot();
+    await coworkPreRun(base, fakes().deps);
+    expect(out(stderr)).not.toContain(JOB_FAILED_TEXT);
   });
 
   it('proceeds when the import rejects, logging the failure', async () => {

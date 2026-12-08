@@ -155,7 +155,8 @@ function report(result: CoworkImportResult, base: string, manual: boolean): void
 /**
  * The import that runs ahead of the dashboard: throttled, never throws, and
  * logs a failure instead of stopping the launch. Also refreshes the background
- * job so a moved binary is picked up.
+ * job so a moved binary is picked up, printing the same note as a manual import
+ * when it could not be installed.
  */
 export async function coworkPreRun(base: string, deps: CoworkDeps = {}): Promise<void> {
   try {
@@ -163,7 +164,9 @@ export async function coworkPreRun(base: string, deps: CoworkDeps = {}): Promise
     if (result.status === 'skipped' && result.reason === 'error') {
       process.stderr.write(`${failureText(base)}\n`);
     }
-    ensureCoworkJob(base, settings.coworkImport, deps);
+    if (ensureCoworkJob(base, settings.coworkImport, deps) === 'failed') {
+      process.stderr.write(`${JOB_FAILED_TEXT}\n`);
+    }
   } catch (err) {
     const cause = err instanceof Error && err.message !== '' ? `: ${err.message}` : '';
     process.stderr.write(`Cowork import failed${cause}\n`);

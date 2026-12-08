@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { readEffectiveSettings } from '@akasecurity/persistence';
 import type { CoworkImportResult } from '@akasecurity/plugin-runtime';
@@ -217,8 +217,8 @@ describe('aka cowork enable and disable', () => {
 
 describe('coworkJobBase', () => {
   it('is absolute with no trailing separator', () => {
-    expect(coworkJobBase('/a/b/.aka/')).toBe('/a/b/.aka');
-    expect(coworkJobBase('/a/b/../b/.aka')).toBe('/a/b/.aka');
+    expect(coworkJobBase('/a/b/.aka/')).toBe(resolve('/a/b/.aka'));
+    expect(coworkJobBase('/a/b/../b/.aka')).toBe(resolve('/a/b/.aka'));
   });
 });
 

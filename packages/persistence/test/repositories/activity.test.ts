@@ -1,7 +1,12 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 
 import type { LlmCallAttributes, TokenRollup } from '@akasecurity/schema';
-import { buildTokenReports, defaultCostModel, HARNESS } from '@akasecurity/schema';
+import {
+  ACTIVITY_SPARKLINE_BUCKETS,
+  buildTokenReports,
+  defaultCostModel,
+  HARNESS,
+} from '@akasecurity/schema';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { LocalDatabase } from '../../src/database.ts';
@@ -1115,6 +1120,143 @@ describe('harnessFacets', () => {
     insertSession({ id: 'old', startedAt: NOW - 40 * DAY_MS, attributes: { harness: 'codex' } });
     // Only the recent (claudecode) session falls inside the 7-day window.
     expect(await activity().harnessFacets(NOW - 7 * DAY_MS)).toEqual(['claudecode']);
+  });
+});
+
+describe('sessionActivity', () => {
+  const MINUTE_MS = 60_000;
+
+  it('spreads a session over 24 buckets that sum to its event count', async () => {
+    insertSession({ id: 'A', startedAt: NOW });
+    for (let i = 0; i < 48; i += 1) {
+      insertEvent({
+        id: `A${String(i)}`,
+        sessionId: 'A',
+        type: 'tool_call',
+        startedAt: NOW + i * MINUTE_MS,
+      });
+    }
+    const result = await activity().sessionActivity(['A']);
+    const a = result.A;
+    expect(a?.buckets).toHaveLength(ACTIVITY_SPARKLINE_BUCKETS);
+    expect(a?.buckets.reduce((sum, n) => sum + n, 0)).toBe(48);
+    expect(a?.buckets[0]).toBeGreaterThan(0);
+    expect(a?.buckets[23]).toBeGreaterThan(0);
+  });
+
+  it('places the first event in the first bucket and the last in the last', async () => {
+    insertSession({ id: 'A', startedAt: NOW });
+    insertEvent({ id: 'A1', sessionId: 'A', type: 'prompt', startedAt: NOW });
+    insertEvent({ id: 'A2', sessionId: 'A', type: 'tool_call', startedAt: NOW + 12 * MINUTE_MS });
+    insertEvent({ id: 'A3', sessionId: 'A', type: 'response', startedAt: NOW + 24 * MINUTE_MS });
+    const buckets = (await activity().sessionActivity(['A'])).A?.buckets;
+    expect(buckets?.[0]).toBe(1);
+    expect(buckets?.[12]).toBe(1);
+    expect(buckets?.[23]).toBe(1);
+  });
+
+  it('puts a one-event session in the first bucket', async () => {
+    insertSession({ id: 'A', startedAt: NOW });
+    insertEvent({ id: 'A1', sessionId: 'A', type: 'prompt', startedAt: NOW });
+    expect((await activity().sessionActivity(['A'])).A).toEqual({
+      buckets: [1, ...Array<number>(ACTIVITY_SPARKLINE_BUCKETS - 1).fill(0)],
+    });
+  });
+
+  it('puts a zero-length session in the first bucket', async () => {
+    insertSession({ id: 'A', startedAt: NOW });
+    for (const id of ['A1', 'A2', 'A3']) {
+      insertEvent({ id, sessionId: 'A', type: 'tool_call', startedAt: NOW });
+    }
+    const buckets = (await activity().sessionActivity(['A'])).A?.buckets;
+    expect(buckets).toEqual([3, ...Array<number>(23).fill(0)]);
+  });
+
+  it('keeps each session to its own events', async () => {
+    insertSession({ id: 'A', startedAt: NOW });
+    insertSession({ id: 'B', startedAt: NOW });
+    insertEvent({ id: 'A1', sessionId: 'A', type: 'prompt', startedAt: NOW });
+    insertEvent({ id: 'B1', sessionId: 'B', type: 'prompt', startedAt: NOW });
+    insertEvent({ id: 'B2', sessionId: 'B', type: 'prompt', startedAt: NOW + MINUTE_MS });
+    const result = await activity().sessionActivity(['A', 'B']);
+    expect(result.A?.buckets.reduce((sum, n) => sum + n, 0)).toBe(1);
+    expect(result.B?.buckets.reduce((sum, n) => sum + n, 0)).toBe(2);
+  });
+
+  it('leaves out an unknown id and a session with no events', async () => {
+    insertSession({ id: 'A', startedAt: NOW });
+    insertSession({ id: 'empty', startedAt: NOW });
+    insertEvent({ id: 'A1', sessionId: 'A', type: 'prompt', startedAt: NOW });
+    const result = await activity().sessionActivity(['A', 'missing', 'empty']);
+    expect(Object.keys(result)).toEqual(['A']);
+  });
+
+  it('reads sessions whose ids name properties every object inherits', async () => {
+    const ids = ['toString', 'constructor', '__proto__'];
+    for (const [i, id] of ids.entries()) {
+      insertSession({ id, startedAt: NOW });
+      for (let n = 0; n <= i; n += 1) {
+        insertEvent({
+          id: `${id}-${String(n)}`,
+          sessionId: id,
+          type: 'prompt',
+          startedAt: NOW + n,
+        });
+      }
+    }
+    const result = await activity().sessionActivity(ids);
+    expect(Object.keys(result).sort()).toEqual([...ids].sort());
+    for (const [i, id] of ids.entries()) {
+      expect(Object.hasOwn(result, id)).toBe(true);
+      const own = Object.getOwnPropertyDescriptor(result, id)?.value as
+        { buckets: number[] } | undefined;
+      expect(own?.buckets.reduce((sum, n) => sum + n, 0)).toBe(i + 1);
+    }
+    expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+  });
+
+  it('counts a repeated id once', async () => {
+    insertSession({ id: 'A', startedAt: NOW });
+    insertEvent({ id: 'A1', sessionId: 'A', type: 'prompt', startedAt: NOW });
+    insertEvent({ id: 'A2', sessionId: 'A', type: 'prompt', startedAt: NOW + MINUTE_MS });
+    const result = await activity().sessionActivity(['A', 'A', 'A']);
+    expect(result.A?.buckets.reduce((sum, n) => sum + n, 0)).toBe(2);
+    expect(result.A?.buckets).toHaveLength(ACTIVITY_SPARKLINE_BUCKETS);
+  });
+
+  it('binds each repeated id once', async () => {
+    const recorded: RecordedQuery[] = [];
+    const repo = new SqliteActivityRepository(recordingConnection(raw, recorded), () => NOW);
+    await repo.sessionActivity(['A', 'B', 'A']);
+    expect(recorded[0]?.args).toEqual([JSON.stringify(['A', 'B'])]);
+  });
+
+  it('takes 100 ids once repeats are counted once', async () => {
+    const ids = Array.from({ length: 100 }, (_, i) => `s${String(i)}`);
+    await expect(activity().sessionActivity([...ids, 's0'])).resolves.toEqual({});
+  });
+
+  it('reads nothing for no ids', async () => {
+    const recorded: RecordedQuery[] = [];
+    const repo = new SqliteActivityRepository(recordingConnection(raw, recorded), () => NOW);
+    expect(await repo.sessionActivity([])).toEqual({});
+    expect(recorded).toHaveLength(0);
+  });
+
+  it('refuses more than 100 ids', async () => {
+    const ids = Array.from({ length: 101 }, (_, i) => `s${String(i)}`);
+    await expect(activity().sessionActivity(ids)).rejects.toThrow(RangeError);
+  });
+
+  it('reads a page of sessions in one statement', async () => {
+    insertSession({ id: 'A', startedAt: NOW });
+    insertSession({ id: 'B', startedAt: NOW });
+    insertEvent({ id: 'A1', sessionId: 'A', type: 'prompt', startedAt: NOW });
+    insertEvent({ id: 'B1', sessionId: 'B', type: 'prompt', startedAt: NOW });
+    const recorded: RecordedQuery[] = [];
+    const repo = new SqliteActivityRepository(recordingConnection(raw, recorded), () => NOW);
+    await repo.sessionActivity(['A', 'B']);
+    expect(recorded).toHaveLength(1);
   });
 });
 

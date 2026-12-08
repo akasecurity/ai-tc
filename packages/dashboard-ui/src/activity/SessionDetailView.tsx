@@ -5,8 +5,8 @@
 // one behaviour. Token figures + time labels are derived from the semantic
 // @akasecurity/schema `ActivitySession` (raw counts + ISO timestamps).
 import type { ActivitySession, SessionTokenReport } from '@akasecurity/schema';
-import { Button, cn, Skeleton } from '@akasecurity/ui-kit';
-import { useState } from 'react';
+import { Button, cn, SegmentedControl, SegmentedControlItem, Skeleton } from '@akasecurity/ui-kit';
+import { type ReactNode, useState } from 'react';
 
 import { MetaItem } from '../shared/DetailFields.tsx';
 import {
@@ -33,6 +33,25 @@ import {
   tokenLabel,
 } from './format.ts';
 import { HARNESS_KIND, toolEntries, toolTotal } from './meta.ts';
+import {
+  SessionTranscriptView,
+  type SessionTranscriptViewProps,
+} from './transcript/SessionTranscriptView.tsx';
+import {
+  ACTIVITY_VIEW_MODES,
+  type ActivityViewMode,
+  isActivityViewMode,
+  useActivityViewMode,
+  useActivityViewModeSettled,
+} from './view-mode.ts';
+
+type SessionTranscript = Omit<SessionTranscriptViewProps, 'harness' | 'locale' | 'linkHref'>;
+
+const VIEW_LABEL: Record<ActivityViewMode, string> = {
+  transcript: 'Transcript',
+  audit: 'Audit log',
+  raw: 'Raw',
+};
 
 // Export the reconstructed session (meta + token report + full timeline) as a
 // pretty-printed JSON file — the "Download" action. Client-only (Blob + a
@@ -67,6 +86,126 @@ function MetaLine({ text, mono = false }: { text: string; mono?: boolean }) {
   );
 }
 
+interface RecordProps {
+  session: ActivitySession;
+  locale: string;
+  linkHref?: BuildActivityLinkHref;
+}
+
+const RECORD = 'min-h-0 flex-1 overflow-y-auto px-5 py-4.5';
+
+function RecordedEvents({ raw, session, locale, linkHref }: RecordProps & { raw: boolean }) {
+  if (!raw) {
+    return (
+      <AuditTimelineView
+        events={session.events}
+        locale={locale}
+        {...(linkHref ? { linkHref } : {})}
+      />
+    );
+  }
+  if (session.events.length === 0) {
+    return <WidgetEmpty message="No events recorded for this session yet" />;
+  }
+  return (
+    <pre className="overflow-x-auto rounded-lg border border-border bg-surface-2 p-3 text-label leading-relaxed text-text-2">
+      {JSON.stringify(session.events, null, 2)}
+    </pre>
+  );
+}
+
+function Footer({ children }: { children?: ReactNode }) {
+  return (
+    <div className="flex shrink-0 items-center gap-2 border-t border-border px-5 py-2.5 text-xs text-text-3">
+      <TerminalIcon aria-hidden focusable={false} className="size-3.5" />
+      <span className="font-mono">Source: ~/.claude/audit.log</span>
+      {children}
+    </div>
+  );
+}
+
+/** The audit timeline, or the raw event JSON when toggled. */
+function AuditRecord(props: RecordProps) {
+  const [rawOpen, setRawOpen] = useState(false);
+  return (
+    <>
+      <div className={RECORD}>
+        <div className="mb-4 flex items-center gap-2 text-label font-semibold uppercase tracking-wider text-text-3">
+          {rawOpen ? 'Raw events' : 'Audit log'}
+          <span className="text-text-3">·</span>
+          <span className="font-mono text-label font-medium normal-case tracking-normal text-text-3">
+            {props.session.events.length} events
+          </span>
+        </div>
+        <RecordedEvents raw={rawOpen} {...props} />
+      </div>
+      <Footer>
+        <Button
+          variant="link"
+          tone="primary"
+          className="ml-auto text-ui"
+          onClick={() => {
+            setRawOpen((v) => !v);
+          }}
+        >
+          <ListIcon aria-hidden focusable={false} className="size-3.5" />
+          {rawOpen ? 'View timeline' : 'View raw events'}
+        </Button>
+      </Footer>
+    </>
+  );
+}
+
+/** The transcript, the audit timeline or the raw event JSON, as the switch says. */
+function SwitchedRecord({
+  transcript,
+  summaryBeside,
+  ...props
+}: RecordProps & { transcript: SessionTranscript; summaryBeside: boolean }) {
+  const { session, locale, linkHref } = props;
+  const [mode, setMode] = useActivityViewMode();
+  const settled = useActivityViewModeSettled();
+  return (
+    <>
+      <div className="flex shrink-0 border-b border-border px-5 py-2.5">
+        <SegmentedControl
+          aria-label="Session view"
+          value={mode}
+          onValueChange={(next: string) => {
+            if (isActivityViewMode(next)) setMode(next);
+          }}
+        >
+          {ACTIVITY_VIEW_MODES.map((value) => (
+            <SegmentedControlItem key={value} value={value}>
+              {VIEW_LABEL[value]}
+            </SegmentedControlItem>
+          ))}
+        </SegmentedControl>
+      </div>
+      {mode === 'transcript' ? (
+        <div className="min-h-0 flex-1">
+          <SessionTranscriptView
+            key={session.id}
+            {...transcript}
+            onShown={settled ? transcript.onShown : undefined}
+            harness={session.harness}
+            locale={locale}
+            summary={summaryBeside ? 'beside' : 'collapsed'}
+            {...(linkHref ? { linkHref } : {})}
+          />
+        </div>
+      ) : (
+        <>
+          <div className={RECORD}>
+            <RecordedEvents raw={mode === 'raw'} {...props} />
+          </div>
+          <Footer />
+        </>
+      )}
+    </>
+  );
+}
+
 function DetailBody({
   session,
   tokenReport,
@@ -75,6 +214,8 @@ function DetailBody({
   toolHref,
   onExpand,
   overlayClose = false,
+  transcript,
+  summaryBeside = false,
   renderedAt,
   locale,
 }: {
@@ -85,6 +226,8 @@ function DetailBody({
   toolHref?: (toolName: string) => string;
   onExpand?: () => void;
   overlayClose?: boolean;
+  transcript?: SessionTranscript;
+  summaryBeside?: boolean;
   /**
    * The instant this render is measured against, in epoch milliseconds. The host
    * captures one and every relative label below reads it. Required: a view that
@@ -102,8 +245,6 @@ function DetailBody({
 }) {
   const harness = PROVIDERS[session.harness];
   const tools = toolEntries(session.tools);
-  // Whether the audit section shows the human timeline or the raw event JSON.
-  const [rawOpen, setRawOpen] = useState(false);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -293,48 +434,17 @@ function DetailBody({
         </div>
       )}
 
-      {/* Audit timeline — or the raw event JSON when toggled */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4.5">
-        <div className="mb-4 flex items-center gap-2 text-label font-semibold uppercase tracking-wider text-text-3">
-          {rawOpen ? 'Raw events' : 'Audit log'}
-          <span className="text-text-3">·</span>
-          <span className="font-mono text-label font-medium normal-case tracking-normal text-text-3">
-            {session.events.length} events
-          </span>
-        </div>
-        {rawOpen ? (
-          session.events.length > 0 ? (
-            <pre className="overflow-x-auto rounded-lg border border-border bg-surface-2 p-3 text-label leading-relaxed text-text-2">
-              {JSON.stringify(session.events, null, 2)}
-            </pre>
-          ) : (
-            <WidgetEmpty message="No events recorded for this session yet" />
-          )
-        ) : (
-          <AuditTimelineView
-            events={session.events}
-            locale={locale}
-            {...(linkHref ? { linkHref } : {})}
-          />
-        )}
-      </div>
-
-      {/* Footer */}
-      <div className="flex shrink-0 items-center gap-2 border-t border-border px-5 py-2.5 text-xs text-text-3">
-        <TerminalIcon aria-hidden focusable={false} className="size-3.5" />
-        <span className="font-mono">Source: ~/.claude/audit.log</span>
-        <Button
-          variant="link"
-          tone="primary"
-          className="ml-auto text-ui"
-          onClick={() => {
-            setRawOpen((v) => !v);
-          }}
-        >
-          <ListIcon aria-hidden focusable={false} className="size-3.5" />
-          {rawOpen ? 'View timeline' : 'View raw events'}
-        </Button>
-      </div>
+      {transcript ? (
+        <SwitchedRecord
+          session={session}
+          transcript={transcript}
+          summaryBeside={summaryBeside}
+          locale={locale}
+          {...(linkHref ? { linkHref } : {})}
+        />
+      ) : (
+        <AuditRecord session={session} locale={locale} {...(linkHref ? { linkHref } : {})} />
+      )}
     </div>
   );
 }
@@ -349,6 +459,8 @@ export function SessionDetailView({
   toolHref,
   onExpand,
   overlayClose,
+  transcript,
+  summaryBeside,
   renderedAt,
   locale,
 }: {
@@ -377,6 +489,13 @@ export function SessionDetailView({
   /** The host paints a close control over this view's top-right corner (a
    * slide-over does) — reserve room for it in the header's action row. */
   overlayClose?: boolean;
+  /** The session's recorded turns. Given, the view opens on them and offers a
+   * switch between the transcript, the audit log and the raw events. */
+  transcript?: SessionTranscript;
+  /** Shows the transcript's session summary as a column beside it from 1180 px
+   * wide, and as a closed disclosure below that. Otherwise the summary is a
+   * closed disclosure at every width. */
+  summaryBeside?: boolean;
   /**
    * The instant this render is measured against, in epoch milliseconds. The host
    * captures one and every relative label below reads it. Required: a view that
@@ -425,6 +544,8 @@ export function SessionDetailView({
       {...(toolHref ? { toolHref } : {})}
       {...(onExpand ? { onExpand } : {})}
       {...(overlayClose ? { overlayClose } : {})}
+      {...(transcript ? { transcript } : {})}
+      {...(summaryBeside ? { summaryBeside } : {})}
       renderedAt={renderedAt}
       locale={locale}
     />

@@ -5,6 +5,7 @@ import { escapeRegExp } from './escape-regexp.ts';
 import type { FormatCharNormalization } from './format-chars.ts';
 import { mapSpanToNormalized, mapSpanToOriginal, normalizeFormatChars } from './format-chars.ts';
 import { KeywordMatcher } from './matchers/keyword.ts';
+import { MAX_MATCHES_PER_RULE } from './matchers/limits.ts';
 import { RegexMatcher } from './matchers/regex.ts';
 import { memoizedRegExpList } from './regex-cache.ts';
 import type { MatchResult, RulePack } from './types.ts';
@@ -301,6 +302,9 @@ export interface ScanContext {
   // `filePath` is the file the payload was written to: a rule scoped to other
   // extensions never judged that payload, so its findings stay on the command.
   writtenRegions?: readonly WrittenRegion[] | undefined;
+  // Called for each rule whose matcher stopped at MAX_MATCHES_PER_RULE spans,
+  // before validators and gates ran: matches past that point were not seen.
+  onMatchCeiling?: ((rule: Rule) => void) | undefined;
 }
 
 export type WrittenRegion = Span & { filePath?: string | undefined };
@@ -315,11 +319,13 @@ function buildCandidates(
   ruleset: Rule[],
   extension: string | undefined,
   eventKind: EventKind | undefined,
+  onMatchCeiling?: (rule: Rule) => void,
 ): Candidate[] {
   const candidates: Candidate[] = [];
   for (const rule of ruleset) {
     if (!ruleApplies(rule, extension, eventKind)) continue;
     const spans = MATCHERS[rule.matcher.type](matchText, rule);
+    if (spans.length >= MAX_MATCHES_PER_RULE) onMatchCeiling?.(rule);
 
     for (const span of spans) {
       // Post-validators (entropy, Luhn) run against the CLEAN value here —
@@ -650,7 +656,7 @@ function scanText(text: string, ruleset: Rule[], context: ScanContext | undefine
   // test/security/unicode.test.ts.
   const normalization = normalizeFormatChars(text);
   const originalCandidates = outsideWrittenRegions(
-    buildCandidates(text, ruleset, extension, context?.eventKind),
+    buildCandidates(text, ruleset, extension, context?.eventKind, context?.onMatchCeiling),
     context,
   );
   if (!normalization) return gate(originalCandidates, text, undefined);
@@ -659,9 +665,13 @@ function scanText(text: string, ruleset: Rule[], context: ScanContext | undefine
   );
 
   const normalizedCandidates = outsideWrittenRegions(
-    buildCandidates(normalization.normalized, ruleset, extension, context?.eventKind).map(
-      (candidate) => mapCandidateToOriginal(candidate, normalization, text),
-    ),
+    buildCandidates(
+      normalization.normalized,
+      ruleset,
+      extension,
+      context?.eventKind,
+      context?.onMatchCeiling,
+    ).map((candidate) => mapCandidateToOriginal(candidate, normalization, text)),
     context,
   );
   const findings = gate([...pooledOriginal, ...normalizedCandidates], text, normalization);

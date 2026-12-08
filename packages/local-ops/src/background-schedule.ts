@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { posix } from 'node:path';
 
@@ -55,6 +55,63 @@ export interface BackgroundScheduleDeps {
   probeCli?: (command: string) => boolean;
   /** The command that drives the CLI. Injectable so a test need not have one. */
   akaCommand?: string;
+  /**
+   * Resolving a path through every symlink. Injectable so a test can point it
+   * at a temp directory; the default falls back to the path as given when it
+   * cannot be resolved.
+   */
+  realpath?: (path: string) => string;
+}
+
+function defaultRealpath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+/** One POSIX shell word: single-quoted, with each embedded quote spliced out. */
+export function shQuote(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
+/**
+ * The ProgramArguments the LaunchAgent runs: `/bin/sh -c` with a self-check
+ * in front of the real command.
+ *
+ * The check runs the command only while its executable, its entry script (on
+ * a plain-node install) and the AKA home all still exist. Once any of them is
+ * gone the job deletes its own plist and boots itself out, rather than
+ * failing every half hour for as long as the user stays logged in. The plist
+ * is removed BEFORE the bootout, since the bootout ends this very process.
+ *
+ * A single failed check is treated as PERMANENT, on purpose. An AKA home on a
+ * volume that is not mounted when the job fires, or a binary that is briefly
+ * missing, removes the job just the same, and nothing restores it until the
+ * next `aka attach` writes the plist again.
+ *
+ * The real command reaches the script as positional parameters (`"$@"`), so
+ * none of it is spliced into the script text except through `shQuote`.
+ */
+export function backgroundSyncProgramArguments(
+  label: string,
+  plist: string,
+  base: string,
+  command: string,
+  args: readonly string[],
+  entry: string | undefined,
+): string[] {
+  const checks = [
+    `[ -x ${shQuote(command)} ]`,
+    ...(entry === undefined ? [] : [`[ -f ${shQuote(entry)} ]`]),
+    `[ -d ${shQuote(base)} ]`,
+  ].join(' && ');
+  const script =
+    `if ${checks}; then exec "$@"; fi; ` +
+    `rm -f ${shQuote(plist)}; ` +
+    `exec /bin/launchctl bootout "gui/$(id -u)/"${shQuote(label)}`;
+  return ['/bin/sh', '-c', script, label, command, ...args];
 }
 
 function launchAgentsDir(deps: BackgroundScheduleDeps): string {
@@ -273,9 +330,23 @@ export function installBackgroundSync(base: string, deps: BackgroundScheduleDeps
     // to schedule a re-invocation of.
     if (reinvoke === null) return;
 
+    // Resolved through every symlink before it is baked into the plist. A
+    // node installed by a version manager such as fnm runs from a per-shell
+    // symlink directory that is deleted when the installing shell exits; the
+    // job outlives that shell, so it must name the binary the link points at.
+    // The entry script, on a plain-node install, gets the same treatment.
+    const realpath = deps.realpath ?? defaultRealpath;
+    const command = realpath(reinvoke.command);
+    const [first, ...rest] = reinvoke.args;
+    const entry = first !== undefined && first !== 'sync-history' ? realpath(first) : undefined;
+    const args = entry === undefined ? reinvoke.args : [entry, ...rest];
+
     const label = backgroundSyncLabel(base);
-    const content = renderPlist(label, [reinvoke.command, ...reinvoke.args]);
     const path = plistPath(base, deps);
+    const content = renderPlist(
+      label,
+      backgroundSyncProgramArguments(label, path, base, command, args, entry),
+    );
     // Content-based idempotency: a plist byte-identical to what would be
     // written is left alone and launchctl is not re-invoked. This can only
     // see the FILE, not whether launchd still has the job loaded — a job

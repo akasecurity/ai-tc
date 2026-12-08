@@ -1,4 +1,5 @@
 import type { ActivitySession } from '@akasecurity/schema';
+import { HARNESS } from '@akasecurity/schema';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
@@ -119,6 +120,28 @@ describe('SessionDetailView Cowork grants summary', () => {
     const html = render({ session: session({ coworkGrants }) });
     expect(html).toContain('Allowed domains');
     expect(html).toContain('/Users/dev/notes');
+  });
+
+  it('renders when the grants were observed', () => {
+    const html = render({ session: session({ coworkGrants }) });
+    const observed = new Intl.DateTimeFormat('en-US', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(Date.parse(coworkGrants.observedAt));
+    expect(html).toContain(`Observed ${observed}`);
+  });
+
+  it('heads a Cowork session with the title its read carries from the grants', () => {
+    const html = render({
+      session: session({
+        harness: HARNESS.ClaudeDesktop,
+        id: 'local_0f3a',
+        title: 'Quarterly notes',
+        coworkGrants: { ...coworkGrants, title: 'Quarterly notes' },
+      }),
+    });
+    expect(html).toContain('title="Quarterly notes">Quarterly notes</span>');
+    expect(html).not.toContain('Session local_');
   });
 
   it('renders no summary for a session without grants', () => {

@@ -236,6 +236,13 @@ function resolveLifecycle(
   return { status: 'completed', endedAtMs: lastActivityMs };
 }
 
+// A session root's stored title: its `content`, else the title of the Cowork
+// session it was imported from, which stays in the grants and is never copied
+// onto the root's own attributes.
+const SESSION_TITLE = `coalesce(nullif(content, ''),
+  CASE WHEN json_type(attributes, '$.${COWORK_GRANTS_ATTRIBUTE}.title') = 'text'
+       THEN json_extract(attributes, '$.${COWORK_GRANTS_ATTRIBUTE}.title') END)`;
+
 // A never-blank session title: the stored `content`, else the project, else the
 // repo, else a short session-id stub — so a session root written without a title
 // (the live capture path stores no title) still reads as something meaningful in
@@ -726,7 +733,7 @@ export class SqliteActivityRepository implements ActivityReadPort {
       this.db.prepare(
         `SELECT id,
                 json_extract(attributes, '$.harness') AS harness,
-                content AS title,
+                ${SESSION_TITLE} AS title,
                 json_extract(attributes, '$.project') AS project,
                 json_extract(attributes, '$.repo') AS repo,
                 json_extract(attributes, '$.branches') AS branches,
@@ -775,7 +782,7 @@ export class SqliteActivityRepository implements ActivityReadPort {
       this.db.prepare(
         `SELECT id,
                 json_extract(attributes, '$.harness') AS harness,
-                content AS title,
+                ${SESSION_TITLE} AS title,
                 json_extract(attributes, '$.project') AS project,
                 json_extract(attributes, '$.repo') AS repo,
                 json_extract(attributes, '$.branches') AS branches,

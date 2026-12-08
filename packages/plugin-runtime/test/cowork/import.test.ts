@@ -369,6 +369,22 @@ describe('importCowork', () => {
     expect(seen).toEqual([{ pluginBuild: build }]);
   });
 
+  it('does not start the throttle window for a run whose store could not open', async () => {
+    addSession('local_a', { createdAt: NOW - DAY });
+    const restore = setDefaultGatewayFactory(() => {
+      throw new Error('store unavailable');
+    });
+    try {
+      expect(await run({ throttleMs: 60_000 })).toEqual({ status: 'skipped', reason: 'error' });
+    } finally {
+      restore();
+    }
+    expect(existsSync(join(dataDir, 'cowork-import-last'))).toBe(false);
+    expect(await run({ throttleMs: 60_000, now: () => NOW + 1_000 })).toMatchObject({
+      status: 'imported',
+    });
+  });
+
   it('never throws and reports an error when the gateway cannot open', async () => {
     addSession('local_a', { createdAt: NOW - DAY });
     const restore = setDefaultGatewayFactory(() => {

@@ -99,7 +99,6 @@ export async function importCowork(opts: CoworkImportOptions): Promise<CoworkImp
     if (lockToken === undefined) return { status: 'skipped', reason: 'locked' };
 
     if (throttled()) return { status: 'skipped', reason: 'throttled' };
-    writeMarker(opts.dataDir, now());
 
     return await runImport(opts, root, now, (g) => {
       gateway = g;
@@ -128,6 +127,9 @@ async function runImport(
   const gateway = resolveDataGateway(pluginConfig(opts), { pluginBuild: opts.pluginBuild });
   hold(gateway);
   const runtime = createPluginRuntime(gateway, opts.settings, { dataDir: opts.dataDir });
+  // The throttle window starts once the store is open, so a run that could not
+  // open it does not hold off the next one.
+  writeMarker(opts.dataDir, now());
   try {
     const deps = {
       gateway,

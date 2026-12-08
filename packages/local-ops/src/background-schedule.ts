@@ -447,14 +447,17 @@ function coworkImportScript(input: {
  * The command and entry script are written as their resolved real paths, so a
  * job installed from a shell whose PATH runs through a per-shell symlink
  * directory keeps working after that shell exits. Idempotent in the same way
- * as `installBackgroundSync`.
+ * as `installBackgroundSync`. Returns whether the job is in place: false off
+ * macOS, when there is no command to run, when `base` or the command holds a
+ * control character (nothing is written then), or when a step threw.
  */
-export function installCoworkImport(base: string, deps: BackgroundScheduleDeps = {}): void {
+export function installCoworkImport(base: string, deps: BackgroundScheduleDeps = {}): boolean {
   try {
-    if ((deps.platform ?? process.platform) !== 'darwin') return;
+    if ((deps.platform ?? process.platform) !== 'darwin') return false;
+    if (hasControlCharacter(base)) return false;
     const extraArgs = coworkImportArgs(base);
     const reinvoke = (deps.reinvoke ?? reinvokeArgv)('cowork', extraArgs);
-    if (reinvoke === null) return;
+    if (reinvoke === null) return false;
 
     // The plain-node shape carries the entry script ahead of the subcommand.
     const hasEntry = reinvoke.args.length === extraArgs.length + 2;
@@ -462,6 +465,7 @@ export function installCoworkImport(base: string, deps: BackgroundScheduleDeps =
     const entry = hasEntry ? realPathOrSelf(reinvoke.args[0] ?? '') : undefined;
     const rest = hasEntry ? reinvoke.args.slice(1) : reinvoke.args;
     const argv = entry === undefined ? [command, ...rest] : [command, entry, ...rest];
+    if (argv.some(hasControlCharacter)) return false;
 
     const label = coworkImportLabel(base);
     const script = coworkImportScript({
@@ -478,9 +482,21 @@ export function installCoworkImport(base: string, deps: BackgroundScheduleDeps =
       'cowork-import',
       deps,
     );
+    return true;
   } catch {
     // Best-effort, like installBackgroundSync.
+    return false;
   }
+}
+
+// Whether `value` holds a C0 control character or DEL. A plist string cannot
+// carry most of them, and a newline would split the job's shell script.
+function hasControlCharacter(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
 }
 
 /**

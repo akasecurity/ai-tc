@@ -220,6 +220,33 @@ describe('installCoworkImport', () => {
     expect(launchctlCalls).toEqual([]);
   });
 
+  it('reports success for an installed or already-current job', () => {
+    const { deps } = harness();
+    expect(installCoworkImport(BASE, deps)).toBe(true);
+    expect(installCoworkImport(BASE, deps)).toBe(true);
+  });
+
+  // Control characters, built from their codes: a newline, a tab, a bell, DEL.
+  it.each([10, 9, 7, 127])('refuses a base holding control character %i', (code) => {
+    const { deps, files, launchctlCalls } = harness();
+    const base = `/home/x/.aka${String.fromCharCode(code)}evil`;
+    expect(installCoworkImport(base, deps)).toBe(false);
+    expect(files.size).toBe(0);
+    expect(launchctlCalls).toEqual([]);
+  });
+
+  it('refuses a command path holding a control character', () => {
+    const { deps, files, launchctlCalls } = harness({
+      reinvoke: (subcommand, extraArgs = []) => ({
+        command: `/opt/aka${String.fromCharCode(10)}bin/aka`,
+        args: [subcommand, ...extraArgs],
+      }),
+    });
+    expect(installCoworkImport(BASE, deps)).toBe(false);
+    expect(files.size).toBe(0);
+    expect(launchctlCalls).toEqual([]);
+  });
+
   it('does nothing when the CLI cannot resolve a re-invocation', () => {
     const { deps, files, launchctlCalls } = harness({ reinvoke: () => null });
     installCoworkImport(BASE, deps);

@@ -13,6 +13,7 @@ import {
   COWORK_IMPORT_UNAVAILABLE,
   COWORK_JOB_NOT_INSTALLED,
   COWORK_JOB_NOT_REMOVED,
+  COWORK_JOB_NOT_RUNNING,
   SETTINGS_WRITE_ERROR,
 } from '../../app/lib/action-refusals.ts';
 import { tempHomes } from '../helpers/temp-home.ts';
@@ -32,6 +33,7 @@ const job = vi.hoisted(() => ({
   installed: true,
   removed: true,
   akaFound: true,
+  refused: false,
   calls: [] as string[],
   settingAtCall: [] as string[],
   commands: [] as { command: string; args: string[] }[],
@@ -43,6 +45,7 @@ vi.mock('@akasecurity/local-ops', async (importActual) => {
   return {
     ...actual,
     coworkJobApplies: () => job.applies,
+    coworkJobRefused: () => job.refused,
     akaCommandReinvocation: () =>
       job.akaFound
         ? (subcommand: string, extraArgs: string[] = []) => ({
@@ -76,6 +79,7 @@ afterEach(() => {
   job.installed = true;
   job.removed = true;
   job.akaFound = true;
+  job.refused = false;
   job.calls = [];
   job.settingAtCall = [];
   job.commands = [];
@@ -130,6 +134,17 @@ describe('setCoworkImport', () => {
       ok: false,
       error: COWORK_JOB_NOT_INSTALLED,
     });
+    expect(readWorkspaceSettings().coworkImport).toBe('on');
+  });
+
+  it('reports an install launchd refused as on but not running', async () => {
+    job.installed = false;
+    job.refused = true;
+    expect(await setCoworkImport({ value: 'on' })).toEqual({
+      ok: false,
+      error: COWORK_JOB_NOT_RUNNING,
+    });
+    expect(COWORK_JOB_NOT_RUNNING).toMatch(/on, but .*not running/);
     expect(readWorkspaceSettings().coworkImport).toBe('on');
   });
 

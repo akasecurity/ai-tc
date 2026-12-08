@@ -56,6 +56,17 @@ describe('the settings route — Cowork import', () => {
     expect((await coworkState()).installed).toBe(process.platform === 'darwin');
   });
 
+  it('hands the panel a job launchd refused as not installed, though its plist is in place', async () => {
+    const agents = join(osHome.dir, 'Library', 'LaunchAgents');
+    mkdirSync(agents, { recursive: true });
+    const label = coworkImportLabel(coworkJobBase(join(osHome.dir, '.aka')));
+    writeFileSync(join(agents, `${label}.plist`), '<plist/>');
+    const data = join(osHome.dir, '.aka', 'data');
+    mkdirSync(data, { recursive: true });
+    writeFileSync(join(data, 'cowork-import-job-refused'), 'x');
+    expect((await coworkState()).installed).toBe(false);
+  });
+
   it('hands the panel the setting on file, applying on macOS once Cowork is present', async () => {
     applyOnboarding({ coworkImport: 'off' }, join(osHome.dir, '.aka'), null);
     mkdirSync(coworkRoot(osHome.dir), { recursive: true });

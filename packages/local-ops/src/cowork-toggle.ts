@@ -11,6 +11,7 @@ import type { ManagedSettings } from '@akasecurity/schema';
 
 import {
   coworkImportInstalled,
+  coworkImportRefused,
   installCoworkImport,
   uninstallCoworkImport,
 } from './background-schedule.ts';
@@ -48,6 +49,13 @@ export function coworkJobInstalled(base: string, deps: CoworkToggleDeps = {}): b
   return coworkImportInstalled(coworkJobBase(base), {
     platform: deps.platform ?? process.platform,
     ...(home === undefined ? {} : { homeDir: () => home }),
+  });
+}
+
+/** Whether launchd refused the last attempt to load the job for `base`. */
+export function coworkJobRefused(base: string, deps: CoworkToggleDeps = {}): boolean {
+  return coworkImportRefused(coworkJobBase(base), {
+    platform: deps.platform ?? process.platform,
   });
 }
 

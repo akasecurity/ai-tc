@@ -83,6 +83,11 @@ export const COWORK_JOB_NOT_INSTALLED =
   'The Cowork import is on, but its background job could not be installed. ' +
   'Try again, or run `aka cowork enable`.';
 
+/** The Cowork import was turned on, and launchd refused to load its background job. */
+export const COWORK_JOB_NOT_RUNNING =
+  'The Cowork import is on, but its background job is not running: launchd refused to load ' +
+  'it, so nothing is imported on schedule. Try again, or run `aka cowork enable`.';
+
 /** The Cowork import was turned off, and its background job could not be removed. */
 export const COWORK_JOB_NOT_REMOVED =
   'The Cowork import is off, but its background job could not be removed. ' +

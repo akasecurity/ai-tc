@@ -94,7 +94,7 @@ describe('CoworkImportView', () => {
     const markup = html(state({ installed: false }));
     expect(markup).toContain(COWORK_JOB_MISSING_NOTE);
     expect(markup).toContain('data-slot="cowork-import-reinstall"');
-    expect(COWORK_JOB_MISSING_NOTE).toMatch(/not installed/);
+    expect(COWORK_JOB_MISSING_NOTE).toMatch(/not installed or not running/);
   });
 
   it.each([

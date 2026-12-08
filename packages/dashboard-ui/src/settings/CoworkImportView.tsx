@@ -16,7 +16,7 @@ export const COWORK_IMPORT_UNAVAILABLE_NOTE =
   'Available on macOS once Claude Desktop has Cowork sessions on this machine.';
 
 export const COWORK_JOB_MISSING_NOTE =
-  'Background job not installed, so nothing is imported on schedule. ' +
+  'Background job not installed or not running, so nothing is imported on schedule. ' +
   'Reinstall it, or turn the import off and on again.';
 
 const SKIP_REASON_TEXT: Record<CoworkSkipReason, string> = {

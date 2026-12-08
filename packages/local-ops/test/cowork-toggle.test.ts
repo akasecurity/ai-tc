@@ -12,6 +12,7 @@ import {
   coworkJobApplies,
   coworkJobBase,
   coworkJobInstalled,
+  coworkJobRefused,
   disableCoworkImport,
   enableCoworkImport,
 } from '../src/cowork-toggle.ts';
@@ -69,6 +70,27 @@ describe('coworkJobInstalled', () => {
       join(agents, `${coworkImportLabel(coworkJobBase(join(root, 'other')))}.plist`),
       '',
     );
+    expect(coworkJobInstalled(base, { platform: 'darwin', home })).toBe(false);
+  });
+});
+
+describe('coworkJobRefused', () => {
+  it("holds on macOS while the refusal marker sits in the home's data directory", () => {
+    expect(coworkJobRefused(base, { platform: 'darwin' })).toBe(false);
+    mkdirSync(join(base, 'data'), { recursive: true });
+    writeFileSync(join(base, 'data', 'cowork-import-job-refused'), 'x');
+    expect(coworkJobRefused(`${base}/`, { platform: 'darwin' })).toBe(true);
+    expect(coworkJobRefused(base, { platform: 'linux' })).toBe(false);
+  });
+
+  it('makes an installed plist read as not installed', () => {
+    const home = join(root, 'user');
+    const agents = join(home, 'Library', 'LaunchAgents');
+    mkdirSync(agents, { recursive: true });
+    writeFileSync(join(agents, `${coworkImportLabel(coworkJobBase(base))}.plist`), '<plist/>');
+    expect(coworkJobInstalled(base, { platform: 'darwin', home })).toBe(true);
+    mkdirSync(join(base, 'data'), { recursive: true });
+    writeFileSync(join(base, 'data', 'cowork-import-job-refused'), 'x');
     expect(coworkJobInstalled(base, { platform: 'darwin', home })).toBe(false);
   });
 });

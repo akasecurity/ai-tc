@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import {
   akaCommandReinvocation,
   coworkJobApplies,
+  coworkJobRefused,
   disableCoworkImport,
   enableCoworkImport,
   enrollAccount as enrollAccountIn,
@@ -121,6 +122,7 @@ import {
   COWORK_IMPORT_UNAVAILABLE,
   COWORK_JOB_NOT_INSTALLED,
   COWORK_JOB_NOT_REMOVED,
+  COWORK_JOB_NOT_RUNNING,
   DETACH_CREDENTIAL_STUCK,
   malformedInput,
   managedRefusal,
@@ -442,7 +444,12 @@ export async function setCoworkImport(input: unknown): Promise<SaveSettingsResul
       return { ok: false, error: SETTINGS_WRITE_ERROR };
     }
     revalidatePath('/settings');
-    return job === 'failed' ? { ok: false, error: COWORK_JOB_NOT_INSTALLED } : { ok: true };
+    if (job !== 'failed') return { ok: true };
+    // A job launchd refused is recorded as such; any other failure left none.
+    return {
+      ok: false,
+      error: coworkJobRefused(base) ? COWORK_JOB_NOT_RUNNING : COWORK_JOB_NOT_INSTALLED,
+    };
   }
   const failed = disableCoworkImport(base, deps);
   revalidatePath('/settings');

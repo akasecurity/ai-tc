@@ -13,6 +13,8 @@ import {
 import { homedir } from 'node:os';
 import { posix } from 'node:path';
 
+import { dataDir, writeOwnerOnlyFileSync } from '@akasecurity/persistence';
+
 import { runCapture } from './exec.ts';
 import type { Reinvocation } from './self-exec.ts';
 import { reinvokeArgv } from './self-exec.ts';
@@ -360,13 +362,15 @@ export function installBackgroundSync(base: string, deps: BackgroundScheduleDeps
  * Write a LaunchAgent plist and (re)load it. Shared by every scheduled job, so
  * each gets the same idempotency and reload behaviour. Returns false when
  * launchd refused the bootstrap, and true when it loaded the job or the plist
- * was already current.
+ * was already current. `reload` loads a current plist again rather than
+ * skipping it.
  */
 function loadLaunchAgent(
   label: string,
   content: string,
   jobName: string,
   deps: BackgroundScheduleDeps,
+  reload = false,
 ): boolean {
   const path = plistPathFor(label, deps);
   // Content-based idempotency: a plist byte-identical to what would be
@@ -376,7 +380,7 @@ function loadLaunchAgent(
   // hand, or any future path that unloads without removing the file) is not
   // re-bootstrapped by a later re-attach until something else changes the
   // plist. Self-healing at next login, when launchd re-reads the directory.
-  if ((deps.readFile ?? defaultReadFile)(path) === content) return true;
+  if (!reload && (deps.readFile ?? defaultReadFile)(path) === content) return true;
 
   (
     deps.mkdir ??
@@ -410,7 +414,7 @@ function loadLaunchAgent(
   return true;
 }
 
-function removePlist(path: string, deps: BackgroundScheduleDeps): void {
+function removeFileAt(path: string, deps: BackgroundScheduleDeps): void {
   (
     deps.removeFile ??
     ((p: string) => {
@@ -434,7 +438,7 @@ function unloadLaunchAgent(label: string, deps: BackgroundScheduleDeps): boolean
   const target = `${guiDomain()}/${label}`;
   let removed = true;
   try {
-    removePlist(path, deps);
+    removeFileAt(path, deps);
   } catch {
     removed = false;
   }
@@ -609,19 +613,23 @@ export function installCoworkImport(base: string, deps: BackgroundScheduleDeps =
       bootoutTarget: `${guiDomain()}/${label}`,
       plistPath: plistPathFor(label, deps),
     });
+    // A refusal recorded by an earlier install makes this one load the plist
+    // again even when it is unchanged, since launchd did not load it then.
     const loaded = loadLaunchAgent(
       label,
       renderPlist(label, ['/bin/sh', '-c', script], COWORK_IMPORT_INTERVAL_SECONDS),
       'cowork-import',
       deps,
+      coworkImportRefused(base, deps),
     );
+    recordRefusal(base, !loaded, deps);
     // A plist launchd refused is removed, so it does not read as an installed
     // job and the next install writes and loads it again. One that cannot be
     // removed is reported: it would make the next install skip as current.
     if (!loaded) {
       const path = plistPathFor(label, deps);
       try {
-        removePlist(path, deps);
+        removeFileAt(path, deps);
       } catch {
         process.stderr.write(
           `[aka] cowork-import: could not remove ${path} after launchd refused it; ` +
@@ -646,12 +654,45 @@ function hasControlCharacter(value: string): boolean {
   return false;
 }
 
+// The marker under the AKA data directory that records launchd refusing the
+// Cowork import job. It lives there rather than beside the plist, since a plist
+// that could not be removed is usually in a directory that cannot be written.
+function refusalPath(base: string): string {
+  return posix.join(dataDir(base), 'cowork-import-job-refused');
+}
+
+// Writes or clears the refusal marker. Best-effort: a marker that cannot be
+// written leaves the next install to compare the plist as before.
+function recordRefusal(base: string, refused: boolean, deps: BackgroundScheduleDeps): void {
+  const path = refusalPath(base);
+  try {
+    if (refused) {
+      (deps.writeFile ?? writeOwnerOnlyFileSync)(path, `${new Date().toISOString()}\n`);
+    } else if ((deps.readFile ?? defaultReadFile)(path) !== null) {
+      removeFileAt(path, deps);
+    }
+  } catch {
+    // Nothing more to record.
+  }
+}
+
 /**
- * Whether the Cowork import LaunchAgent for `base` has its plist in place. False
- * off macOS, where there is no job.
+ * Whether launchd refused the last attempt to load the Cowork import job for
+ * `base`, so the job is not running even if its plist is in place.
+ */
+export function coworkImportRefused(base: string, deps: BackgroundScheduleDeps = {}): boolean {
+  if ((deps.platform ?? process.platform) !== 'darwin') return false;
+  return (deps.readFile ?? defaultReadFile)(refusalPath(base)) !== null;
+}
+
+/**
+ * Whether the Cowork import LaunchAgent for `base` is installed: its plist in
+ * place, and launchd not recorded as refusing it. False off macOS, where there
+ * is no job.
  */
 export function coworkImportInstalled(base: string, deps: BackgroundScheduleDeps = {}): boolean {
   if ((deps.platform ?? process.platform) !== 'darwin') return false;
+  if (coworkImportRefused(base, deps)) return false;
   return (deps.readFile ?? defaultReadFile)(plistPathFor(coworkImportLabel(base), deps)) !== null;
 }
 
@@ -664,7 +705,9 @@ export function coworkImportInstalled(base: string, deps: BackgroundScheduleDeps
 export function uninstallCoworkImport(base: string, deps: BackgroundScheduleDeps = {}): boolean {
   try {
     if ((deps.platform ?? process.platform) !== 'darwin') return true;
-    return unloadLaunchAgent(coworkImportLabel(base), deps);
+    const removed = unloadLaunchAgent(coworkImportLabel(base), deps);
+    if (removed) recordRefusal(base, false, deps);
+    return removed;
   } catch {
     return false;
   }

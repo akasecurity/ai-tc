@@ -21,7 +21,9 @@ import {
   akaCommandReinvocation,
   backgroundSyncLabel,
   COWORK_IMPORT_INTERVAL_SECONDS,
+  coworkImportInstalled,
   coworkImportLabel,
+  coworkImportRefused,
   installBackgroundSync,
   installCoworkImport,
   shQuote,
@@ -264,6 +266,80 @@ describe('installCoworkImport', () => {
     const out = lines.join('');
     expect(out).toContain('could not remove');
     expect(out).toContain(PLIST_PATH);
+  });
+
+  describe('a refusal whose plist could not be removed', () => {
+    const REFUSED = '/home/x/.aka/data/cowork-import-job-refused';
+
+    function refusedOnce() {
+      let refuse = true;
+      let removable = false;
+      const h = harness({
+        runLaunchctl: (args) => {
+          h.launchctlCalls.push(args);
+          return !(refuse && args[0] === 'bootstrap');
+        },
+      });
+      const remove = h.deps.removeFile;
+      h.deps.removeFile = (path) => {
+        if (path === PLIST_PATH && !removable) throw new Error('read-only');
+        remove?.(path);
+      };
+      vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+      expect(installCoworkImport(BASE, h.deps)).toBe(false);
+      return {
+        ...h,
+        accept: () => {
+          refuse = false;
+        },
+        allowRemoval: () => {
+          removable = true;
+        },
+      };
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('is recorded, so the job reads as not installed and as refused', () => {
+      const { deps, files } = refusedOnce();
+      expect(files.has(PLIST_PATH)).toBe(true);
+      expect(files.has(REFUSED)).toBe(true);
+      expect(coworkImportInstalled(BASE, deps)).toBe(false);
+      expect(coworkImportRefused(BASE, deps)).toBe(true);
+    });
+
+    it('makes the next install load the unchanged plist again, not skip it as current', () => {
+      const { deps, files, launchctlCalls, accept } = refusedOnce();
+      accept();
+      launchctlCalls.length = 0;
+      expect(installCoworkImport(BASE, deps)).toBe(true);
+      expect(launchctlCalls.map((call) => call[0])).toEqual(['bootout', 'bootstrap']);
+      expect(files.has(REFUSED)).toBe(false);
+      expect(coworkImportInstalled(BASE, deps)).toBe(true);
+      expect(coworkImportRefused(BASE, deps)).toBe(false);
+    });
+
+    it('reports the next install refused again as failed', () => {
+      const { deps, files } = refusedOnce();
+      expect(installCoworkImport(BASE, deps)).toBe(false);
+      expect(files.has(REFUSED)).toBe(true);
+    });
+
+    it('is cleared by an uninstall', () => {
+      const { deps, files, allowRemoval } = refusedOnce();
+      allowRemoval();
+      expect(uninstallCoworkImport(BASE, deps)).toBe(true);
+      expect(files.has(REFUSED)).toBe(false);
+    });
+  });
+
+  it('records no refusal for an install launchd accepted', () => {
+    const { deps, files } = harness();
+    expect(installCoworkImport(BASE, deps)).toBe(true);
+    expect(coworkImportRefused(BASE, deps)).toBe(false);
+    expect([...files.keys()]).toEqual([PLIST_PATH]);
   });
 
   it('retries the load after launchd refused it once', () => {

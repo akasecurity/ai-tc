@@ -3,6 +3,8 @@ import { parseArgs } from 'node:util';
 
 import type { CoworkToggleDeps } from '@akasecurity/local-ops';
 import {
+  CLI_PACKAGE,
+  cliVersion,
   coworkJobApplies,
   coworkJobBase,
   disableCoworkImport,
@@ -39,6 +41,8 @@ export interface CoworkDeps {
   /** Installs the background job; false when it could not be installed. */
   install?: ((base: string) => boolean) | undefined;
   uninstall?: ((base: string) => void) | undefined;
+  /** The CLI's own version; `null` when unknown. Default: read from its package.json. */
+  version?: string | null | undefined;
 }
 
 export { coworkJobBase };
@@ -82,11 +86,13 @@ async function importNow(
 ): Promise<{ result: CoworkImportResult; settings: WorkspaceSettings }> {
   const managed = managedOf(deps);
   const { settings } = readEffectiveSettings(base, managed);
+  const version = deps.version === undefined ? cliVersion() : deps.version;
   const result = await (deps.importCowork ?? importCowork)({
     home: deps.home ?? homedir(),
     dataDir: dataDir(base),
     settings,
     managed: managed ?? undefined,
+    pluginBuild: version === null ? undefined : { package: CLI_PACKAGE, version },
     ...(mode.manual ? { throttleMs: 0, ignoreDisabled: true } : {}),
   });
   if (mode.manual && ensureCoworkJob(base, settings.coworkImport, deps) === 'failed') {

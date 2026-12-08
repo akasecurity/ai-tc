@@ -33,7 +33,7 @@ export interface ApplyActionResult {
 // eslint-disable-next-line @typescript-eslint/require-await -- 'use server' exports must be async
 export async function checkNow(): Promise<{ ok: boolean }> {
   refreshCache(defaultDataDir());
-  revalidatePath('/updates');
+  revalidatePath('/settings');
   return { ok: true };
 }
 
@@ -65,7 +65,7 @@ export async function applyUpdate(id: string): Promise<ApplyActionResult> {
   // The still-running process reflects the pre-update versions — a cache kept
   // now would falsely re-nag. Mirrors `aka update`.
   clearCache(defaultDataDir());
-  revalidatePath('/updates');
+  revalidatePath('/settings');
   return { ...result, restartRequired: id === 'cli' && result.ok };
 }
 
@@ -74,6 +74,6 @@ export async function applyUpdate(id: string): Promise<ApplyActionResult> {
 export async function installPlugin(id: string): Promise<ApplyActionResult> {
   const result = installAgentPlugin(id);
   clearCache(defaultDataDir());
-  revalidatePath('/updates');
+  revalidatePath('/settings');
   return { ...result, restartRequired: false };
 }

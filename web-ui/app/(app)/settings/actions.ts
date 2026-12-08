@@ -6,8 +6,12 @@ import {
   coworkJobApplies,
   disableCoworkImport,
   enableCoworkImport,
+  enrollAccount as enrollAccountIn,
+  enrollRepository as enrollRepositoryIn,
   installCoworkImport,
+  setWorkSubscriptions as setWorkSubscriptionsIn,
   triggerHistorySyncRun,
+  unenroll as unenrollIn,
   uninstallBackgroundSync,
   uninstallCoworkImport,
 } from '@akasecurity/local-ops';
@@ -54,6 +58,7 @@ import type {
   AttachedCredentialAny,
   AttachmentMode,
   ConnectionRefusal,
+  EnrollmentResult,
   HistorySyncConsent,
   HistorySyncConsentChoice,
   PluginWhoami,
@@ -64,6 +69,8 @@ import {
   ATTACHED_CREDENTIAL_SPEC_VERSION,
   AttachInput,
   BodyRetention,
+  EnrollAccountInput,
+  EnrollRepositoryInput,
   HistoricalAccess,
   HISTORY_SYNC_PAYLOAD_VERSION,
   isAttached,
@@ -81,7 +88,9 @@ import {
   SaveSettingsInput,
   SetCoworkImportInput,
   SetSightingShareConsentInput,
+  SetWorkSubscriptionsInput,
   SIGHTING_SHARE_CONSENT_VERSION,
+  UnenrollInput,
   VAULT_CONSENT_VERSION,
   VaultInlineReveal,
   WEB_CHAT_ACCOUNT_CONSENT_VERSION,
@@ -1354,4 +1363,51 @@ function credentialBytes(dir: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+// ─── Enrollment ──────────────────────────────────────────────────────────────
+//
+// The dashboard twin of `aka enroll` and `aka unenroll`. Each is a local
+// settings edit made under the settings lock by `@akasecurity/local-ops`, the
+// same code the CLI runs; nothing here contacts the deployment.
+
+/** Re-render the page after an edit that changed something. */
+function settled(result: EnrollmentResult): EnrollmentResult {
+  if (result.ok) revalidatePath('/settings');
+  return result;
+}
+
+/** Enroll a repository by a folder on this machine or by a clone URL or key. */
+// eslint-disable-next-line @typescript-eslint/require-await -- 'use server' exports must be async
+export async function enrollRepository(input: unknown): Promise<EnrollmentResult> {
+  const parsed = parseActionInput(EnrollRepositoryInput, input);
+  if (!parsed.ok) return { ok: false, error: malformedInput(parsed) };
+  return settled(enrollRepositoryIn(parsed.data));
+}
+
+/**
+ * Enroll an account by key. A personal-plan login answers with a question
+ * rather than an enrollment until `confirmPersonal` is sent.
+ */
+// eslint-disable-next-line @typescript-eslint/require-await -- 'use server' exports must be async
+export async function enrollAccount(input: unknown): Promise<EnrollmentResult> {
+  const parsed = parseActionInput(EnrollAccountInput, input);
+  if (!parsed.ok) return { ok: false, error: malformedInput(parsed) };
+  return settled(enrollAccountIn(parsed.data));
+}
+
+/** Remove one enrolled repository or account. */
+// eslint-disable-next-line @typescript-eslint/require-await -- 'use server' exports must be async
+export async function unenroll(input: unknown): Promise<EnrollmentResult> {
+  const parsed = parseActionInput(UnenrollInput, input);
+  if (!parsed.ok) return { ok: false, error: malformedInput(parsed) };
+  return settled(unenrollIn(parsed.data));
+}
+
+/** Turn work-subscription recognition on or off for this device. */
+// eslint-disable-next-line @typescript-eslint/require-await -- 'use server' exports must be async
+export async function setWorkSubscriptions(input: unknown): Promise<EnrollmentResult> {
+  const parsed = parseActionInput(SetWorkSubscriptionsInput, input);
+  if (!parsed.ok) return { ok: false, error: malformedInput(parsed) };
+  return settled(setWorkSubscriptionsIn(parsed.data.on));
 }

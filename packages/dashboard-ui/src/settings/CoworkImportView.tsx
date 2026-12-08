@@ -3,6 +3,8 @@
 import type { CoworkImportToggle } from '@akasecurity/schema';
 import { Switch } from '@akasecurity/ui-kit';
 
+import { SettingsSectionHeader, settingsSectionLabel } from './SettingsSections.tsx';
+
 export const COWORK_IMPORT_LABEL = 'Import Claude Desktop Cowork sessions';
 
 export const COWORK_IMPORT_DESCRIPTION =
@@ -28,6 +30,7 @@ export function CoworkImportView({ state, onChange, busy, error }: CoworkImportV
   const descriptionId = 'cowork-import-description';
   return (
     <section data-slot="cowork-import">
+      <SettingsSectionHeader title={settingsSectionLabel('cowork')} />
       <div className="overflow-hidden rounded-xl border border-border bg-surface px-4 py-3">
         <div className="flex items-start gap-3">
           <span className="flex-1">

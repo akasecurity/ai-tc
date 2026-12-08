@@ -33,6 +33,25 @@ export {
 } from './cowork-toggle.ts';
 export type { EgressRecordResult } from './egress-record.ts';
 export { recordProjectEgress } from './egress-record.ts';
+export type { EnrollmentDeps, ScopedAttachment, ScopeEdit } from './enrollment.ts';
+export {
+  ACCOUNT_ENTRY_LABELS,
+  CLAUDE_CODE_LOGIN_STATUS,
+  CLAUDE_CODE_LOGIN_TEXT,
+  CODEX_LOGIN_STATUS,
+  CODEX_LOGIN_TEXT,
+  defaultEnrollmentLabel,
+  editAttachmentScope,
+  enrollAccount,
+  enrollmentEntryOf,
+  enrollRepository,
+  holdsCodingAccount,
+  namesTopOfHostRepository,
+  readEnrollmentOverview,
+  scopedAttachmentOf,
+  setWorkSubscriptions,
+  unenroll,
+} from './enrollment.ts';
 export type { RunResult } from './exec.ts';
 export { binExists, runCapture, runInherit } from './exec.ts';
 export { loadFindingContext } from './finding-context.ts';

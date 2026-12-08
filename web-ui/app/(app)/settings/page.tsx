@@ -1,5 +1,12 @@
-import { PageHead } from '@akasecurity/dashboard-ui';
-import { coworkJobApplies } from '@akasecurity/local-ops';
+import {
+  SETTINGS_SECTIONS,
+  type SettingsBadge,
+  SettingsLayout,
+  SettingsSection,
+  SettingsSectionHeader,
+  type SettingsSectionId,
+} from '@akasecurity/dashboard-ui';
+import { coworkJobApplies, readEnrollmentOverview } from '@akasecurity/local-ops';
 import {
   codingScopeExtrasAt,
   dataDir,
@@ -12,10 +19,13 @@ import {
   settingsDir,
   webChatWithholding,
 } from '@akasecurity/persistence';
+import { isAttached, isWebChatAccountGrantValid } from '@akasecurity/schema';
 
 import { renderLocale } from '../../lib/render-locale.ts';
 import { renderInstant } from '../../lib/rendered-at.ts';
+import { UpdatesSection } from '../updates/UpdatesSection.tsx';
 import { CoworkImportPanel } from './CoworkImportPanel';
+import { EnrollmentClient } from './EnrollmentClient';
 import { SettingsClient } from './SettingsClient';
 import { SightingSharingPanel } from './SightingSharingPanel';
 import { readSyncPanel } from './sync-panel-data.ts';
@@ -25,6 +35,15 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export const metadata = { title: 'Settings' };
+
+/** The host an endpoint names, or the endpoint as written when it does not parse. */
+function hostOf(endpoint: string): string {
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return endpoint;
+  }
+}
 
 export default async function SettingsPage() {
   const { settings, managed } = readEffectiveSettings();
@@ -63,18 +82,49 @@ export default async function SettingsPage() {
     attachmentMode === 'scoped' ? codingScopeExtrasAt(settingsDir(), dataDir(), settings) : [];
   const sync = readSyncPanel(settings, credentialState, renderedAt, attachmentMode, extraEntries);
   const locale = await renderLocale();
+  // The enrollment list and the logins detected on this machine; no credential
+  // is among them.
+  const enrollment = readEnrollmentOverview();
+  const attached = isAttached(settings);
+  // Sync and Unsent activity exist only where there is a deployment to send to;
+  // Web chat accounts only on a personal device, or wherever the grant is on so
+  // it can be revoked.
+  const shown: Record<SettingsSectionId, boolean> = {
+    ...(Object.fromEntries(SETTINGS_SECTIONS.map((section) => [section.id, true])) as Record<
+      SettingsSectionId,
+      boolean
+    >),
+    sync: sync !== null,
+    unsent: attached,
+    'web-accounts':
+      attachmentMode === 'scoped' || isWebChatAccountGrantValid(settings.webChatCapture),
+  };
+  const available = SETTINGS_SECTIONS.map((section) => section.id).filter((id) => shown[id]);
+  const enrolled = enrollment.available ? enrollment.entries.length : undefined;
+  const badges: Partial<Record<SettingsSectionId, SettingsBadge>> = {
+    connection: attached
+      ? { label: 'Attached', tone: 'ok' }
+      : { label: 'Standalone', tone: 'muted' },
+    ...(enrolled === undefined ? {} : { enrollment: { label: String(enrolled), tone: 'info' } }),
+  };
   return (
-    // ONE width for the page: the heading, the form and the panel below it all
-    // sit in this container rather than each naming a width. A second copy is
-    // how the panel came to overhang the form it sits under.
-    //
-    // `box-content` is load-bearing: `max-w-3xl` otherwise caps the BORDER box,
-    // so the padding would come out of the column and the cards would measure
-    // 720px rather than 768px. It is what lets the width and the padding share
-    // one element, which keeps this page a flat list of children — the shape
-    // its route tests read.
-    <div className="box-content max-w-3xl p-6">
-      <PageHead title="Settings" sub="Workspace configuration for this machine." />
+    // The page's own children stay a flat list — the shape its route tests
+    // read. Each section's content says which section it belongs to, and the
+    // layout shows one section at a time beside a grouped sub-navigation.
+    <SettingsLayout
+      title="Settings"
+      sub="Workspace configuration for this machine."
+      available={available}
+      badges={badges}
+      status={
+        attached && settings.controlPlane ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-ok-fill px-2.5 py-0.5 text-xs font-medium text-ok-ink">
+            <span aria-hidden className="size-1.5 rounded-full bg-ok" />
+            Attached · {hostOf(settings.controlPlane.endpoint)}
+          </span>
+        ) : undefined
+      }
+    >
       {/* `settings` reaches the browser whole, its scope record included: the
           repositories this machine enrolled, and the organization and account
           name that record is bound to. They belong to this machine's own user,
@@ -88,16 +138,23 @@ export default async function SettingsPage() {
         machineOnly={machineOnly}
         webChatWithheld={webChatWithheld ?? undefined}
       />
+      <SettingsSection id="enrollment">
+        <EnrollmentClient overview={enrollment} />
+      </SettingsSection>
       <SightingSharingPanel state={sightingSharing} />
       <CoworkImportPanel state={coworkImport} />
-      {/* BELOW the form, and the panel's own copy depends on it: a stale grant
-          reads "Review it above to resume", which names the control in the
-          section this sits under. */}
       {sync !== null && (
-        <div className="mt-7">
+        <SettingsSection id="sync">
+          <SettingsSectionHeader
+            title="Sync status"
+            lead="What this machine has sent to the deployment it is attached to, and what it still owes."
+          />
           <SyncPanel sync={sync} renderedAt={renderedAt} locale={locale} />
-        </div>
+        </SettingsSection>
       )}
-    </div>
+      <SettingsSection id="updates">
+        <UpdatesSection />
+      </SettingsSection>
+    </SettingsLayout>
   );
 }

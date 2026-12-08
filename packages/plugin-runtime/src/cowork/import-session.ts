@@ -1,4 +1,5 @@
 import { closeSync, openSync, readSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import type { DataGateway, PluginRuntime, SessionCommand } from '@akasecurity/plugin-sdk';
 import {
@@ -79,6 +80,9 @@ const HARNESS_INTERFACE = 'cowork';
 // An absolute path with no `.git` above it, used when the session names no host
 // working directory, so no project is resolved.
 const NO_PROJECT_CWD = '/nonexistent/aka-cowork/no-project';
+
+// Cowork's workspace tools are its shell and fetch tools.
+const COWORK_TOOLS = { cowork: true } as const;
 
 // How long a tool call with no result yet is waited for; an older one is
 // written without its result.
@@ -166,8 +170,13 @@ export async function importCoworkSession(
     );
 
     const ruleVersions = deps.ruleVersions ?? (await policyRuleVersions(deps.gateway));
-    const calls = buildToolCalls(sessionId, toolCalls, usage, seedPromptId, ruleVersions, (tc) =>
-      stamp(hostCallKey(tc, host, scopeKeyOf)),
+    const calls = buildToolCalls(
+      sessionId,
+      toolCalls.map((tc) => withCoworkTarget(tc, deps.coworkRoot, sessionDirOf(files))),
+      usage,
+      seedPromptId,
+      ruleVersions,
+      (tc) => stamp(hostCallKey(tc, host, scopeKeyOf)),
     );
     if (calls.length > 0) await deps.gateway.recordToolCalls(calls);
     result.toolCalls = calls.length;
@@ -226,7 +235,8 @@ interface TranscriptRead {
 
 // The read cut before the first line holding a `tool_use` that has no
 // `tool_result` in the read and is newer than PENDING_TOOL_CALL_MS before
-// `nowMs`. An older unanswered call is taken as abandoned and kept.
+// `nowMs`. An older unanswered call is taken as abandoned and kept, and so is
+// one stamped more than PENDING_TOOL_CALL_MS after `nowMs`.
 function holdPendingToolCall(
   read: { chunk: string; nextOffset: number; from: number },
   nowMs: number,
@@ -255,7 +265,10 @@ function holdPendingToolCall(
     bytes += Buffer.byteLength(line) + 1;
   }
   const since = nowMs - PENDING_TOOL_CALL_MS;
-  const pending = lines.find((l) => l.time > since && l.useIds.some((id) => !answered.has(id)));
+  const until = nowMs + PENDING_TOOL_CALL_MS;
+  const pending = lines.find(
+    (l) => l.time > since && l.time <= until && l.useIds.some((id) => !answered.has(id)),
+  );
   if (pending === undefined) return { ...read, held: false };
   return {
     chunk: read.chunk.slice(0, pending.at),
@@ -291,9 +304,11 @@ function contentBlocks(
 // The tool calls issued in the kept chunk, each with the result found anywhere
 // in the whole read, so a call answered after a held one keeps its result.
 function toolCallsOf(whole: string, kept: TranscriptRead): ToolCallRecord[] {
-  if (!kept.held) return parseTranscriptToolCalls(kept.chunk);
-  const issued = new Set(parseTranscriptToolCalls(kept.chunk).map((tc) => tc.toolUseId));
-  return parseTranscriptToolCalls(whole).filter((tc) => issued.has(tc.toolUseId));
+  if (!kept.held) return parseTranscriptToolCalls(kept.chunk, 0, COWORK_TOOLS);
+  const issued = new Set(
+    parseTranscriptToolCalls(kept.chunk, 0, COWORK_TOOLS).map((tc) => tc.toolUseId),
+  );
+  return parseTranscriptToolCalls(whole, 0, COWORK_TOOLS).filter((tc) => issued.has(tc.toolUseId));
 }
 
 // ─── audit log ───
@@ -539,6 +554,27 @@ function buildToolCalls(
   );
 }
 
+// The directory Cowork keeps one session's files in, beside its record.
+function sessionDirOf(files: CoworkSessionFiles): string {
+  return join(dirname(files.metaPath), files.localId);
+}
+
+// A tool call whose target is a path under the Cowork root, with that target
+// made relative to the session's own directory, or dropped when it lies
+// elsewhere under the root. Any other call is returned unchanged.
+function withCoworkTarget(
+  tc: ToolCallRecord,
+  root: string | undefined,
+  sessionDir: string,
+): ToolCallRecord {
+  const target = tc.target;
+  if (root === undefined || target === undefined || !isAbsolute(target)) return tc;
+  if (!isUnder(root, target)) return tc;
+  if (!isUnder(sessionDir, target)) return { ...tc, target: undefined };
+  const rel = relative(resolve(sessionDir), resolve(target));
+  return { ...tc, target: rel === '' ? '.' : rel };
+}
+
 // The commits the session's shell commands made, read from each command's
 // host checkout. A command run from a path that is not a host path is skipped.
 function commitEvents(
@@ -550,7 +586,7 @@ function commitEvents(
   try {
     const commands: SessionCommand[] = [];
     for (const tc of toolCalls) {
-      if (!isShellTool(tc.toolName)) continue;
+      if (!isShellTool(tc.toolName, COWORK_TOOLS)) continue;
       const cwd = host(tc.cwd);
       if (cwd === undefined) continue;
       commands.push({

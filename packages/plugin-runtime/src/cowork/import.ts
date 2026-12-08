@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -6,6 +7,7 @@ import type { DataGateway, PluginConfig } from '@akasecurity/plugin-sdk';
 import { createPluginRuntime, DATA_DIR_MODE, DATA_FILE_MODE } from '@akasecurity/plugin-sdk';
 import type { ManagedSettings, WorkspaceSettings } from '@akasecurity/schema';
 
+import type { PluginBuildInfo } from '../attached/plugin-block.ts';
 import { resolveDataGateway } from '../resolve.ts';
 import { readCoworkCursor, writeCoworkCursor } from './cursor.ts';
 import type { CoworkSessionFiles } from './discover.ts';
@@ -14,6 +16,12 @@ import { importCoworkSession } from './import-session.ts';
 import { coworkRoot } from './paths.ts';
 import type { CoworkSessionMeta } from './session-meta.ts';
 import { readCoworkSessionMeta } from './session-meta.ts';
+
+/**
+ * The built Cowork import child's filename. The Claude Code plugin spawns it as
+ * a sibling of its hook scripts, and its build test checks the same string.
+ */
+export const COWORK_IMPORT_SCRIPT_NAME = 'cowork-import.js';
 
 /** How long a completed or started run suppresses the next one. */
 export const COWORK_IMPORT_THROTTLE_MS = 60_000;
@@ -39,6 +47,11 @@ export interface CoworkImportOptions {
   throttleMs?: number | undefined;
   /** Import even when `coworkImport` is off (an explicit, manual run). */
   ignoreDisabled?: boolean | undefined;
+  /**
+   * The calling artifact's build identity, carried into the gateway so an
+   * attached machine's posture report from this run names the build.
+   */
+  pluginBuild?: PluginBuildInfo | undefined;
 }
 
 export type CoworkImportResult =
@@ -68,7 +81,7 @@ export type CoworkImportResult =
 export async function importCowork(opts: CoworkImportOptions): Promise<CoworkImportResult> {
   const now = opts.now ?? Date.now;
   let gateway: DataGateway | undefined;
-  let lockHeld = false;
+  let lockToken: string | undefined;
   try {
     if (opts.settings.coworkImport === 'off' && opts.ignoreDisabled !== true) {
       return { status: 'skipped', reason: 'disabled' };
@@ -82,8 +95,8 @@ export async function importCowork(opts: CoworkImportOptions): Promise<CoworkImp
     const throttled = (): boolean => throttleMs > 0 && isThrottled(opts.dataDir, now(), throttleMs);
     if (throttled()) return { status: 'skipped', reason: 'throttled' };
 
-    if (!acquireLock(opts.dataDir, now())) return { status: 'skipped', reason: 'locked' };
-    lockHeld = true;
+    lockToken = acquireLock(opts.dataDir, now());
+    if (lockToken === undefined) return { status: 'skipped', reason: 'locked' };
 
     if (throttled()) return { status: 'skipped', reason: 'throttled' };
     writeMarker(opts.dataDir, now());
@@ -101,7 +114,7 @@ export async function importCowork(opts: CoworkImportOptions): Promise<CoworkImp
         // Nothing left to release.
       }
     }
-    if (lockHeld) releaseLock(opts.dataDir);
+    if (lockToken !== undefined) releaseLock(opts.dataDir, lockToken);
   }
 }
 
@@ -112,7 +125,7 @@ async function runImport(
   hold: (gateway: DataGateway) => void,
 ): Promise<CoworkImportResult> {
   const installedAt = storeBirthtime(opts);
-  const gateway = resolveDataGateway(pluginConfig(opts));
+  const gateway = resolveDataGateway(pluginConfig(opts), { pluginBuild: opts.pluginBuild });
   hold(gateway);
   const runtime = createPluginRuntime(gateway, opts.settings, { dataDir: opts.dataDir });
   try {
@@ -254,30 +267,45 @@ function isDirectory(path: string): boolean {
 
 // ─── lock and throttle ───
 
-// Creates the lock exclusively, first removing one older than LOCK_STALE_MS.
-// False when another run holds a live lock.
-function acquireLock(dataDir: string, now: number): boolean {
+// Creates the lock exclusively, first removing one older than LOCK_STALE_MS,
+// and returns the random token it wrote. Undefined when another run holds a
+// live lock.
+function acquireLock(dataDir: string, now: number): string | undefined {
   const path = join(dataDir, LOCK_NAME);
   mkdirSync(dataDir, { recursive: true, mode: DATA_DIR_MODE });
-  const create = (): boolean => {
+  const token = randomUUID();
+  const create = (): string | undefined => {
     try {
-      writeFileSync(path, JSON.stringify({ pid: process.pid, at: now }), {
+      writeFileSync(path, JSON.stringify({ pid: process.pid, at: now, token }), {
         flag: 'wx',
         mode: DATA_FILE_MODE,
       });
-      return true;
+      return token;
     } catch {
-      return false;
+      return undefined;
     }
   };
-  if (create()) return true;
-  if (now - lockTime(path) < LOCK_STALE_MS) return false;
+  const created = create();
+  if (created !== undefined) return created;
+  if (now - lockTime(path) < LOCK_STALE_MS) return undefined;
   try {
     rmSync(path, { force: true });
   } catch {
-    return false;
+    return undefined;
   }
   return create();
+}
+
+// The token a lock file holds, or undefined when it holds none or cannot be read.
+function lockToken(path: string): string | undefined {
+  try {
+    const raw: unknown = JSON.parse(readFileSync(path, 'utf8'));
+    if (typeof raw !== 'object' || raw === null) return undefined;
+    const token = (raw as Record<string, unknown>).token;
+    return typeof token === 'string' ? token : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // When a lock was taken: the time it records, else its file's modification time.
@@ -298,9 +326,13 @@ function lockTime(path: string): number {
   }
 }
 
-function releaseLock(dataDir: string): void {
+// Removes the lock only while it still holds this run's token: a lock another
+// run took over after this one went stale is left to that run.
+function releaseLock(dataDir: string, token: string): void {
+  const path = join(dataDir, LOCK_NAME);
+  if (lockToken(path) !== token) return;
   try {
-    rmSync(join(dataDir, LOCK_NAME), { force: true });
+    rmSync(path, { force: true });
   } catch {
     // A lock that cannot be removed goes stale.
   }

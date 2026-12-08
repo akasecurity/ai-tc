@@ -133,8 +133,10 @@ async function renderPanel(): Promise<PanelProps | null> {
     // The panel is rendered inside a spacing wrapper, so look one level in too.
     if (node.type === SyncPanel) return node.props as PanelProps;
     const inner = (node.props as { children?: unknown } | undefined)?.children;
-    if (inner !== undefined && (inner as ReactElement).type === SyncPanel) {
-      return (inner as ReactElement).props as PanelProps;
+    for (const grandchild of [inner].flat()) {
+      if ((grandchild as ReactElement | undefined)?.type === SyncPanel) {
+        return (grandchild as ReactElement).props as PanelProps;
+      }
     }
   }
   return null;

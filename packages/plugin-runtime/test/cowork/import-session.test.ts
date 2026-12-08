@@ -322,11 +322,34 @@ describe('importCoworkSession', () => {
     expect(onCaptures[0]?.root).toBe('local_msg');
   });
 
-  it('stores no Cowork transcript path on a captured message', async () => {
-    await importCoworkSession(
-      { ...deps(), coworkRoot: root },
-      writeSession('local_nopath', `use this token ${GH_TOKEN} for the push`),
+  it('stores no Cowork transcript path on a captured message or a tool-call target', async () => {
+    const files = writeSession('local_nopath', `use this token ${GH_TOKEN} for the push`);
+    const userDir = join(root, 'org-1', 'user-1');
+    appendFileSync(
+      files.transcriptPath ?? '',
+      assistantToolUse(
+        7,
+        'Write',
+        { file_path: join(userDir, 'local_nopath', 'outputs', 'a.md'), content: 'x' },
+        '2026-12-01T10:07:00.000Z',
+      ) +
+        toolResult(7, '2026-12-01T10:07:10.000Z') +
+        assistantToolUse(
+          8,
+          'Write',
+          { file_path: join(userDir, 'local_other', 'b.md'), content: 'x' },
+          '2026-12-01T10:08:00.000Z',
+        ) +
+        toolResult(8, '2026-12-01T10:08:10.000Z'),
     );
+    await importCoworkSession({ ...deps(), coworkRoot: root }, files);
+    const writes = rows()
+      .filter((r) => r.event_type === 'tool_call')
+      .map(attrs);
+    expect(writes.find((a) => a.tool_use_id === 'toolu_7')?.target).toBe(join('outputs', 'a.md'));
+    const other = writes.find((a) => a.tool_use_id === 'toolu_8');
+    expect(other).toBeDefined();
+    expect(other).not.toHaveProperty('target');
     const raw = db();
     try {
       const dump = JSON.stringify(raw.prepare('SELECT * FROM audit_events').all());
@@ -629,6 +652,24 @@ describe('importCoworkSession', () => {
       expect(result.toolCalls).toBe(5);
       expect(callRow(5)).toBeDefined();
       expect(callRow(5)?.is_error).toBeUndefined();
+    });
+
+    it('does not hold the cursor for an unanswered call stamped far in the future', async () => {
+      const files = writeSession('local_future');
+      const path = files.transcriptPath ?? '';
+      appendFileSync(
+        path,
+        assistantToolUse(5, 'mcp__workspace__bash', { command: 'ls' }, '2099-01-01T00:00:00.000Z') +
+          assistantToolUse(6, 'mcp__workspace__bash', { command: 'pwd' }, USE_AT) +
+          toolResult(6, '2026-12-01T10:05:10.000Z'),
+      );
+      const result = await importCoworkSession({ ...deps(), now: at(USE_AT, 60_000) }, files);
+      expect(result.held).toBe(false);
+      expect(callRow(5)).toBeDefined();
+      expect(callRow(6)).toMatchObject({ is_error: false });
+      expect(readCoworkCursor(dataDir, 'local_future').transcriptOffset).toBe(
+        Buffer.byteLength(readFileSync(path, 'utf8')),
+      );
     });
 
     it('still gives an earlier call the result that lands after the waiting one', async () => {

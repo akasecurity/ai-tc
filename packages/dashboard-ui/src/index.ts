@@ -460,6 +460,30 @@ export {
   type CoworkImportViewProps,
 } from './settings/CoworkImportView.tsx';
 export {
+  ENROLLMENT_GOVERNED_NOTICE,
+  ENROLLMENT_LOCAL_NOTE,
+  ENROLLMENT_SECTION_DESCRIPTION,
+  ENROLLMENT_SECTION_LABEL,
+  ENROLLMENT_UNAVAILABLE_NOTICES,
+  EnrollmentView,
+  type EnrollmentViewProps,
+} from './settings/EnrollmentView.tsx';
+export {
+  DEFAULT_SETTINGS_SECTION,
+  SETTINGS_SECTIONS,
+  type SettingsSectionId,
+} from './settings/settings-sections.ts';
+export {
+  hasUnsavedSettings,
+  reportEditedSections,
+  type SettingsBadge,
+  SettingsLayout,
+  SettingsSection,
+  SettingsSectionHeader,
+  settingsSectionLabel,
+  useActiveSettingsSection,
+} from './settings/SettingsSections.tsx';
+export {
   SIGHTING_SHARE_CHOICES,
   type SightingShareChoice,
   SightingSharingView,
@@ -473,6 +497,13 @@ export {
   SyncPanelView,
   type SyncPanelViewProps,
 } from './settings/SyncPanelView.tsx';
+export {
+  LEAVE_UNSAVED_LEAVE,
+  LEAVE_UNSAVED_STAY,
+  LEAVE_UNSAVED_TITLE,
+  leaveUnsavedDescription,
+  UnsavedSettingsGuard,
+} from './settings/UnsavedSettingsGuard.tsx';
 export {
   WorkspaceSettingsFormView,
   type WorkspaceSettingsFormViewProps,

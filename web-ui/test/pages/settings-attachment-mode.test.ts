@@ -197,11 +197,11 @@ describe('SettingsClient and the mode', () => {
   // here and never imported from the view: a test that imports the sentence
   // cannot catch a change to it, and a change to one is made here too.
   const SCOPED_MODE_LINE =
-    'Scoped — a personal device. Activity is sent only from repositories and accounts you enroll ' +
+    'Scoped: a personal device. Activity is sent only from repositories and accounts you enroll ' +
     'with `aka enroll`, and from Claude Code and Codex sessions signed in to a work subscription ' +
     'under the same email as your AKA account.';
   const MACHINE_MODE_LINE =
-    'Machine-wide — an organization device. Activity from anywhere on this machine is sent.';
+    'Machine-wide: an organization device. Activity from anywhere on this machine is sent.';
   const SCOPED_FORWARDING =
     'While this machine is attached as a personal device, the plugin forwards activity only from ' +
     'repositories you enroll with `aka enroll`; from accounts you enroll with `aka enroll ' +
@@ -220,7 +220,7 @@ describe('SettingsClient and the mode', () => {
     "environment variables that choose the account or provider, and the session's own log, and " +
     'the check sends none of it (no email, plan, organization id, setting or variable); for ' +
     "Codex it reads Codex's own login file, the environment variables that choose its account or " +
-    "provider, and the session's own log, and sends none of it either; run " +
+    "provider, and the session's own log, and sends none of it either. Run " +
     '`aka unenroll --work-subscriptions` to send only from what you enroll. Whenever a session starts ' +
     'anywhere on this machine, in a ' +
     "repository or not (a browser chat included), the machine pulls that deployment's policy (at " +
@@ -229,7 +229,7 @@ describe('SettingsClient and the mode', () => {
     'recorded on the machine, and, when the machine is attached as a personal device, the fact that ' +
     'it is one. Where a scan is available (the coding-agent plugins, not a browser chat), the same ' +
     'session start also checks it for device commands. A scan you run from the Scan page sends the ' +
-    'Data Shares register only for an enrolled repository — destinations and call sites, never ' +
+    'Data Shares register only for an enrolled repository: destinations and call sites, never ' +
     'source text. Re-attaching with a version of AKA older than this one would make the attachment ' +
     'machine-wide. This page reads only your local store, so it cannot report what the deployment ' +
     'received. Detach to stop sending.';
@@ -242,7 +242,7 @@ describe('SettingsClient and the mode', () => {
     'on the machine, and, when the machine is attached as a personal device, the fact that it is ' +
     'one. Where a scan is available (the coding-agent plugins, not a browser chat), the same ' +
     'session start also checks it for device commands. A scan you run from the Scan page also ' +
-    'sends the Data Shares register it records — destinations and call sites, ' +
+    'sends the Data Shares register it records: destinations and call sites, ' +
     'never source text. This page reads only your local store, so it cannot report what the ' +
     'deployment received. Detach to stop sending.';
 
@@ -257,16 +257,36 @@ describe('SettingsClient and the mode', () => {
       .replaceAll('&amp;', '&');
   }
 
+  /**
+   * The forwarding notice as a reader sees it: its parts' paragraphs and list
+   * items in order, without the part titles, which are headings over the text.
+   */
+  function forwardingText(html: string): string | undefined {
+    const start = html.indexOf('data-slot="connection-forwarding"');
+    if (start === -1) return undefined;
+    const end = html.indexOf('</details>', start);
+    return html
+      .slice(html.indexOf('>', start) + 1, end === -1 ? undefined : end)
+      .replace(/<h4[^>]*>[^<]*<\/h4>/g, ' ')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/<[^>]*$/, ' ')
+      .replaceAll('&#x27;', "'")
+      .replaceAll('&quot;', '"')
+      .replaceAll('&amp;', '&')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
   it('hands a scoped mode to the form, which names it and says what is sent, word for word', () => {
     const html = render({ attachmentMode: 'scoped' });
     expect(slotText(html, 'connection-mode')).toBe(SCOPED_MODE_LINE);
-    expect(slotText(html, 'connection-forwarding')).toBe(SCOPED_FORWARDING);
+    expect(forwardingText(html)).toBe(SCOPED_FORWARDING);
   });
 
   it('hands a machine-wide mode to the form, which names it and says what is sent, word for word, without the enroll verb', () => {
     const html = render({ attachmentMode: 'machine' });
     expect(slotText(html, 'connection-mode')).toBe(MACHINE_MODE_LINE);
-    expect(slotText(html, 'connection-forwarding')).toBe(MACHINE_FORWARDING);
+    expect(forwardingText(html)).toBe(MACHINE_FORWARDING);
     expect(html).not.toContain('aka enroll');
   });
 

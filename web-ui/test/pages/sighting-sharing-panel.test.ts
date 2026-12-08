@@ -82,6 +82,8 @@ describe('SightingSharingPanel', () => {
   it('shows a connection message when the request itself fails', async () => {
     setSightingShareConsent.mockRejectedValue(new Error('network'));
     await choose('granted');
-    expect(alertText()).toBe('The change could not be sent — check your connection and try again.');
+    expect(alertText()).toBe(
+      'The change could not be sent — check that the dashboard is still running and try again.',
+    );
   });
 });

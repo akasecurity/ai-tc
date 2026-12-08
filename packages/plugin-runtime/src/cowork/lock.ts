@@ -109,14 +109,28 @@ function asideName(path: string): string {
   return `${path}.${randomUUID()}`;
 }
 
-// Restores a lock moved aside, unless a run created a new one meanwhile.
+// Restores a lock moved aside, unless a run created a new one meanwhile. On a
+// filesystem that cannot link, the lock is renamed back instead, and left
+// aside when that fails too: it then goes stale rather than being lost.
 function putBack(aside: string, path: string): void {
   try {
     linkSync(aside, path);
-  } catch {
+  } catch (err) {
+    if (!isCode(err, 'EEXIST')) {
+      try {
+        renameSync(aside, path);
+      } catch {
+        // Left aside.
+      }
+      return;
+    }
     // A new lock is in place; it stands.
   }
   removeQuietly(aside);
+}
+
+function isCode(err: unknown, code: string): boolean {
+  return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === code;
 }
 
 function removeQuietly(path: string): void {

@@ -4,7 +4,7 @@
 // props) and renders its own loading / error / empty states, so both apps share
 // one behaviour. Token figures + time labels are derived from the semantic
 // @akasecurity/schema `ActivitySession` (raw counts + ISO timestamps).
-import type { ActivitySession, SessionTokenReport } from '@akasecurity/schema';
+import { type ActivitySession, HARNESS, type SessionTokenReport } from '@akasecurity/schema';
 import { Button, cn, Skeleton } from '@akasecurity/ui-kit';
 import { useState } from 'react';
 
@@ -328,7 +328,7 @@ function DetailBody({
       <div className="flex shrink-0 items-center gap-2 border-t border-border px-5 py-2.5 text-xs text-text-3">
         <TerminalIcon aria-hidden focusable={false} className="size-3.5" />
         <span className="font-mono">
-          {session.harness === 'claudedesktop'
+          {session.harness === HARNESS.ClaudeDesktop
             ? "Imported from Claude Desktop's session files"
             : 'Source: ~/.claude/audit.log'}
         </span>

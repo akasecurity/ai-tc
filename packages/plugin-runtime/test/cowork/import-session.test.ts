@@ -426,10 +426,14 @@ describe('importCoworkSession', () => {
     expect(again.failed).toBe(false);
     expect(again.toolCalls).toBe(0);
     expect(counts()).toEqual(before);
-    // Even with the cursor cleared, the writes are idempotent.
+    // Even with the cursor cleared, the writes are idempotent: a capture's id
+    // derives from the session and the text, so a re-read converges on the
+    // one findings-bearing capture rather than adding a second.
     writeCoworkCursor(dataDir, 'local_twice', { transcriptOffset: 0, auditOffset: 0 });
     await importCoworkSession(deps(), files);
     expect(counts()).toEqual(before);
+    expect(findingsOn('prompt')).toHaveLength(1);
+    expect(rows().filter((r) => r.event_type === 'prompt')).toHaveLength(1);
   });
 
   it('keys each user turn when the transcript carries no prompt ids', async () => {

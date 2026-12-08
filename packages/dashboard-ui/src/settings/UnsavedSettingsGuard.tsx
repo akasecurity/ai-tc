@@ -78,8 +78,9 @@ const samePage = (a: URL, b: URL): boolean => a.pathname === b.pathname && a.sea
  *
  * While the dialog is open, a further exit is held as well but does not replace
  * the one the user is answering about. A change that stays on Settings (another
- * section of it) keeps every answer and is let through. Reloading or closing the tab unloads the page, where only
- * the browser's own prompt is allowed; the settings form asks for that.
+ * section of it) keeps every answer and is let through. Reloading or closing
+ * the tab unloads the page, where only the browser's own prompt is allowed; the
+ * settings form asks for that.
  */
 export function UnsavedSettingsGuard() {
   const [open, setOpen] = useState(false);

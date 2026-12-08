@@ -1,0 +1,273 @@
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import type { ManagedSettings, WorkspaceSettings } from '@akasecurity/schema';
+import { defaultWorkspaceSettings } from '@akasecurity/schema';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { removeTree } from '../../../../test/helpers/remove-tree.ts';
+import { readCoworkCursor } from '../../src/cowork/cursor.ts';
+import { COWORK_IMPORT_THROTTLE_MS, importCowork } from '../../src/cowork/import.ts';
+import { coworkRoot } from '../../src/cowork/paths.ts';
+import { setDefaultGatewayFactory } from '../../src/resolve.ts';
+import { migratedStore } from '../helpers/store-templates.ts';
+
+const NOW = Date.parse('2026-12-08T12:00:00.000Z');
+const DAY = 24 * 60 * 60 * 1000;
+const ONBOARDED = '2026-12-01T00:00:00.000Z';
+
+let home: string;
+let dataDir: string;
+let userDir: string;
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'aka-cowork-run-'));
+  dataDir = join(home, '.aka', 'data');
+  mkdirSync(dataDir, { recursive: true });
+  migratedStore.seed(dataDir);
+  userDir = join(coworkRoot(home), 'org-1', 'user-1');
+});
+
+afterEach(() => {
+  removeTree(home);
+});
+
+const line = (rec: unknown): string => `${JSON.stringify(rec)}\n`;
+
+function settings(over: Partial<WorkspaceSettings> = {}): WorkspaceSettings {
+  return { ...defaultWorkspaceSettings(), onboardedAt: ONBOARDED, ...over };
+}
+
+function addSession(
+  id: string,
+  meta: { createdAt?: number; lastActivityAt?: number } = {},
+): { meta: string; transcript: string } {
+  mkdirSync(userDir, { recursive: true });
+  const cli = `cli-${id}`;
+  const metaPath = join(userDir, `${id}.json`);
+  writeFileSync(
+    metaPath,
+    JSON.stringify({ sessionId: id, cliSessionId: cli, title: 't', ...meta }),
+  );
+  const proj = join(userDir, id, '.claude', 'projects', '-slug');
+  mkdirSync(proj, { recursive: true });
+  const transcript = join(proj, `${cli}.jsonl`);
+  writeFileSync(
+    transcript,
+    line({
+      type: 'user',
+      sessionId: cli,
+      uuid: 'u1',
+      promptId: 'p1',
+      entrypoint: 'local-agent',
+      timestamp: '2026-12-05T10:00:00.000Z',
+      message: { role: 'user', content: 'hello there' },
+    }),
+  );
+  return { meta: metaPath, transcript };
+}
+
+const run = (over: Partial<Parameters<typeof importCowork>[0]> = {}) =>
+  importCowork({ home, dataDir, settings: settings(), now: () => NOW, throttleMs: 0, ...over });
+
+describe('importCowork', () => {
+  it('exports the throttle', () => {
+    expect(COWORK_IMPORT_THROTTLE_MS).toBe(60_000);
+  });
+
+  it('skips with no-cowork when the root is missing', async () => {
+    expect(await run()).toEqual({ status: 'skipped', reason: 'no-cowork' });
+  });
+
+  it('skips with disabled when coworkImport is off, unless ignoreDisabled', async () => {
+    addSession('local_a', { createdAt: NOW - DAY });
+    const off = settings({ coworkImport: 'off' });
+    expect(await run({ settings: off })).toEqual({ status: 'skipped', reason: 'disabled' });
+    const forced = await run({ settings: off, ignoreDisabled: true });
+    expect(forced).toMatchObject({ status: 'imported', sessions: 1 });
+  });
+
+  it('imports a session created after onboarding and counts it', async () => {
+    addSession('local_a', { createdAt: NOW - DAY });
+    expect(await run()).toEqual({
+      status: 'imported',
+      sessions: 1,
+      toolCalls: 0,
+      findings: 0,
+      skipped: 0,
+      unchanged: 0,
+    });
+  });
+
+  it('returns locked while another run holds the lock, and keeps the lock it did not create', async () => {
+    addSession('local_a', { createdAt: NOW - DAY });
+    const lock = join(dataDir, 'cowork-import.lock');
+    writeFileSync(lock, JSON.stringify({ pid: 1, at: NOW - 1000 }));
+    expect(await run()).toEqual({ status: 'skipped', reason: 'locked' });
+    expect(existsSync(lock)).toBe(true);
+  });
+
+  it('runs two concurrent calls so exactly one is locked', async () => {
+    addSession('local_a', { createdAt: NOW - DAY });
+    const [a, b] = await Promise.all([run(), run()]);
+    const reasons = [a, b].map((r) => (r.status === 'skipped' ? r.reason : r.status));
+    expect(reasons.sort()).toEqual(['imported', 'locked']);
+  });
+
+  it('takes over a lock older than ten minutes and releases it afterwards', async () => {
+    addSession('local_a', { createdAt: NOW - DAY });
+    const lock = join(dataDir, 'cowork-import.lock');
+    writeFileSync(lock, JSON.stringify({ pid: 1, at: NOW - 11 * 60 * 1000 }));
+    expect(await run()).toMatchObject({ status: 'imported', sessions: 1 });
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it('throttles a second call inside the window and lets throttleMs 0 through', async () => {
+    addSession('local_a', { createdAt: NOW - DAY });
+    expect(await run({ throttleMs: 60_000 })).toMatchObject({ status: 'imported' });
+    expect(await run({ throttleMs: 60_000, now: () => NOW + 30_000 })).toEqual({
+      status: 'skipped',
+      reason: 'throttled',
+    });
+    expect(await run({ throttleMs: 60_000, now: () => NOW + 61_000 })).toMatchObject({
+      status: 'imported',
+    });
+    expect(await run({ throttleMs: 0, now: () => NOW + 62_000 })).toMatchObject({
+      status: 'imported',
+    });
+  });
+
+  it('writes the lock and marker under dataDir only', async () => {
+    addSession('local_a', { createdAt: NOW - DAY });
+    await run({ throttleMs: 60_000 });
+    expect(existsSync(join(dataDir, 'cowork-import-last'))).toBe(true);
+    expect(existsSync(join(userDir, 'cowork-import.lock'))).toBe(false);
+  });
+
+  describe('look-back and consent', () => {
+    const preOnboarding = (): number => Date.parse(ONBOARDED) - 2 * DAY;
+
+    it('skips a pre-onboarding session under session-only', async () => {
+      addSession('local_a', { createdAt: preOnboarding() });
+      const r = await run({ settings: settings({ historicalAccess: 'session-only' }) });
+      expect(r).toMatchObject({ status: 'imported', sessions: 0, skipped: 1 });
+    });
+
+    it('imports a pre-onboarding session under full', async () => {
+      addSession('local_a', { createdAt: preOnboarding() });
+      const r = await run({ settings: settings({ historicalAccess: 'full' }) });
+      expect(r).toMatchObject({ status: 'imported', sessions: 1, skipped: 0 });
+    });
+
+    it('lets a managed session-only overlay beat settings full', async () => {
+      addSession('local_a', { createdAt: preOnboarding() });
+      const managed = {
+        specVersion: 1,
+        values: { historicalAccess: 'session-only' },
+        lockedFields: [],
+      } as ManagedSettings;
+      const r = await run({ settings: settings({ historicalAccess: 'full' }), managed });
+      expect(r).toMatchObject({ sessions: 0, skipped: 1 });
+    });
+
+    it('lets a managed full overlay beat settings session-only', async () => {
+      addSession('local_a', { createdAt: preOnboarding() });
+      const managed = {
+        specVersion: 1,
+        values: { historicalAccess: 'full' },
+        lockedFields: [],
+      } as ManagedSettings;
+      const r = await run({ settings: settings({ historicalAccess: 'session-only' }), managed });
+      expect(r).toMatchObject({ sessions: 1, skipped: 0 });
+    });
+
+    it('skips a session older than 30 days even under full', async () => {
+      addSession('local_a', { createdAt: NOW - 31 * DAY });
+      const r = await run({
+        settings: settings({ historicalAccess: 'full', onboardedAt: ONBOARDED }),
+      });
+      expect(r).toMatchObject({ sessions: 0, skipped: 1 });
+    });
+
+    it('falls back to lastActivityAt when createdAt is absent', async () => {
+      addSession('local_a', { lastActivityAt: NOW - DAY });
+      const r = await run();
+      expect(r).toMatchObject({ sessions: 1, skipped: 0 });
+    });
+
+    it('skips a session with no createdAt and no lastActivityAt', async () => {
+      addSession('local_a');
+      const r = await run({ settings: settings({ historicalAccess: 'full' }) });
+      expect(r).toMatchObject({ sessions: 0, skipped: 1 });
+    });
+
+    it('treats every session as pre-onboarding when never onboarded', async () => {
+      addSession('local_a', { createdAt: NOW - DAY });
+      const never = { ...defaultWorkspaceSettings() };
+      delete never.onboardedAt;
+      expect(await run({ settings: never })).toMatchObject({ sessions: 0, skipped: 1 });
+      expect(await run({ settings: { ...never, historicalAccess: 'full' } })).toMatchObject({
+        sessions: 1,
+        skipped: 0,
+      });
+    });
+
+    it('counts an unparseable session record as skipped', async () => {
+      addSession('local_a', { createdAt: NOW - DAY });
+      writeFileSync(join(userDir, 'local_bad.json'), '{not json');
+      expect(await run()).toMatchObject({ sessions: 1, skipped: 1 });
+    });
+  });
+
+  describe('unchanged sessions', () => {
+    it('skips a session whose files are unchanged since its last import', async () => {
+      addSession('local_a', { createdAt: NOW - DAY });
+      expect(await run()).toMatchObject({ sessions: 1, unchanged: 0 });
+      expect(readCoworkCursor(dataDir, 'local_a').fingerprint).toBeTypeOf('string');
+      expect(await run()).toMatchObject({ sessions: 0, skipped: 0, unchanged: 1 });
+    });
+
+    it('imports again when a file changed', async () => {
+      const files = addSession('local_a', { createdAt: NOW - DAY });
+      await run();
+      const before = readFileSync(files.transcript, 'utf8');
+      writeFileSync(files.transcript, before + before.replace('u1', 'u2'));
+      expect(await run()).toMatchObject({ sessions: 1, unchanged: 0 });
+    });
+
+    it('imports again when only the mtime changed', async () => {
+      const files = addSession('local_a', { createdAt: NOW - DAY });
+      await run();
+      utimesSync(files.transcript, new Date(NOW), new Date(NOW + 5000));
+      expect(await run()).toMatchObject({ sessions: 1, unchanged: 0 });
+    });
+  });
+
+  it('never throws and counts one skipped when the gateway cannot open', async () => {
+    addSession('local_a', { createdAt: NOW - DAY });
+    const restore = setDefaultGatewayFactory(() => {
+      throw new Error('store unavailable');
+    });
+    try {
+      expect(await run()).toEqual({
+        status: 'imported',
+        sessions: 0,
+        toolCalls: 0,
+        findings: 0,
+        skipped: 1,
+        unchanged: 0,
+      });
+    } finally {
+      restore();
+    }
+    expect(existsSync(join(dataDir, 'cowork-import.lock'))).toBe(false);
+  });
+});

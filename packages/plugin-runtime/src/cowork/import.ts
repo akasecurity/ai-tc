@@ -1,0 +1,304 @@
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+import { dbPath, settingsDir } from '@akasecurity/persistence';
+import type { DataGateway, PluginConfig } from '@akasecurity/plugin-sdk';
+import { createPluginRuntime, DATA_DIR_MODE, DATA_FILE_MODE } from '@akasecurity/plugin-sdk';
+import type { ManagedSettings, WorkspaceSettings } from '@akasecurity/schema';
+
+import { resolveDataGateway } from '../resolve.ts';
+import { readCoworkCursor, writeCoworkCursor } from './cursor.ts';
+import type { CoworkSessionFiles } from './discover.ts';
+import { discoverCoworkSessions } from './discover.ts';
+import { importCoworkSession } from './import-session.ts';
+import { coworkRoot } from './paths.ts';
+import { readCoworkSessionMeta } from './session-meta.ts';
+
+/** How long a completed or started run suppresses the next one. */
+export const COWORK_IMPORT_THROTTLE_MS = 60_000;
+
+/** How far back a session created before onboarding may reach and still be imported. */
+export const COWORK_LOOKBACK_DAYS = 30;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const LOCK_STALE_MS = 10 * 60 * 1000;
+const LOCK_NAME = 'cowork-import.lock';
+const MARKER_NAME = 'cowork-import-last';
+
+export interface CoworkImportOptions {
+  /** The user's home directory; Cowork's session records are read from beneath it. */
+  home: string;
+  /** The AKA data directory holding the store, the cursors, the lock and the throttle marker. */
+  dataDir: string;
+  settings: WorkspaceSettings;
+  /** The administrator's overlay; its `historicalAccess` wins over the settings'. */
+  managed?: ManagedSettings | undefined;
+  now?: (() => number) | undefined;
+  /** Minimum gap between runs; 0 disables the throttle. Default {@link COWORK_IMPORT_THROTTLE_MS}. */
+  throttleMs?: number | undefined;
+  /** Import even when `coworkImport` is off (an explicit, manual run). */
+  ignoreDisabled?: boolean | undefined;
+}
+
+export type CoworkImportResult =
+  | {
+      status: 'imported';
+      sessions: number;
+      toolCalls: number;
+      findings: number;
+      /** Sessions not imported: unreadable, outside the consent or look-back window, or failed. */
+      skipped: number;
+      /** Sessions whose files are unchanged since their last successful import. */
+      unchanged: number;
+    }
+  | { status: 'skipped'; reason: 'no-cowork' | 'locked' | 'throttled' | 'disabled' };
+
+/**
+ * Imports every Cowork session on this machine into the local store, once per
+ * call, for every trigger alike. Reads nothing when `coworkImport` is off. A
+ * session created before onboarding is imported only under full historical
+ * access (the administrator's value when set) and only within the look-back
+ * window. A lock file and a throttle marker in `dataDir` keep runs from
+ * overlapping or repeating. Never throws: an unexpected failure counts as one
+ * skipped session.
+ */
+export async function importCowork(opts: CoworkImportOptions): Promise<CoworkImportResult> {
+  const now = opts.now ?? Date.now;
+  let gateway: DataGateway | undefined;
+  let lockHeld = false;
+  try {
+    if (opts.settings.coworkImport === 'off' && opts.ignoreDisabled !== true) {
+      return { status: 'skipped', reason: 'disabled' };
+    }
+    const root = coworkRoot(opts.home);
+    if (!isDirectory(root)) return { status: 'skipped', reason: 'no-cowork' };
+
+    if (!acquireLock(opts.dataDir, now())) return { status: 'skipped', reason: 'locked' };
+    lockHeld = true;
+
+    const throttleMs = opts.throttleMs ?? COWORK_IMPORT_THROTTLE_MS;
+    if (throttleMs > 0 && isThrottled(opts.dataDir, now(), throttleMs)) {
+      return { status: 'skipped', reason: 'throttled' };
+    }
+    writeMarker(opts.dataDir, now());
+
+    return await runImport(opts, root, now, (g) => {
+      gateway = g;
+    });
+  } catch {
+    return { status: 'imported', sessions: 0, toolCalls: 0, findings: 0, skipped: 1, unchanged: 0 };
+  } finally {
+    if (gateway !== undefined) {
+      try {
+        await gateway.close();
+      } catch {
+        // Nothing left to release.
+      }
+    }
+    if (lockHeld) releaseLock(opts.dataDir);
+  }
+}
+
+async function runImport(
+  opts: CoworkImportOptions,
+  root: string,
+  now: () => number,
+  hold: (gateway: DataGateway) => void,
+): Promise<CoworkImportResult> {
+  const gateway = resolveDataGateway(pluginConfig(opts));
+  hold(gateway);
+  const runtime = createPluginRuntime(gateway, opts.settings, { dataDir: opts.dataDir });
+  try {
+    const deps = {
+      gateway,
+      runtime,
+      dataDir: opts.dataDir,
+      ruleVersions: await policyRuleVersions(gateway),
+      now,
+    };
+    const access = opts.managed?.values.historicalAccess ?? opts.settings.historicalAccess;
+    const onboardedAt =
+      opts.settings.onboardedAt === undefined ? undefined : Date.parse(opts.settings.onboardedAt);
+    const windowStart = now() - COWORK_LOOKBACK_DAYS * DAY_MS;
+
+    const found = discoverCoworkSessions(root);
+    const total = { sessions: 0, toolCalls: 0, findings: 0, skipped: found.skipped, unchanged: 0 };
+    for (const files of found.sessions) {
+      if (!eligible(files, access, onboardedAt, windowStart)) {
+        total.skipped += 1;
+        continue;
+      }
+      try {
+        const fingerprint = fingerprintOf(files);
+        if (
+          fingerprint !== undefined &&
+          readCoworkCursor(opts.dataDir, files.localId).fingerprint === fingerprint
+        ) {
+          total.unchanged += 1;
+          continue;
+        }
+        const result = await importCoworkSession(deps, files);
+        if (result.failed) {
+          total.skipped += 1;
+          continue;
+        }
+        if (fingerprint !== undefined) {
+          writeCoworkCursor(opts.dataDir, files.localId, {
+            ...readCoworkCursor(opts.dataDir, files.localId),
+            fingerprint,
+          });
+        }
+        total.sessions += 1;
+        total.toolCalls += result.toolCalls;
+        total.findings += result.findings;
+      } catch {
+        total.skipped += 1;
+      }
+    }
+    return { status: 'imported', ...total };
+  } finally {
+    try {
+      await runtime.close();
+    } catch {
+      // Nothing left to release.
+    }
+  }
+}
+
+// Whether a session may be imported: one created after onboarding always; one
+// created before only under full access and inside the look-back window.
+function eligible(
+  files: CoworkSessionFiles,
+  access: 'full' | 'session-only',
+  onboardedAt: number | undefined,
+  windowStart: number,
+): boolean {
+  const meta = readCoworkSessionMeta(files.metaPath);
+  if (meta === undefined) return false;
+  const at = meta.createdAt ?? meta.lastActivityAt;
+  if (at === undefined) return false;
+  const afterOnboarding =
+    onboardedAt !== undefined && Number.isFinite(onboardedAt) && at >= onboardedAt;
+  if (afterOnboarding) return true;
+  return access === 'full' && at >= windowStart;
+}
+
+// The size and modification time of a session's three files, or undefined
+// when one that exists cannot be read.
+function fingerprintOf(files: CoworkSessionFiles): string | undefined {
+  const parts: string[] = [];
+  for (const path of [files.metaPath, files.auditPath, files.transcriptPath]) {
+    if (path === undefined) {
+      parts.push('-');
+      continue;
+    }
+    try {
+      const st = statSync(path);
+      parts.push(`${String(st.size)}:${String(st.mtimeMs)}`);
+    } catch {
+      return undefined;
+    }
+  }
+  return parts.join('|');
+}
+
+async function policyRuleVersions(
+  gateway: DataGateway,
+): Promise<Record<string, string> | undefined> {
+  try {
+    return (await gateway.getPolicyBundle()).ruleVersions;
+  } catch {
+    return undefined;
+  }
+}
+
+function pluginConfig(opts: CoworkImportOptions): PluginConfig {
+  const base = dirname(opts.dataDir);
+  return {
+    settings: opts.settings,
+    dataDir: opts.dataDir,
+    dbPath: dbPath(base),
+    settingsDir: settingsDir(base),
+    onboarded: opts.settings.onboardedAt != null,
+    provider: { provider: 'unknown' },
+  };
+}
+
+function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+// ─── lock and throttle ───
+
+// Creates the lock exclusively, first removing one older than LOCK_STALE_MS.
+// False when another run holds a live lock.
+function acquireLock(dataDir: string, now: number): boolean {
+  const path = join(dataDir, LOCK_NAME);
+  mkdirSync(dataDir, { recursive: true, mode: DATA_DIR_MODE });
+  const create = (): boolean => {
+    try {
+      writeFileSync(path, JSON.stringify({ pid: process.pid, at: now }), {
+        flag: 'wx',
+        mode: DATA_FILE_MODE,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (create()) return true;
+  if (now - lockTime(path) < LOCK_STALE_MS) return false;
+  try {
+    rmSync(path, { force: true });
+  } catch {
+    return false;
+  }
+  return create();
+}
+
+// When a lock was taken: the time it records, else its file's modification time.
+function lockTime(path: string): number {
+  try {
+    const raw: unknown = JSON.parse(readFileSync(path, 'utf8'));
+    if (typeof raw === 'object' && raw !== null) {
+      const at = (raw as Record<string, unknown>).at;
+      if (typeof at === 'number' && Number.isFinite(at)) return at;
+    }
+  } catch {
+    // Fall through to the file time.
+  }
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+function releaseLock(dataDir: string): void {
+  try {
+    rmSync(join(dataDir, LOCK_NAME), { force: true });
+  } catch {
+    // A lock that cannot be removed goes stale.
+  }
+}
+
+function isThrottled(dataDir: string, now: number, windowMs: number): boolean {
+  try {
+    const last = Number(readFileSync(join(dataDir, MARKER_NAME), 'utf8'));
+    return Number.isFinite(last) && now - last < windowMs;
+  } catch {
+    return false;
+  }
+}
+
+function writeMarker(dataDir: string, now: number): void {
+  try {
+    writeFileSync(join(dataDir, MARKER_NAME), String(now), { mode: DATA_FILE_MODE });
+  } catch {
+    // The window is not enforced for the next run.
+  }
+}

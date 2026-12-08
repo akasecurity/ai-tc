@@ -10,13 +10,15 @@ import { DATA_DIR_MODE, DATA_FILE_MODE } from '@akasecurity/plugin-sdk';
  * audit log, the last prompt id seen (the run key of a later tool call whose
  * prompt was consumed earlier), and the byte offset of the audit log's latest
  * `system/init` line, so the session's setup is re-read without reading the
- * whole log.
+ * whole log. `fingerprint` is the size and modification time of the session's
+ * files when the last import finished, so a run can tell nothing changed since.
  */
 export interface CoworkCursor {
   transcriptOffset: number;
   auditOffset: number;
   lastPromptId?: string | undefined;
   auditInitOffset?: number | undefined;
+  fingerprint?: string | undefined;
 }
 
 const SAFE_ID = /^[A-Za-z0-9._-]+$/;
@@ -55,6 +57,7 @@ export function readCoworkCursor(dataDir: string, localId: string): CoworkCursor
         auditOffset: isCount(rec.auditOffset) ? rec.auditOffset : 0,
         ...(typeof rec.lastPromptId === 'string' ? { lastPromptId: rec.lastPromptId } : {}),
         ...(isCount(rec.auditInitOffset) ? { auditInitOffset: rec.auditInitOffset } : {}),
+        ...(typeof rec.fingerprint === 'string' ? { fingerprint: rec.fingerprint } : {}),
       };
     }
   } catch {
@@ -75,6 +78,7 @@ export function writeCoworkCursor(dataDir: string, localId: string, c: CoworkCur
       auditOffset: c.auditOffset,
       ...(c.lastPromptId !== undefined ? { lastPromptId: c.lastPromptId } : {}),
       ...(c.auditInitOffset !== undefined ? { auditInitOffset: c.auditInitOffset } : {}),
+      ...(c.fingerprint !== undefined ? { fingerprint: c.fingerprint } : {}),
     };
     const path = cursorPath(dataDir, localId);
     const tmp = `${path}.${String(process.pid)}.tmp`;

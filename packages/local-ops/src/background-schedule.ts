@@ -13,7 +13,7 @@ import {
 import { homedir } from 'node:os';
 import { posix } from 'node:path';
 
-import { dataDir, writeOwnerOnlyFileSync } from '@akasecurity/persistence';
+import { dataDir, ensureDataDirSync, writeOwnerOnlyFileSync } from '@akasecurity/persistence';
 
 import { runCapture } from './exec.ts';
 import type { Reinvocation } from './self-exec.ts';
@@ -667,6 +667,7 @@ function recordRefusal(base: string, refused: boolean, deps: BackgroundScheduleD
   const path = refusalPath(base);
   try {
     if (refused) {
+      if (deps.writeFile === undefined) ensureDataDirSync(dataDir(base));
       (deps.writeFile ?? writeOwnerOnlyFileSync)(path, `${new Date().toISOString()}\n`);
     } else if ((deps.readFile ?? defaultReadFile)(path) !== null) {
       removeFileAt(path, deps);
@@ -678,7 +679,10 @@ function recordRefusal(base: string, refused: boolean, deps: BackgroundScheduleD
 
 /**
  * Whether launchd refused the last attempt to load the Cowork import job for
- * `base`, so the job is not running even if its plist is in place.
+ * `base`, so the job is not running even if its plist is in place. The marker
+ * does not expire: if launchd later loads a left-over plist on its own (at the
+ * next login), this still answers true until an install reloads the job and
+ * clears it, so the job reads as missing rather than as running.
  */
 export function coworkImportRefused(base: string, deps: BackgroundScheduleDeps = {}): boolean {
   if ((deps.platform ?? process.platform) !== 'darwin') return false;

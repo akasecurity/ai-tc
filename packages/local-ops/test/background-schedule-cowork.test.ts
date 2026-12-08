@@ -335,6 +335,44 @@ describe('installCoworkImport', () => {
     });
   });
 
+  // Real files under a temp HOME and base whose data directory does not exist
+  // yet; only launchctl and the plist removal are injected.
+  it.skipIf(process.platform === 'win32')(
+    'records a refusal under a base whose data directory does not exist yet',
+    () => {
+      const root = mkdtempSync(join(tmpdir(), 'aka-cowork-refused-'));
+      tempDirs.push(root);
+      const base = join(root, '.aka');
+      const calls: string[][] = [];
+      let refuse = true;
+      const deps: BackgroundScheduleDeps = {
+        platform: 'darwin',
+        homeDir: () => join(root, 'home'),
+        reinvoke: (subcommand, extraArgs = []) => ({
+          command: '/opt/aka-test/bin/aka',
+          args: [subcommand, ...extraArgs],
+        }),
+        removeFile: (p) => {
+          if (p.endsWith('.plist')) throw new Error('read-only LaunchAgents');
+          rmSync(p, { force: true });
+        },
+        runLaunchctl: (args) => {
+          calls.push(args);
+          return !(refuse && args[0] === 'bootstrap');
+        },
+        launchctlProbe: () => ({ status: 113, stderr: '' }),
+      };
+      expect(installCoworkImport(base, deps)).toBe(false);
+      expect(coworkImportRefused(base, deps)).toBe(true);
+      expect(coworkImportInstalled(base, deps)).toBe(false);
+      refuse = false;
+      calls.length = 0;
+      expect(installCoworkImport(base, deps)).toBe(true);
+      expect(calls.map((c) => c[0])).toContain('bootstrap');
+      expect(coworkImportRefused(base, deps)).toBe(false);
+    },
+  );
+
   it('records no refusal for an install launchd accepted', () => {
     const { deps, files } = harness();
     expect(installCoworkImport(BASE, deps)).toBe(true);

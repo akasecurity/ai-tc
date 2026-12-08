@@ -229,4 +229,61 @@ describe('a choice to leave that is never carried out', () => {
     expect(window.location.pathname).toBe('/settings');
     expect(dialog()).not.toBeNull();
   });
+
+  it('stops expecting a step back to Settings that never arrives', () => {
+    const navigation = { currentEntry: { index: 4 } };
+    Object.defineProperty(window, 'navigation', { value: navigation, configurable: true });
+    try {
+      edit();
+      vi.spyOn(window.history, 'go').mockImplementation(() => undefined);
+      vi.useFakeTimers();
+      navigation.currentEntry = { index: 3 };
+      traverseTo('/findings');
+      act(() => {
+        button(LEAVE_UNSAVED_STAY).click();
+      });
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      vi.useRealTimers();
+      // The address is back on Settings; the user picks another section.
+      navigation.currentEntry = { index: 4 };
+      act(() => {
+        window.history.replaceState(null, '', '/settings#connection');
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+      // Without entry positions, a held Back restores the section now on screen.
+      Reflect.deleteProperty(window, 'navigation');
+      traverseTo('/findings');
+      expect(routerPop).not.toHaveBeenCalled();
+      expect(window.location.pathname + window.location.hash).toBe('/settings#connection');
+    } finally {
+      vi.useRealTimers();
+      Reflect.deleteProperty(window, 'navigation');
+    }
+  });
+
+  it('stops expecting a step back to Settings once another step arrives first', () => {
+    const navigation = { currentEntry: { index: 4 } };
+    Object.defineProperty(window, 'navigation', { value: navigation, configurable: true });
+    try {
+      edit();
+      vi.spyOn(window.history, 'go').mockImplementation(() => undefined);
+      navigation.currentEntry = { index: 3 };
+      traverseTo('/findings');
+      act(() => {
+        button(LEAVE_UNSAVED_STAY).click();
+      });
+      // Inside the window, a step to another section of Settings arrives instead.
+      navigation.currentEntry = { index: 5 };
+      traverseTo('/settings#connection');
+      expect(routerPop).toHaveBeenCalledOnce();
+      // A later step to the entry once expected is an ordinary one.
+      navigation.currentEntry = { index: 4 };
+      traverseTo('/settings#web-chat');
+      expect(routerPop).toHaveBeenCalledTimes(2);
+    } finally {
+      Reflect.deleteProperty(window, 'navigation');
+    }
+  });
 });

@@ -327,7 +327,11 @@ function DetailBody({
       {/* Footer */}
       <div className="flex shrink-0 items-center gap-2 border-t border-border px-5 py-2.5 text-xs text-text-3">
         <TerminalIcon aria-hidden focusable={false} className="size-3.5" />
-        <span className="font-mono">Source: ~/.claude/audit.log</span>
+        <span className="font-mono">
+          {session.harness === 'claudedesktop'
+            ? "Imported from Claude Desktop's session files"
+            : 'Source: ~/.claude/audit.log'}
+        </span>
         <Button
           variant="link"
           tone="primary"

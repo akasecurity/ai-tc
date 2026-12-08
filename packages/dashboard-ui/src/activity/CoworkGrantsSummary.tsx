@@ -16,8 +16,12 @@ function Entries({ items }: { items: readonly string[] }) {
   if (items.length === 0) return <span className="text-ui text-text-3">None</span>;
   return (
     <ul className="flex flex-col gap-1">
-      {items.map((item) => (
-        <li key={item} title={item} className="min-w-0 truncate font-mono text-xs text-text-2">
+      {items.map((item, index) => (
+        <li
+          key={`${String(index)}:${item}`}
+          title={item}
+          className="min-w-0 truncate font-mono text-xs text-text-2"
+        >
           {item}
         </li>
       ))}

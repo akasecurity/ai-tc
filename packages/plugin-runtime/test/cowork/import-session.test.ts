@@ -656,6 +656,22 @@ describe('Cowork cursor', () => {
     expect(readCoworkCursor(dataDir, 'local_neg')).toEqual({ transcriptOffset: 0, auditOffset: 0 });
   });
 
+  it('removes its temporary file when the rename fails, and keeps the previous cursor', () => {
+    writeCoworkCursor(dataDir, 'local_r', { transcriptOffset: 5, auditOffset: 1 });
+    writeCoworkCursor(
+      dataDir,
+      'local_r',
+      { transcriptOffset: 9, auditOffset: 2 },
+      {
+        rename: () => {
+          throw new Error('rename refused');
+        },
+      },
+    );
+    expect(readdirSync(join(dataDir, 'cowork-offsets'))).toEqual(['local_r.json']);
+    expect(readCoworkCursor(dataDir, 'local_r')).toEqual({ transcriptOffset: 5, auditOffset: 1 });
+  });
+
   it('round-trips, and keeps an unsafe id inside its directory', () => {
     writeCoworkCursor(dataDir, 'local_x', {
       transcriptOffset: 12,

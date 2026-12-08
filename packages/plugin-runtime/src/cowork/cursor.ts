@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { DATA_DIR_MODE, DATA_FILE_MODE } from '@akasecurity/plugin-sdk';
@@ -66,11 +66,23 @@ export function readCoworkCursor(dataDir: string, localId: string): CoworkCursor
   return { transcriptOffset: 0, auditOffset: 0 };
 }
 
+/** The file operations a cursor write uses; replaceable in tests. */
+export interface CoworkCursorFs {
+  rename?: ((from: string, to: string) => void) | undefined;
+}
+
 /**
  * Writes a session's cursor, replacing the file whole. Best-effort: a failed
- * write leaves the previous cursor, and the next run re-reads from it.
+ * write leaves the previous cursor and no temporary file, and the next run
+ * re-reads from the previous cursor.
  */
-export function writeCoworkCursor(dataDir: string, localId: string, c: CoworkCursor): void {
+export function writeCoworkCursor(
+  dataDir: string,
+  localId: string,
+  c: CoworkCursor,
+  fs: CoworkCursorFs = {},
+): void {
+  let tmp: string | undefined;
   try {
     mkdirSync(cursorDir(dataDir), { recursive: true, mode: DATA_DIR_MODE });
     const payload: CoworkCursor = {
@@ -81,10 +93,17 @@ export function writeCoworkCursor(dataDir: string, localId: string, c: CoworkCur
       ...(c.fingerprint !== undefined ? { fingerprint: c.fingerprint } : {}),
     };
     const path = cursorPath(dataDir, localId);
-    const tmp = `${path}.${String(process.pid)}.tmp`;
+    tmp = `${path}.${String(process.pid)}.tmp`;
     writeFileSync(tmp, JSON.stringify(payload), { mode: DATA_FILE_MODE });
-    renameSync(tmp, path);
+    (fs.rename ?? renameSync)(tmp, path);
   } catch {
     // Best-effort: the next run resumes from the previous cursor.
+    if (tmp !== undefined) {
+      try {
+        rmSync(tmp, { force: true });
+      } catch {
+        // A temporary file that cannot be removed is overwritten by the next write.
+      }
+    }
   }
 }

@@ -15,6 +15,12 @@ import { importCoworkSession } from './import-session.ts';
 import { coworkRoot } from './paths.ts';
 import { readCoworkSessionMeta } from './session-meta.ts';
 
+/**
+ * The built Cowork import child's filename. The Claude Code plugin spawns it as
+ * a sibling of its hook scripts, and its build test checks the same string.
+ */
+export const COWORK_IMPORT_SCRIPT_NAME = 'cowork-import.js';
+
 /** How long a completed or started run suppresses the next one. */
 export const COWORK_IMPORT_THROTTLE_MS = 60_000;
 

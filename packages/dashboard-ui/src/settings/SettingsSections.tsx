@@ -48,6 +48,11 @@ const subscribeToEdited = (onChange: () => void): (() => void) => {
 const editedSnapshot = (): readonly SettingsSectionId[] => editedSections;
 const serverEditedSnapshot = (): readonly SettingsSectionId[] => NOTHING_EDITED;
 
+/** Whether the settings form, wherever it is mounted, holds an answer not saved yet. */
+export function useUnsavedSettingsAnswers(): boolean {
+  return useSyncExternalStore(subscribeToEdited, editedSnapshot, serverEditedSnapshot).length > 0;
+}
+
 const noSubscription = (): (() => void) => () => undefined;
 
 /** The label of a section, as the sub-navigation names it. */

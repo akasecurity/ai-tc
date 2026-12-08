@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -62,22 +62,47 @@ describe('the last-run marker', () => {
   it('replaces the previous run', () => {
     writeCoworkLastRun(dir, { status: 'skipped', at: AT.toISOString(), reason: 'locked' });
     writeCoworkLastRun(dir, { status: 'imported', at: AT.toISOString(), sessions: 1, findings: 0 });
-    expect(readCoworkLastRun(dir)?.status).toBe('imported');
+    expect(readCoworkLastRun(dir)).toMatchObject({ status: 'imported' });
   });
 
-  it('is null when there is no marker, or it does not parse as a run', () => {
+  it('is null when there is no marker', () => {
     expect(readCoworkLastRun(dir)).toBeNull();
-    writeFileSync(join(dir, COWORK_LAST_RUN_FILE), '{not json');
-    expect(readCoworkLastRun(dir)).toBeNull();
-    writeFileSync(join(dir, COWORK_LAST_RUN_FILE), JSON.stringify({ status: 'odd' }));
-    expect(readCoworkLastRun(dir)).toBeNull();
+    expect(readCoworkLastRun(join(dir, 'nope'))).toBeNull();
   });
 
-  it('writes nothing, and does not throw, when the data directory is missing', () => {
-    const missing = join(dir, 'nope');
+  it.each(['{not json', JSON.stringify({ status: 'odd' }), ''])(
+    'reads a marker that does not parse as a run (%j) as unreadable, not absent',
+    (content) => {
+      writeFileSync(join(dir, COWORK_LAST_RUN_FILE), content);
+      expect(readCoworkLastRun(dir)).toBe('unreadable');
+    },
+  );
+
+  it('reads a marker that exists but cannot be read as unreadable', () => {
+    mkdirSync(join(dir, COWORK_LAST_RUN_FILE));
+    expect(readCoworkLastRun(dir)).toBe('unreadable');
+  });
+
+  it('creates a missing data directory, owner-only, to record the run', () => {
+    const missing = join(dir, 'home', 'data');
+    writeCoworkLastRun(missing, { status: 'skipped', at: AT.toISOString(), reason: 'error' });
+    expect(readCoworkLastRun(missing)).toEqual({
+      status: 'skipped',
+      at: AT.toISOString(),
+      reason: 'error',
+    });
+    if (process.platform !== 'win32') expect(statSync(missing).mode & 0o077).toBe(0);
+  });
+
+  it('does not throw when the data directory cannot be created', () => {
+    const blocker = join(dir, 'blocker');
+    writeFileSync(blocker, 'x');
     expect(() => {
-      writeCoworkLastRun(missing, { status: 'skipped', at: AT.toISOString(), reason: 'error' });
+      writeCoworkLastRun(join(blocker, 'data'), {
+        status: 'skipped',
+        at: AT.toISOString(),
+        reason: 'error',
+      });
     }).not.toThrow();
-    expect(readCoworkLastRun(missing)).toBeNull();
   });
 });

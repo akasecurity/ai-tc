@@ -9,6 +9,7 @@ import {
   COWORK_IMPORT_LABEL,
   COWORK_IMPORT_UNAVAILABLE_NOTE,
   COWORK_JOB_MISSING_NOTE,
+  COWORK_LAST_RUN_UNREADABLE_TEXT,
   CoworkImportView,
   coworkLastRunText,
 } from '../../src/settings/CoworkImportView.tsx';
@@ -144,6 +145,13 @@ describe('CoworkImportView', () => {
     ],
   ] as const)('words the last run %j', (run, text) => {
     expect(coworkLastRunText(run, NOW, 'en-US')).toBe(text);
+  });
+
+  it('says a last-run record that cannot be read is unreadable, in the alert tone', () => {
+    const markup = html(state({ lastRun: 'unreadable' }));
+    expect(markup).toContain(COWORK_LAST_RUN_UNREADABLE_TEXT);
+    expect(COWORK_LAST_RUN_UNREADABLE_TEXT).toBe('Last run record unreadable');
+    expect(markup).toMatch(/data-slot="cowork-import-last-run"[^>]*data-failed="true"/);
   });
 
   it('marks a failed last run as an alert-toned line', () => {

@@ -2,7 +2,12 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import type * as NodeOs from 'node:os';
 import { join } from 'node:path';
 
-import { coworkImportLabel, coworkJobBase, writeCoworkLastRun } from '@akasecurity/local-ops';
+import {
+  COWORK_LAST_RUN_FILE,
+  coworkImportLabel,
+  coworkJobBase,
+  writeCoworkLastRun,
+} from '@akasecurity/local-ops';
 import { applyOnboarding } from '@akasecurity/persistence';
 import { coworkRoot } from '@akasecurity/plugin-sdk';
 import type { CoworkImportToggle } from '@akasecurity/schema';
@@ -68,5 +73,12 @@ describe('the settings route — Cowork import', () => {
     const run = { status: 'skipped', at: '2026-12-08T10:00:00.000Z', reason: 'locked' } as const;
     writeCoworkLastRun(data, run);
     expect((await coworkState()).lastRun).toEqual(run);
+  });
+
+  it('hands the panel an unreadable last run when its marker does not parse', async () => {
+    const data = join(osHome.dir, '.aka', 'data');
+    mkdirSync(data, { recursive: true });
+    writeFileSync(join(data, COWORK_LAST_RUN_FILE), '{not json');
+    expect((await coworkState()).lastRun).toBe('unreadable');
   });
 });

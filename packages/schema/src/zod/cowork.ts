@@ -54,3 +54,10 @@ export const CoworkLastRun = z.discriminatedUnion('status', [
   }),
 ]);
 export type CoworkLastRun = z.infer<typeof CoworkLastRun>;
+
+/**
+ * The last run as the dashboard reads it: the run, 'unreadable' when its marker
+ * exists but cannot be read or parsed, or null before the first run.
+ */
+export const CoworkLastRunRecord = z.union([CoworkLastRun, z.literal('unreadable')]).nullable();
+export type CoworkLastRunRecord = z.infer<typeof CoworkLastRunRecord>;

@@ -27,8 +27,16 @@ const SKIP_REASON_TEXT: Record<CoworkSkipReason, string> = {
   'no-cowork': 'no Cowork sessions were found',
 };
 
+/** Shown when the last run's record exists but cannot be read. */
+export const COWORK_LAST_RUN_UNREADABLE_TEXT = 'Last run record unreadable';
+
 /** The sentence the row shows for the background job's last run. */
-export function coworkLastRunText(run: CoworkLastRun, renderedAt: number, locale: string): string {
+export function coworkLastRunText(
+  run: CoworkLastRun | 'unreadable',
+  renderedAt: number,
+  locale: string,
+): string {
+  if (run === 'unreadable') return COWORK_LAST_RUN_UNREADABLE_TEXT;
   const when = relativeTime(run.at, renderedAt);
   if (run.status === 'imported') {
     const noun = run.sessions === 1 ? 'session' : 'sessions';
@@ -129,6 +137,7 @@ export function CoworkImportView({
   );
 }
 
-function failedRun(run: CoworkLastRun): boolean {
+function failedRun(run: CoworkLastRun | 'unreadable'): boolean {
+  if (run === 'unreadable') return true;
   return run.status === 'skipped' && run.reason === 'error';
 }

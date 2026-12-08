@@ -95,6 +95,16 @@ describe('importCowork', () => {
     expect(forced).toMatchObject({ status: 'imported', sessions: 1 });
   });
 
+  it('reports an error when the data directory cannot be created', async () => {
+    addSession('local_a', { createdAt: NOW - DAY });
+    const blocker = join(home, 'blocker');
+    writeFileSync(blocker, 'x');
+    expect(await run({ dataDir: join(blocker, 'data') })).toEqual({
+      status: 'skipped',
+      reason: 'error',
+    });
+  });
+
   it('imports a session created after onboarding and counts it', async () => {
     addSession('local_a', { createdAt: NOW - DAY });
     expect(await run()).toEqual({
@@ -251,20 +261,13 @@ describe('importCowork', () => {
     });
   });
 
-  it('never throws and counts one skipped when the gateway cannot open', async () => {
+  it('never throws and reports an error when the gateway cannot open', async () => {
     addSession('local_a', { createdAt: NOW - DAY });
     const restore = setDefaultGatewayFactory(() => {
       throw new Error('store unavailable');
     });
     try {
-      expect(await run()).toEqual({
-        status: 'imported',
-        sessions: 0,
-        toolCalls: 0,
-        findings: 0,
-        skipped: 1,
-        unchanged: 0,
-      });
+      expect(await run()).toEqual({ status: 'skipped', reason: 'error' });
     } finally {
       restore();
     }

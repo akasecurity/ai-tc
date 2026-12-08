@@ -51,7 +51,7 @@ export type CoworkImportResult =
       /** Sessions whose files are unchanged since their last successful import. */
       unchanged: number;
     }
-  | { status: 'skipped'; reason: 'no-cowork' | 'locked' | 'throttled' | 'disabled' };
+  | { status: 'skipped'; reason: 'no-cowork' | 'locked' | 'throttled' | 'disabled' | 'error' };
 
 /**
  * Imports every Cowork session on this machine into the local store, once per
@@ -59,8 +59,10 @@ export type CoworkImportResult =
  * session created before onboarding is imported only under full historical
  * access (the administrator's value when set) and only within the look-back
  * window. A lock file and a throttle marker in `dataDir` keep runs from
- * overlapping or repeating. Never throws: an unexpected failure counts as one
- * skipped session.
+ * overlapping or repeating. Never throws: a failure of the run as a whole (the
+ * store cannot be opened, the data directory or lock cannot be written) returns
+ * `{ status: 'skipped', reason: 'error' }`; a failure of one session counts as
+ * one skipped session.
  */
 export async function importCowork(opts: CoworkImportOptions): Promise<CoworkImportResult> {
   const now = opts.now ?? Date.now;
@@ -86,7 +88,7 @@ export async function importCowork(opts: CoworkImportOptions): Promise<CoworkImp
       gateway = g;
     });
   } catch {
-    return { status: 'imported', sessions: 0, toolCalls: 0, findings: 0, skipped: 1, unchanged: 0 };
+    return { status: 'skipped', reason: 'error' };
   } finally {
     if (gateway !== undefined) {
       try {

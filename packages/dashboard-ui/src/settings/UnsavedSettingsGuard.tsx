@@ -35,7 +35,10 @@ export function leaveUnsavedDescription(sections: readonly SettingsSectionId[]):
 
 const NOTHING: readonly SettingsSectionId[] = [];
 
-/** How long the history step that carries out a choice to leave may take to arrive. */
+/**
+ * How long a history step this guard starts may take to arrive: the step that
+ * carries out a choice to leave, or the step back to Settings.
+ */
 const STEP_WINDOW_MS = 1000;
 
 /** Whether a click is one the router would turn into a page change in this tab. */
@@ -111,15 +114,23 @@ export function UnsavedSettingsGuard() {
     // is on its way. That step is let through once; a step after it, or one
     // arriving after the window closes, is asked about.
     let stepping: ReturnType<typeof setTimeout> | null = null;
+    // The position of the Settings entry while the step back to it is under
+    // way. The step landing there is kept from the router; it is no longer
+    // expected once the window closes or any other step arrives.
+    let returningTo: number | undefined;
+    let returning: ReturnType<typeof setTimeout> | null = null;
+    const stopReturning = (): void => {
+      if (returning !== null) clearTimeout(returning);
+      returning = null;
+      returningTo = undefined;
+    };
     const disarm = (): boolean => {
+      stopReturning();
       if (stepping === null) return false;
       clearTimeout(stepping);
       stepping = null;
       return true;
     };
-    // The position of the Settings entry while the step back to it is under
-    // way. The step landing there is kept from the router.
-    let returningTo: number | undefined;
     // Where Settings was when an answer was last edited or a section chosen:
     // the place a held history step returns to.
     let settings: { href: string; state: unknown; index: number | undefined } | null = null;
@@ -175,7 +186,7 @@ export function UnsavedSettingsGuard() {
     const traverse = (event: PopStateEvent): void => {
       if (returningTo !== undefined && entryIndex() === returningTo) {
         // The step back to Settings: the router is still showing it.
-        returningTo = undefined;
+        stopReturning();
         event.stopImmediatePropagation();
         remember();
         return;
@@ -193,6 +204,7 @@ export function UnsavedSettingsGuard() {
       if (home !== undefined && now !== undefined && now !== home) {
         // Back to the entry left; the entries after it stay as they were.
         returningTo = home;
+        returning = setTimeout(stopReturning, STEP_WINDOW_MS);
         window.history.go(home - now);
         ask(() => {
           step(now - home);

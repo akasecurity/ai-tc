@@ -99,10 +99,15 @@ function create(path: string, now: number): HeldCoworkLock | undefined {
   try {
     const ino = fstatSync(fd).ino;
     writeSync(fd, JSON.stringify({ pid: process.pid, at: now, token }));
+    // Writes only into the file this run created: it must still be in place
+    // and hold this run's token, and `r+` never creates one.
     const renew = (at: number): void => {
-      if (lockToken(path) !== token) return;
+      if (inodeOf(path) !== ino || lockToken(path) !== token) return;
       try {
-        writeFileSync(path, JSON.stringify({ pid: process.pid, at, token }));
+        writeFileSync(path, JSON.stringify({ pid: process.pid, at, token }), {
+          mode: DATA_FILE_MODE,
+          flag: 'r+',
+        });
       } catch {
         // The lock keeps its earlier stamp.
       }

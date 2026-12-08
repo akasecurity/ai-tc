@@ -71,6 +71,24 @@ describe('the Cowork import lock', () => {
     expect(readFileSync(lock, 'utf8')).toBe(other);
   });
 
+  it('is not recreated by a renewal once it is gone', () => {
+    const held = acquireCoworkLock(dataDir, NOW);
+    if (held === undefined) throw new Error('lock not acquired');
+    rmSync(lock);
+    held.renew(NOW + MINUTE);
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it('is not renewed through another file that carries the same contents', () => {
+    const held = acquireCoworkLock(dataDir, NOW);
+    if (held === undefined) throw new Error('lock not acquired');
+    const copy = readFileSync(lock, 'utf8');
+    rmSync(lock);
+    writeFileSync(lock, copy);
+    held.renew(NOW + MINUTE);
+    expect(readFileSync(lock, 'utf8')).toBe(copy);
+  });
+
   it('is taken over when it is stamped further ahead than the stale age', () => {
     writeFileSync(lock, lockBody(1, NOW + 11 * MINUTE, 'future'));
     const held = acquireCoworkLock(dataDir, NOW);

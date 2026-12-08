@@ -74,6 +74,7 @@ import { scrubTranscriptTail } from './tail-scrub.ts';
 import {
   accountTrace,
   type AssistantUsageRecord,
+  isShellTool,
   iterateUsageAndToolCalls,
   parseTranscriptToolCalls,
   parseTranscriptUsage,
@@ -382,7 +383,7 @@ export async function reconcileSessionToolCalls(
     gateway,
     sessionId,
     toolCalls.flatMap((tc) =>
-      tc.toolName === 'Bash'
+      isShellTool(tc.toolName)
         ? [
             {
               cwd: tc.cwd,

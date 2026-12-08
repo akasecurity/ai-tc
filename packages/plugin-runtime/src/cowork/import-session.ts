@@ -81,6 +81,9 @@ const HARNESS_INTERFACE = 'cowork';
 // working directory, so no project is resolved.
 const NO_PROJECT_CWD = '/nonexistent/aka-cowork/no-project';
 
+// Cowork's workspace tools are its shell and fetch tools.
+const COWORK_TOOLS = { cowork: true } as const;
+
 // How long a tool call with no result yet is waited for; an older one is
 // written without its result.
 const PENDING_TOOL_CALL_MS = 10 * 60 * 1000;
@@ -299,9 +302,11 @@ function contentBlocks(
 // The tool calls issued in the kept chunk, each with the result found anywhere
 // in the whole read, so a call answered after a held one keeps its result.
 function toolCallsOf(whole: string, kept: TranscriptRead): ToolCallRecord[] {
-  if (!kept.held) return parseTranscriptToolCalls(kept.chunk);
-  const issued = new Set(parseTranscriptToolCalls(kept.chunk).map((tc) => tc.toolUseId));
-  return parseTranscriptToolCalls(whole).filter((tc) => issued.has(tc.toolUseId));
+  if (!kept.held) return parseTranscriptToolCalls(kept.chunk, 0, COWORK_TOOLS);
+  const issued = new Set(
+    parseTranscriptToolCalls(kept.chunk, 0, COWORK_TOOLS).map((tc) => tc.toolUseId),
+  );
+  return parseTranscriptToolCalls(whole, 0, COWORK_TOOLS).filter((tc) => issued.has(tc.toolUseId));
 }
 
 // ─── audit log ───
@@ -578,7 +583,7 @@ function commitEvents(
   try {
     const commands: SessionCommand[] = [];
     for (const tc of toolCalls) {
-      if (!isShellTool(tc.toolName)) continue;
+      if (!isShellTool(tc.toolName, COWORK_TOOLS)) continue;
       const cwd = host(tc.cwd);
       if (cwd === undefined) continue;
       commands.push({

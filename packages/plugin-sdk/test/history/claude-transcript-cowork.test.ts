@@ -11,7 +11,7 @@ const FIXTURE = readFileSync(
 );
 
 describe('parseTranscriptToolCalls on a Cowork transcript', () => {
-  const calls = parseTranscriptToolCalls(FIXTURE);
+  const calls = parseTranscriptToolCalls(FIXTURE, 0, { cowork: true });
   const byName = (name: string) => calls.filter((c) => c.toolName === name);
 
   it('targets a workspace bash call by its command', () => {
@@ -46,6 +46,8 @@ describe('parseTranscriptToolCalls on a Cowork transcript', () => {
           content: [{ type: 'tool_use', id: 'toolu_x', name: 'mcp__workspace__bash', input: {} }],
         },
       }),
+      0,
+      { cowork: true },
     );
     expect(unknown).toHaveLength(1);
     expect(unknown[0]?.target).toBeUndefined();
@@ -57,12 +59,29 @@ describe('parseTranscriptToolCalls on a Cowork transcript', () => {
   });
 });
 
+describe('a Claude Code transcript naming the workspace tools', () => {
+  const calls = parseTranscriptToolCalls(FIXTURE);
+  const byName = (name: string) => calls.filter((c) => c.toolName === name);
+
+  it('targets a workspace bash or fetch call by its whole input, as any MCP tool', () => {
+    expect(byName('mcp__workspace__bash').map((c) => c.target)).toEqual([
+      JSON.stringify({ command: 'git status --short' }),
+      JSON.stringify({ cmd: 'ls -la' }),
+    ]);
+    expect(byName('mcp__workspace__web_fetch').map((c) => c.target)).toEqual([
+      JSON.stringify({ url: 'https://example.com/docs' }),
+    ]);
+  });
+});
+
 describe('isShellTool', () => {
-  it('is true for Bash and the workspace bash tool only', () => {
+  it('is true for Bash, and for the workspace bash tool only in a Cowork transcript', () => {
     expect(isShellTool('Bash')).toBe(true);
-    expect(isShellTool('mcp__workspace__bash')).toBe(true);
-    expect(isShellTool('Read')).toBe(false);
-    expect(isShellTool('mcp__workspace__web_fetch')).toBe(false);
-    expect(isShellTool('bash')).toBe(false);
+    expect(isShellTool('mcp__workspace__bash')).toBe(false);
+    expect(isShellTool('mcp__workspace__bash', { cowork: true })).toBe(true);
+    expect(isShellTool('Bash', { cowork: true })).toBe(true);
+    expect(isShellTool('Read', { cowork: true })).toBe(false);
+    expect(isShellTool('mcp__workspace__web_fetch', { cowork: true })).toBe(false);
+    expect(isShellTool('bash', { cowork: true })).toBe(false);
   });
 });

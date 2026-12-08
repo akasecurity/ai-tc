@@ -442,10 +442,20 @@ export interface ToolCallRecord {
   keyless: boolean;
 }
 
-// True for the tools that run a shell command: Claude Code's `Bash` and the
-// workspace bash tool of Claude Desktop's local agent sessions.
-export function isShellTool(toolName: string): boolean {
-  return toolName === 'Bash' || toolName === 'mcp__workspace__bash';
+/** How a transcript's tool names are read. */
+export interface ToolCallParseOptions {
+  /**
+   * Read the transcript as a Claude Desktop Cowork session's, whose
+   * `mcp__workspace__bash` and `mcp__workspace__web_fetch` tools are its shell
+   * and fetch tools. Otherwise those names are ordinary MCP tools.
+   */
+  cowork?: boolean | undefined;
+}
+
+// True for the tools that run a shell command: Claude Code's `Bash`, and under
+// `opts.cowork` the workspace bash tool of Claude Desktop's Cowork sessions.
+export function isShellTool(toolName: string, opts?: ToolCallParseOptions): boolean {
+  return toolName === 'Bash' || (opts?.cowork === true && toolName === 'mcp__workspace__bash');
 }
 
 // The single most identifying field of a tool's input — what answers "which
@@ -455,12 +465,18 @@ export function isShellTool(toolName: string): boolean {
 // any size cap, so a secret can never straddle a truncation boundary and leak an
 // unmasked prefix (the scanner needs the whole pattern to match). Capping the
 // already-masked value is the reconciler's job (`MAX_TARGET_LEN`), not the parser's.
-function toolTarget(toolName: string, input: unknown): string | undefined {
+// Under `cowork`, the workspace bash and fetch tools are read by their command
+// and URL.
+function toolTarget(toolName: string, input: unknown, cowork: boolean): string | undefined {
   if (!isRecord(input)) return undefined;
   const pick = (key: string): string | undefined => {
     const v = input[key];
     return typeof v === 'string' ? v : undefined;
   };
+
+  if (cowork && toolName === 'mcp__workspace__bash')
+    return nonEmpty(pick('command') ?? pick('cmd'));
+  if (cowork && toolName === 'mcp__workspace__web_fetch') return nonEmpty(pick('url'));
 
   let raw: string | undefined;
   switch (toolName) {
@@ -472,12 +488,6 @@ function toolTarget(toolName: string, input: unknown): string | undefined {
       break;
     case 'Bash':
       raw = pick('command');
-      break;
-    case 'mcp__workspace__bash':
-      raw = pick('command') ?? pick('cmd');
-      break;
-    case 'mcp__workspace__web_fetch':
-      raw = pick('url');
       break;
     case 'Read':
     case 'Write':
@@ -506,8 +516,11 @@ function toolTarget(toolName: string, input: unknown): string | undefined {
       }
     }
   }
-  if (raw === undefined || raw === '') return undefined;
-  return raw;
+  return nonEmpty(raw);
+}
+
+function nonEmpty(raw: string | undefined): string | undefined {
+  return raw === undefined || raw === '' ? undefined : raw;
 }
 
 // The tools whose target is a file path (toolTarget's `file_path` and
@@ -588,7 +601,12 @@ function contentSize(value: unknown): number | undefined {
 // content-block repeat carries the same id. Its `tool_result` (a later user record)
 // enriches is_error + output size. A tool_use missing sessionId/timestamp can't be
 // addressed to a session root → dropped.
-export function parseTranscriptToolCalls(jsonl: string, sinceMs = 0): ToolCallRecord[] {
+export function parseTranscriptToolCalls(
+  jsonl: string,
+  sinceMs = 0,
+  opts?: ToolCallParseOptions,
+): ToolCallRecord[] {
+  const cowork = opts?.cowork === true;
   const uses = new Map<string, ToolCallRecord>();
   const results = new Map<
     string,
@@ -620,7 +638,7 @@ export function parseTranscriptToolCalls(jsonl: string, sinceMs = 0): ToolCallRe
         const toolName = optString(block.name);
         if (toolUseId === undefined || toolName === undefined) continue;
         if (uses.has(toolUseId)) continue;
-        const target = toolTarget(toolName, block.input);
+        const target = toolTarget(toolName, block.input, cowork);
         uses.set(toolUseId, {
           sessionId,
           toolUseId,

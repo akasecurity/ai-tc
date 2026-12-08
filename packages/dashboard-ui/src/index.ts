@@ -453,6 +453,13 @@ export {
 
 // Settings views — the web twin of the `/aka:setup` wizard's editable knobs.
 export {
+  COWORK_IMPORT_DESCRIPTION,
+  COWORK_IMPORT_LABEL,
+  COWORK_IMPORT_UNAVAILABLE_NOTE,
+  CoworkImportView,
+  type CoworkImportViewProps,
+} from './settings/CoworkImportView.tsx';
+export {
   SIGHTING_SHARE_CHOICES,
   type SightingShareChoice,
   SightingSharingView,

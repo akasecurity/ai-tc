@@ -1,4 +1,5 @@
 import { PageHead } from '@akasecurity/dashboard-ui';
+import { coworkJobApplies } from '@akasecurity/local-ops';
 import {
   codingScopeExtrasAt,
   dataDir,
@@ -14,6 +15,7 @@ import {
 
 import { renderLocale } from '../../lib/render-locale.ts';
 import { renderInstant } from '../../lib/rendered-at.ts';
+import { CoworkImportPanel } from './CoworkImportPanel';
 import { SettingsClient } from './SettingsClient';
 import { SightingSharingPanel } from './SightingSharingPanel';
 import { readSyncPanel } from './sync-panel-data.ts';
@@ -44,6 +46,8 @@ export default async function SettingsPage() {
   const webChatWithheld = webChatWithholding(settingsDir(), settings);
   // Mode, answer and reason only; the credential stays on the server.
   const sightingSharing = readSightingSharing();
+  // The setting on file, and whether this machine can run its background job.
+  const coworkImport = { value: settings.coworkImport, applies: coworkJobApplies() };
   const renderedAt = renderInstant();
   // NULL ON A STANDALONE MACHINE, and then nothing is rendered at all. The
   // panel describes a relationship with a deployment: a machine without one has
@@ -85,6 +89,7 @@ export default async function SettingsPage() {
         webChatWithheld={webChatWithheld ?? undefined}
       />
       <SightingSharingPanel state={sightingSharing} />
+      <CoworkImportPanel state={coworkImport} />
       {/* BELOW the form, and the panel's own copy depends on it: a stale grant
           reads "Review it above to resume", which names the control in the
           section this sits under. */}

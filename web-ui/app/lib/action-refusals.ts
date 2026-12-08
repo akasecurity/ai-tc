@@ -69,6 +69,20 @@ export function connectionRefusal(refusal: ConnectionRefusal): string {
 /** The store could not be written at all — a fault, unlike the refusals above. */
 export const SETTINGS_WRITE_ERROR = 'Could not write settings.json.';
 
+/** A Cowork import turned on where its background job cannot run. */
+export const COWORK_IMPORT_UNAVAILABLE =
+  'The Cowork import runs on macOS once Claude Desktop has Cowork sessions on this machine.';
+
+/** The Cowork import was turned on, and its background job could not be installed. */
+export const COWORK_JOB_NOT_INSTALLED =
+  'The Cowork import is on, but its background job could not be installed. ' +
+  'Try again, or run `aka cowork enable`.';
+
+/** The Cowork import was turned off, and its background job could not be removed. */
+export const COWORK_JOB_NOT_REMOVED =
+  'The Cowork import is off, but its background job could not be removed. ' +
+  'Run `aka cowork disable` to remove it.';
+
 /**
  * A save that turned the account grant off, and then could not delete the record
  * of accounts already seen. The grant is off and the host adds nothing more, so

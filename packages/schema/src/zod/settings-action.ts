@@ -150,6 +150,26 @@ export const SetSightingShareConsentInput = z.object({
 export type SetSightingShareConsentInput = z.infer<typeof SetSightingShareConsentInput>;
 
 /**
+ * `setCoworkImport` — turn the background Claude Desktop Cowork import on or
+ * off, as `aka cowork enable` / `aka cowork disable` do.
+ */
+export const SetCoworkImportInput = z.object({
+  value: z.enum(['on', 'off']),
+});
+export type SetCoworkImportInput = z.infer<typeof SetCoworkImportInput>;
+
+/**
+ * What the Settings page shows for the Cowork import: the setting on file, and
+ * whether this machine can run its background job (macOS, with Cowork sessions
+ * present).
+ */
+export const CoworkImportToggle = z.object({
+  value: z.enum(['on', 'off']),
+  applies: z.boolean(),
+});
+export type CoworkImportToggle = z.infer<typeof CoworkImportToggle>;
+
+/**
  * `attachToControlPlane` — register this machine against an organization's
  * deployment.
  *

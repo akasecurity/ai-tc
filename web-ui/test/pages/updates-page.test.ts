@@ -52,7 +52,7 @@ vi.mock('../../app/lib/install-origin.ts', () => ({
   dashboardInstallOrigin: (): InstallOrigin => ({ moduleDir: origin.moduleDir }),
 }));
 
-const { default: UpdatesPage } = await import('../../app/(app)/updates/page.tsx');
+const { UpdatesSection: UpdatesPage } = await import('../../app/(app)/updates/UpdatesSection.tsx');
 const { UpdatesClient } = await import('../../app/(app)/updates/UpdatesClient.tsx');
 
 // Agents with a `<plugin>@<marketplace>` ref AND a host binary — the ones the

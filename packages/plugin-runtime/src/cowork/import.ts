@@ -147,7 +147,7 @@ async function runImport(
     const found = discoverCoworkSessions(root);
     const total = { sessions: 0, toolCalls: 0, findings: 0, skipped: found.skipped, unchanged: 0 };
     for (const files of found.sessions) {
-      const meta = readCoworkSessionMeta(files.metaPath);
+      const meta = files.meta ?? readCoworkSessionMeta(files.metaPath);
       if (meta === undefined || !eligible(meta, access, onboardedAt, windowStart)) {
         total.skipped += 1;
         continue;

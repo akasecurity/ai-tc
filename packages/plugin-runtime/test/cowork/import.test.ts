@@ -12,15 +12,29 @@ import { join } from 'node:path';
 
 import type { ManagedSettings, WorkspaceSettings } from '@akasecurity/schema';
 import { defaultWorkspaceSettings } from '@akasecurity/schema';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { removeTree } from '../../../../test/helpers/remove-tree.ts';
 import type { GatewayMeta } from '../../src/attached/factory.ts';
+import type * as SessionMeta from '../../src/cowork/session-meta.ts';
 import { readCoworkCursor } from '../../src/cowork/cursor.ts';
 import { COWORK_IMPORT_THROTTLE_MS, importCowork } from '../../src/cowork/import.ts';
 import { coworkRoot } from '../../src/cowork/paths.ts';
 import { setDefaultGatewayFactory, standaloneGatewayFactory } from '../../src/resolve.ts';
 import { migratedStore } from '../helpers/store-templates.ts';
+
+// Counts the session-record reads; the real reader still runs.
+const metaReads = vi.hoisted(() => [] as string[]);
+vi.mock('../../src/cowork/session-meta.ts', async (importActual) => {
+  const actual = await importActual<typeof SessionMeta>();
+  return {
+    ...actual,
+    readCoworkSessionMeta: (path: string) => {
+      metaReads.push(path);
+      return actual.readCoworkSessionMeta(path);
+    },
+  };
+});
 
 const NOW = Date.parse('2026-12-08T12:00:00.000Z');
 const DAY = 24 * 60 * 60 * 1000;
@@ -40,6 +54,7 @@ beforeEach(() => {
 
 afterEach(() => {
   removeTree(home);
+  metaReads.length = 0;
 });
 
 const line = (rec: unknown): string => `${JSON.stringify(rec)}\n`;
@@ -117,6 +132,12 @@ describe('importCowork', () => {
       skipped: 0,
       unchanged: 0,
     });
+  });
+
+  it('reads each session record once per run', async () => {
+    const { meta } = addSession('local_a', { createdAt: NOW - DAY });
+    expect(await run()).toMatchObject({ status: 'imported', sessions: 1 });
+    expect(metaReads.filter((path) => path === meta)).toHaveLength(1);
   });
 
   it('returns locked while another run holds the lock, and keeps the lock it did not create', async () => {

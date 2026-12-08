@@ -302,6 +302,39 @@ describe('installCoworkImport', () => {
       vi.restoreAllMocks();
     });
 
+    it('is cleared once launchd knows the job, as after a later login loads the plist', () => {
+      const { deps, files } = refusedOnce();
+      deps.launchctlProbe = () => ({ status: 0, stderr: '' });
+      expect(coworkImportRefused(BASE, deps)).toBe(false);
+      expect(coworkImportInstalled(BASE, deps)).toBe(true);
+      expect(files.has(REFUSED)).toBe(false);
+    });
+
+    it.each([
+      ['does not know the job', 113],
+      ['could not be asked', null],
+    ])('stands while launchd %s', (_name, status) => {
+      const { deps, files } = refusedOnce();
+      deps.launchctlProbe = () => ({ status, stderr: '' });
+      expect(coworkImportRefused(BASE, deps)).toBe(true);
+      expect(files.has(REFUSED)).toBe(true);
+    });
+
+    it('reports a refusal it could not record', () => {
+      const h = harness({
+        runLaunchctl: (args) => args[0] !== 'bootstrap',
+        writeFile: (p, data) => {
+          if (p === REFUSED) throw new Error('read-only data dir');
+          h.files.set(p, data);
+        },
+      });
+      const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+      expect(installCoworkImport(BASE, h.deps)).toBe(false);
+      expect(write.mock.calls.map((c) => String(c[0])).join('')).toContain(
+        'could not record that launchd refused the job',
+      );
+    });
+
     it('is recorded, so the job reads as not installed and as refused', () => {
       const { deps, files } = refusedOnce();
       expect(files.has(PLIST_PATH)).toBe(true);
@@ -315,7 +348,7 @@ describe('installCoworkImport', () => {
       accept();
       launchctlCalls.length = 0;
       expect(installCoworkImport(BASE, deps)).toBe(true);
-      expect(launchctlCalls.map((call) => call[0])).toEqual(['bootout', 'bootstrap']);
+      expect(launchctlCalls.map((call) => call[0])).toEqual(['print', 'bootout', 'bootstrap']);
       expect(files.has(REFUSED)).toBe(false);
       expect(coworkImportInstalled(BASE, deps)).toBe(true);
       expect(coworkImportRefused(BASE, deps)).toBe(false);
@@ -392,7 +425,7 @@ describe('installCoworkImport', () => {
     refuse = false;
     launchctlCalls.length = 0;
     expect(installCoworkImport(BASE, deps)).toBe(true);
-    expect(launchctlCalls.map((call) => call[0])).toEqual(['bootout', 'bootstrap']);
+    expect(launchctlCalls.map((call) => call[0])).toEqual(['print', 'bootout', 'bootstrap']);
   });
 
   // Control characters, built from their codes: a newline, a tab, a bell, DEL.

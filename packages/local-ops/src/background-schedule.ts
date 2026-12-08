@@ -625,7 +625,8 @@ export function installCoworkImport(base: string, deps: BackgroundScheduleDeps =
     recordRefusal(base, !loaded, deps);
     // A plist launchd refused is removed, so it does not read as an installed
     // job and the next install writes and loads it again. One that cannot be
-    // removed is reported: it would make the next install skip as current.
+    // removed is reported and left in place; the refusal recorded above makes
+    // the next install load it again rather than take it as current.
     if (!loaded) {
       const path = plistPathFor(label, deps);
       try {
@@ -662,7 +663,8 @@ function refusalPath(base: string): string {
 }
 
 // Writes or clears the refusal marker. Best-effort: a marker that cannot be
-// written leaves the next install to compare the plist as before.
+// written is reported, since the next install would then take an unchanged
+// plist as current.
 function recordRefusal(base: string, refused: boolean, deps: BackgroundScheduleDeps): void {
   const path = refusalPath(base);
   try {
@@ -673,20 +675,29 @@ function recordRefusal(base: string, refused: boolean, deps: BackgroundScheduleD
       removeFileAt(path, deps);
     }
   } catch {
-    // Nothing more to record.
+    if (refused) {
+      process.stderr.write(
+        `[aka] cowork-import: could not record that launchd refused the job at ${path}\n`,
+      );
+    }
   }
 }
 
 /**
  * Whether launchd refused the last attempt to load the Cowork import job for
- * `base`, so the job is not running even if its plist is in place. The marker
- * does not expire: if launchd later loads a left-over plist on its own (at the
- * next login), this still answers true until an install reloads the job and
- * clears it, so the job reads as missing rather than as running.
+ * `base`, so the job is not running even if its plist is in place. A recorded
+ * refusal is checked against launchd: when launchd now knows the job (it loaded
+ * a left-over plist at a later login), the marker is cleared and this answers
+ * false. A probe that cannot run leaves the refusal standing.
  */
 export function coworkImportRefused(base: string, deps: BackgroundScheduleDeps = {}): boolean {
   if ((deps.platform ?? process.platform) !== 'darwin') return false;
-  return (deps.readFile ?? defaultReadFile)(refusalPath(base)) !== null;
+  if ((deps.readFile ?? defaultReadFile)(refusalPath(base)) === null) return false;
+  const target = `${guiDomain()}/${coworkImportLabel(base)}`;
+  const answer = (deps.launchctlProbe ?? defaultLaunchctlProbe)(['print', target]);
+  if (answer.status !== 0) return true;
+  recordRefusal(base, false, deps);
+  return false;
 }
 
 /**

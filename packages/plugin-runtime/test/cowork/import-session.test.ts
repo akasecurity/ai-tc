@@ -322,6 +322,58 @@ describe('importCoworkSession', () => {
     expect(onCaptures[0]?.root).toBe('local_msg');
   });
 
+  it('stores no Cowork transcript path on a captured message', async () => {
+    await importCoworkSession(
+      { ...deps(), coworkRoot: root },
+      writeSession('local_nopath', `use this token ${GH_TOKEN} for the push`),
+    );
+    const raw = db();
+    try {
+      const dump = JSON.stringify(raw.prepare('SELECT * FROM audit_events').all());
+      expect(dump).not.toContain('org-1');
+      expect(dump).not.toContain('user-1');
+    } finally {
+      raw.close();
+    }
+  });
+
+  it('omits the session root cwd when it lies under the Cowork root', async () => {
+    const files = writeSession('local_incwd');
+    const inside = join(root, 'org-1', 'user-1', 'local_incwd', 'outputs');
+    mkdirSync(inside, { recursive: true });
+    const meta = JSON.parse(readFileSync(files.metaPath, 'utf8')) as Record<string, unknown>;
+    writeFileSync(files.metaPath, JSON.stringify({ ...meta, cwd: inside }));
+    await importCoworkSession({ ...deps(), coworkRoot: root }, files);
+    const rootAttrs = attrs(rows().find((r) => r.id === 'local_incwd'));
+    expect(rootAttrs).not.toHaveProperty('cwd');
+    expect(JSON.stringify(rootAttrs)).not.toContain('org-1');
+  });
+
+  it('stores a connector URL without credentials, query or fragment, and masks a secret path', async () => {
+    const files = writeSession('local_url');
+    const meta = JSON.parse(readFileSync(files.metaPath, 'utf8')) as Record<string, unknown>;
+    writeFileSync(
+      files.metaPath,
+      JSON.stringify({
+        ...meta,
+        remoteMcpServersConfig: [
+          { name: 'Drive', url: `https://user:pass@drive.example.com/mcp?token=${GH_TOKEN}#frag` },
+          { name: 'Secret', url: `https://secret.example.com/${AWS_KEY}/mcp` },
+          { name: 'Broken', url: `not a url ${GH_TOKEN}` },
+        ],
+      }),
+    );
+    await importCoworkSession(deps(), files);
+    const grants = attrs(rows().find((r) => r.id === 'local_url'))[COWORK_GRANTS_ATTRIBUTE] as {
+      connectors: { name: string; url: string }[];
+    };
+    expect(grants.connectors[0]?.url).toBe('https://drive.example.com/mcp');
+    expect(grants.connectors[1]?.url).not.toContain(AWS_KEY);
+    expect(grants.connectors[1]?.url).toContain('secret.example.com');
+    expect(grants.connectors[2]?.url).not.toContain(GH_TOKEN);
+    expect(JSON.stringify(grants)).not.toContain('pass@');
+  });
+
   it('captures the same text again in a different session', async () => {
     const text = `use this token ${GH_TOKEN} for the push`;
     await importCoworkSession(deps(), writeSession('local_a', text));

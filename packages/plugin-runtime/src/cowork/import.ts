@@ -116,6 +116,7 @@ async function runImport(
       gateway,
       runtime,
       dataDir: opts.dataDir,
+      coworkRoot: root,
       ruleVersions: await policyRuleVersions(gateway),
       now,
     };

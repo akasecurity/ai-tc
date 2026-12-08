@@ -1,4 +1,5 @@
 import { closeSync, openSync, readSync } from 'node:fs';
+import { isAbsolute, relative, resolve } from 'node:path';
 
 import type { DataGateway, PluginRuntime, SessionCommand } from '@akasecurity/plugin-sdk';
 import {
@@ -6,6 +7,7 @@ import {
   providerFromModelId,
   resolveInventoryContext,
   resolveRepoNwo,
+  scanText,
   scopeKeyMemo,
   sessionCommitEvents,
   sessionRootScopeKey,
@@ -60,6 +62,8 @@ export interface CoworkImportDeps {
   gateway: DataGateway;
   runtime: PluginRuntime;
   dataDir: string;
+  /** The Cowork session directory; a working directory inside it is not recorded. */
+  coworkRoot?: string | undefined;
   /** Installed pack version per rule id, so a finding cites the version that fired. */
   ruleVersions?: Record<string, string> | undefined;
   /** Clock for the grants' `observedAt`. */
@@ -128,7 +132,15 @@ export async function importCoworkSession(
   const result: CoworkSessionResult = { ...EMPTY };
   try {
     const assistants = usage.filter((r): r is AssistantUsageRecord => r.kind === 'assistant');
-    const provider = await writeRoot(deps.gateway, sessionId, meta, audit.init, assistants, stamp);
+    const provider = await writeRoot(
+      deps.gateway,
+      sessionId,
+      meta,
+      audit.init,
+      assistants,
+      stamp,
+      deps.coworkRoot,
+    );
 
     result.llmCalls = await writeLlmCalls(
       deps.gateway,
@@ -162,10 +174,7 @@ export async function importCoworkSession(
           sourceTool: SOURCE_TOOL.ClaudeDesktop,
           text: message.text,
           occurredAt: message.occurredAt,
-          metadata: {
-            sessionId,
-            ...(message.filePath !== '' ? { filePath: message.filePath } : {}),
-          },
+          metadata: { sessionId },
           ...(scopeKey !== undefined ? { scopeKey } : {}),
         },
         { persist: 'with-findings' },
@@ -291,6 +300,7 @@ async function writeRoot(
   init: CoworkAuditInit | undefined,
   assistants: readonly AssistantUsageRecord[],
   stamp: (repoKey: string | undefined) => string | undefined,
+  sessionsRoot: string | undefined,
 ): Promise<string> {
   const first = assistants[0];
   const cwd = meta.cwd === undefined ? undefined : toHostPath(meta.cwd, meta);
@@ -314,7 +324,7 @@ async function writeRoot(
   attributes.provider = heuristic;
   attributes.harness = harnessFromTool(SOURCE_TOOL.ClaudeDesktop);
   if (meta.cliSessionId !== undefined) attributes.cli_session_id = meta.cliSessionId;
-  if (cwd !== undefined) attributes.cwd = cwd;
+  if (cwd !== undefined && !isUnder(sessionsRoot, cwd)) attributes.cwd = cwd;
   const hostName = ctx.host?.attributes.host_name;
   if (typeof hostName === 'string') attributes.host = hostName;
   if (ctx.project) attributes.project = ctx.project.name;
@@ -462,6 +472,28 @@ function commitEvents(
   }
 }
 
+// Whether `path` equals or sits inside `dir`; false when no `dir` is given.
+function isUnder(dir: string | undefined, path: string): boolean {
+  if (dir === undefined) return false;
+  const rel = relative(resolve(dir), resolve(path));
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+
+// A connector URL as stored: credentials, query and fragment dropped, then
+// masked like a tool-call target. An unparseable URL is masked as it stands.
+function maskedConnectorUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    parsed.username = '';
+    parsed.password = '';
+    parsed.search = '';
+    parsed.hash = '';
+    return scanText(parsed.toString()).masked;
+  } catch {
+    return scanText(url).masked;
+  }
+}
+
 // The session's grants: named fields of its session record and audit init.
 function buildGrants(
   meta: CoworkSessionMeta,
@@ -471,7 +503,7 @@ function buildGrants(
   const grants: CoworkGrants = {
     folders: [...meta.folders],
     connectors: meta.connectors.map((c) =>
-      c.url === undefined ? { name: c.name } : { name: c.name, url: c.url },
+      c.url === undefined ? { name: c.name } : { name: c.name, url: maskedConnectorUrl(c.url) },
     ),
     allowedDomains: [...meta.allowedDomains],
     tools: [...(init?.tools ?? [])],

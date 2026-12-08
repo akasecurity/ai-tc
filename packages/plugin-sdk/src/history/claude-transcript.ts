@@ -218,6 +218,18 @@ function traceAccount(
   if (id !== undefined && Number.isFinite(t)) trace.marks.push({ kind: 'record', id, t });
 }
 
+export interface UsageParseOptions {
+  keyUserTurns?: boolean;
+  seedPromptId?: string | undefined;
+}
+
+function isToolResultOnly(message: unknown): boolean {
+  if (!isRecord(message) || !Array.isArray(message.content) || message.content.length === 0) {
+    return false;
+  }
+  return message.content.every((b) => isRecord(b) && b.type === 'tool_result');
+}
+
 // Parse one transcript file's contents into usage-relevant records. Like
 // `parseTranscript`, malformed lines are skipped, never thrown. Yields ONE
 // `AssistantUsageRecord` per usage-bearing assistant *message* (collapsed by
@@ -232,12 +244,19 @@ function traceAccount(
 //
 // With `trace`, the parse also fills it (see UsageAccountTrace); the records it
 // returns are the same either way.
+//
+// With `opts.keyUserTurns`, a user record that carries no `promptId` still joins the
+// run key: a prompt is keyed by its own `uuid`, and a tool-result record continues the
+// turn in effect (`opts.seedPromptId` when none has started in this chunk). Without it,
+// such a record is dropped.
 export function parseTranscriptUsage(
   jsonl: string,
   sinceMs = 0,
   trace?: UsageAccountTrace,
+  opts?: UsageParseOptions,
 ): UsageRecord[] {
   const out: UsageRecord[] = [];
+  let turnKey = opts?.seedPromptId;
   let cursor = trace?.base ?? 0;
   for (const line of jsonl.split('\n')) {
     const offset = cursor;
@@ -260,10 +279,14 @@ export function parseTranscriptUsage(
 
     if (rec.type === 'user') {
       const uuid = optString(rec.uuid);
-      const promptId = optString(rec.promptId);
+      let promptId = optString(rec.promptId);
+      if (promptId === undefined && opts?.keyUserTurns === true && uuid !== undefined) {
+        promptId = isToolResultOnly(rec.message) ? turnKey : uuid;
+      }
       // Both ids are required for the run_key join — a user record missing
       // either can't contribute, so drop it.
       if (uuid === undefined || promptId === undefined) continue;
+      turnKey = promptId;
       out.push({ kind: 'user', uuid, promptId });
       continue;
     }

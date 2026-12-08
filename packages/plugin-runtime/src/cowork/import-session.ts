@@ -109,7 +109,10 @@ export async function importCoworkSession(
   const seedPromptId =
     transcript.from === cursor.transcriptOffset ? cursor.lastPromptId : undefined;
 
-  const usage = parseTranscriptUsage(transcript.chunk);
+  const usage = parseTranscriptUsage(transcript.chunk, 0, undefined, {
+    keyUserTurns: true,
+    seedPromptId,
+  });
   const toolCalls = parseTranscriptToolCalls(transcript.chunk);
   const messages = parseTranscript(transcript.chunk, 0, Infinity, files.transcriptPath ?? '');
 
@@ -342,7 +345,8 @@ function rootStartedAt(meta: CoworkSessionMeta, first: AssistantUsageRecord | un
 }
 
 // The run key of a reply or tool call: the prompt id of its parent user
-// record, else the prompt carried from an earlier pass.
+// record (its uuid when the record carries none), else the prompt carried
+// from an earlier pass.
 function runKeyOf(
   usage: readonly UsageRecord[],
   seedPromptId: string | undefined,

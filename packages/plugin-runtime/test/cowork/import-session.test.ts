@@ -346,6 +346,73 @@ describe('importCoworkSession', () => {
     expect(counts()).toEqual(before);
   });
 
+  it('keys each user turn when the transcript carries no prompt ids', async () => {
+    const files = writeSession('local_nokey');
+    const noKeyUser = (uuid: string, content: unknown, ts: string): string =>
+      line({
+        type: 'user',
+        sessionId: 'cli-inner',
+        uuid,
+        entrypoint: 'local-agent',
+        cwd: work,
+        timestamp: ts,
+        message: { role: 'user', content },
+      });
+    const reply = (n: number, parentUuid: string, ts: string): string =>
+      line({
+        type: 'assistant',
+        sessionId: 'cli-inner',
+        uuid: `na${String(n)}`,
+        parentUuid,
+        entrypoint: 'local-agent',
+        cwd: work,
+        timestamp: ts,
+        message: {
+          id: `msg_nk${String(n)}`,
+          role: 'assistant',
+          model: 'claude-sonnet-4-5',
+          usage: { input_tokens: 10 * n, output_tokens: 5 * n },
+          content: [{ type: 'text', text: 'ok' }],
+        },
+      });
+    const first = [
+      noKeyUser('nu1', 'first question', '2026-12-02T10:00:00.000Z'),
+      reply(1, 'nu1', '2026-12-02T10:00:05.000Z'),
+      noKeyUser(
+        'nr1',
+        [{ type: 'tool_result', tool_use_id: 'toolu_x', content: 'ok' }],
+        '2026-12-02T10:00:06.000Z',
+      ),
+      reply(2, 'nr1', '2026-12-02T10:00:10.000Z'),
+    ].join('');
+    const second = [
+      noKeyUser('nu2', 'second question', '2026-12-02T10:01:00.000Z'),
+      reply(3, 'nu2', '2026-12-02T10:01:05.000Z'),
+    ].join('');
+    if (files.transcriptPath === undefined) throw new Error('fixture has no transcript');
+    writeFileSync(files.transcriptPath, first);
+
+    const runKeys = (): (string | undefined)[] =>
+      rows()
+        .filter((r) => r.event_type === 'llm_call')
+        .map((r) => attrs(r).run_key as string | undefined);
+
+    await importCoworkSession(deps(), files);
+    expect(runKeys()).toEqual(['nu1', 'nu1']);
+
+    // A tail with a new prompt starts a new turn; a re-import changes nothing.
+    appendFileSync(files.transcriptPath, second);
+    await importCoworkSession(deps(), files);
+    const keys = runKeys();
+    expect(keys.toSorted()).toEqual(['nu1', 'nu1', 'nu2']);
+    expect(new Set(keys).size).toBe(2);
+    const before = counts();
+    writeCoworkCursor(dataDir, 'local_nokey', { transcriptOffset: 0, auditOffset: 0 });
+    await importCoworkSession(deps(), files);
+    expect(counts()).toEqual(before);
+    expect(runKeys().toSorted()).toEqual(['nu1', 'nu1', 'nu2']);
+  });
+
   it('resumes after a partial trailing line', async () => {
     const files = writeSession('local_partial');
     const path = files.transcriptPath ?? '';

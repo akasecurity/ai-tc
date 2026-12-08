@@ -79,6 +79,13 @@ export interface CoworkDisableResult {
  * Removes the job, then writes `coworkImport: 'off'` under the settings lock.
  * The write runs even when the removal failed. Never throws: each step's
  * failure is returned.
+ *
+ * The two steps are not transactional, and neither is undone when the other
+ * fails. A removal that failed before a successful write leaves the setting
+ * 'off' with the job still installed; its next scheduled run finds the import
+ * off and removes itself. A write that failed after a successful removal leaves
+ * the setting 'on' with no job, which the Settings page shows as the job
+ * missing, beside a reinstall.
  */
 export function disableCoworkImport(
   base: string,

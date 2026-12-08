@@ -388,15 +388,22 @@ function removePlist(path: string, deps: BackgroundScheduleDeps): void {
  * Remove a LaunchAgent's plist, then boot it out. The plist goes first because
  * the caller may be the job itself, which the bootout ends; a plist left behind
  * would load the job again at the next login. The bootout runs even when the
- * plist cannot be removed.
+ * plist cannot be removed. Returns false when the plist could not be removed or
+ * the job is still loaded after the bootout: a refused bootout is checked with
+ * `launchctl print`, which fails for a job that was not loaded at all.
  */
-function unloadLaunchAgent(label: string, deps: BackgroundScheduleDeps): void {
+function unloadLaunchAgent(label: string, deps: BackgroundScheduleDeps): boolean {
   const path = plistPathFor(label, deps);
+  const launchctl = deps.runLaunchctl ?? defaultRunLaunchctl;
+  const target = `${guiDomain()}/${label}`;
+  let removed = true;
   try {
     removePlist(path, deps);
-  } finally {
-    (deps.runLaunchctl ?? defaultRunLaunchctl)(['bootout', `${guiDomain()}/${label}`]);
+  } catch {
+    removed = false;
   }
+  const unloaded = launchctl(['bootout', target]) || !launchctl(['print', target]);
+  return removed && unloaded;
 }
 
 /**
@@ -583,15 +590,14 @@ function hasControlCharacter(value: string): boolean {
 
 /**
  * Remove the Cowork import LaunchAgent for `base`, macOS only. Touches only this
- * job's label and plist; the sync job is left alone. Returns false when a step
- * threw (the plist could not be removed, for one); true otherwise, including off
- * macOS, where there is no job.
+ * job's label and plist; the sync job is left alone. Returns false when the
+ * plist could not be removed or launchd refused to boot out a loaded job; true
+ * otherwise, including off macOS, where there is no job.
  */
 export function uninstallCoworkImport(base: string, deps: BackgroundScheduleDeps = {}): boolean {
   try {
     if ((deps.platform ?? process.platform) !== 'darwin') return true;
-    unloadLaunchAgent(coworkImportLabel(base), deps);
-    return true;
+    return unloadLaunchAgent(coworkImportLabel(base), deps);
   } catch {
     return false;
   }

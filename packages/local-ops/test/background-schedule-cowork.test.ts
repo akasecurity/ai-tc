@@ -471,6 +471,42 @@ describe('uninstallCoworkImport', () => {
     expect(uninstallCoworkImport(BASE, { ...deps, platform: 'linux' })).toBe(true);
   });
 
+  it('reports a bootout launchd refused while the job is still loaded', () => {
+    const { deps, files, launchctlCalls } = harness();
+    installCoworkImport(BASE, deps);
+    launchctlCalls.length = 0;
+    deps.runLaunchctl = (args) => {
+      launchctlCalls.push(args);
+      return args[0] !== 'bootout';
+    };
+    expect(uninstallCoworkImport(BASE, deps)).toBe(false);
+    expect(files.has(PLIST_PATH)).toBe(false);
+    expect(launchctlCalls).toEqual([
+      ['bootout', `${DOMAIN}/${LABEL}`],
+      ['print', `${DOMAIN}/${LABEL}`],
+    ]);
+  });
+
+  it('reports success when the bootout fails because nothing was loaded', () => {
+    const { deps, launchctlCalls } = harness({
+      runLaunchctl: (args) => {
+        launchctlCalls.push(args);
+        return false;
+      },
+    });
+    expect(uninstallCoworkImport(BASE, deps)).toBe(true);
+    expect(launchctlCalls.map((call) => call[0])).toEqual(['bootout', 'print']);
+  });
+
+  it('reports a plist it could not remove even when the bootout succeeded', () => {
+    const { deps } = harness({
+      removeFile: () => {
+        throw new Error('read-only');
+      },
+    });
+    expect(uninstallCoworkImport(BASE, deps)).toBe(false);
+  });
+
   it.each(['linux', 'win32'] as const)('does nothing on %s', (platform) => {
     const { deps, files, launchctlCalls } = harness({ platform });
     files.set(PLIST_PATH, 'stale');

@@ -300,6 +300,22 @@ describe('importCowork', () => {
     });
   });
 
+  it('leaves a lock taken over during its run to the run that took it', async () => {
+    addSession('local_a', { createdAt: NOW - DAY });
+    const lock = join(dataDir, 'cowork-import.lock');
+    const stealer = JSON.stringify({ pid: 1, at: NOW, token: 'another-run' });
+    const restore = setDefaultGatewayFactory((config, meta) => {
+      writeFileSync(lock, stealer);
+      return standaloneGatewayFactory(config, meta);
+    });
+    try {
+      expect(await run()).toMatchObject({ status: 'imported' });
+    } finally {
+      restore();
+    }
+    expect(readFileSync(lock, 'utf8')).toBe(stealer);
+  });
+
   it('passes the caller build identity to the gateway resolver', async () => {
     addSession('local_a', { createdAt: NOW - DAY });
     const seen: (GatewayMeta | undefined)[] = [];

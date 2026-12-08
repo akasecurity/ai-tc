@@ -40,5 +40,5 @@ export {
   migrateLegacyLayout,
   settingsDir,
 } from './local-layout.ts';
-export { DATA_DIR_MODE, DATA_FILE_MODE, writeOwnerOnlyFileSync } from './paths.ts';
+export { DATA_DIR_MODE, DATA_FILE_MODE } from './paths.ts';
 export { mintPointer, mintPointerWith } from './vault/crypto.ts';

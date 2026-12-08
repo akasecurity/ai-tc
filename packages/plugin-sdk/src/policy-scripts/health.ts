@@ -1,7 +1,6 @@
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { writeOwnerOnlyFileSync } from '@akasecurity/persistence/sqlite-free';
 import { POLICY_SCRIPT_LIMITS } from '@akasecurity/schema';
 
 const FILE = 'policy-script-health.json';
@@ -76,7 +75,9 @@ export function openScriptHealth(dir: string | undefined): ScriptHealth {
       if (file === undefined || !changed) return;
       try {
         mkdirSync(dirname(file), { recursive: true });
-        writeOwnerOnlyFileSync(file, JSON.stringify(Object.fromEntries(entries)));
+        const staging = `${file}.${String(process.pid)}.tmp`;
+        writeFileSync(staging, JSON.stringify(Object.fromEntries(entries)));
+        renameSync(staging, file);
         changed = false;
       } catch {
         // A count that cannot be kept only means the next hook starts from what it read.

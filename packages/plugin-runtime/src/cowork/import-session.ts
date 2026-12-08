@@ -1,5 +1,5 @@
 import { closeSync, openSync, readSync } from 'node:fs';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import type { DataGateway, PluginRuntime, SessionCommand } from '@akasecurity/plugin-sdk';
 import {
@@ -165,8 +165,13 @@ export async function importCoworkSession(
     );
 
     const ruleVersions = deps.ruleVersions ?? (await policyRuleVersions(deps.gateway));
-    const calls = buildToolCalls(sessionId, toolCalls, usage, seedPromptId, ruleVersions, (tc) =>
-      stamp(hostCallKey(tc, host, scopeKeyOf)),
+    const calls = buildToolCalls(
+      sessionId,
+      toolCalls.map((tc) => withCoworkTarget(tc, deps.coworkRoot, sessionDirOf(files))),
+      usage,
+      seedPromptId,
+      ruleVersions,
+      (tc) => stamp(hostCallKey(tc, host, scopeKeyOf)),
     );
     if (calls.length > 0) await deps.gateway.recordToolCalls(calls);
     result.toolCalls = calls.length;
@@ -539,6 +544,27 @@ function buildToolCalls(
       ruleVersions,
     }),
   );
+}
+
+// The directory Cowork keeps one session's files in, beside its record.
+function sessionDirOf(files: CoworkSessionFiles): string {
+  return join(dirname(files.metaPath), files.localId);
+}
+
+// A tool call whose target is a path under the Cowork root, with that target
+// made relative to the session's own directory, or dropped when it lies
+// elsewhere under the root. Any other call is returned unchanged.
+function withCoworkTarget(
+  tc: ToolCallRecord,
+  root: string | undefined,
+  sessionDir: string,
+): ToolCallRecord {
+  const target = tc.target;
+  if (root === undefined || target === undefined || !isAbsolute(target)) return tc;
+  if (!isUnder(root, target)) return tc;
+  if (!isUnder(sessionDir, target)) return { ...tc, target: undefined };
+  const rel = relative(resolve(sessionDir), resolve(target));
+  return { ...tc, target: rel === '' ? '.' : rel };
 }
 
 // The commits the session's shell commands made, read from each command's

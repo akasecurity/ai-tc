@@ -322,11 +322,34 @@ describe('importCoworkSession', () => {
     expect(onCaptures[0]?.root).toBe('local_msg');
   });
 
-  it('stores no Cowork transcript path on a captured message', async () => {
-    await importCoworkSession(
-      { ...deps(), coworkRoot: root },
-      writeSession('local_nopath', `use this token ${GH_TOKEN} for the push`),
+  it('stores no Cowork transcript path on a captured message or a tool-call target', async () => {
+    const files = writeSession('local_nopath', `use this token ${GH_TOKEN} for the push`);
+    const userDir = join(root, 'org-1', 'user-1');
+    appendFileSync(
+      files.transcriptPath ?? '',
+      assistantToolUse(
+        7,
+        'Write',
+        { file_path: join(userDir, 'local_nopath', 'outputs', 'a.md'), content: 'x' },
+        '2026-12-01T10:07:00.000Z',
+      ) +
+        toolResult(7, '2026-12-01T10:07:10.000Z') +
+        assistantToolUse(
+          8,
+          'Write',
+          { file_path: join(userDir, 'local_other', 'b.md'), content: 'x' },
+          '2026-12-01T10:08:00.000Z',
+        ) +
+        toolResult(8, '2026-12-01T10:08:10.000Z'),
     );
+    await importCoworkSession({ ...deps(), coworkRoot: root }, files);
+    const writes = rows()
+      .filter((r) => r.event_type === 'tool_call')
+      .map(attrs);
+    expect(writes.find((a) => a.tool_use_id === 'toolu_7')?.target).toBe(join('outputs', 'a.md'));
+    const other = writes.find((a) => a.tool_use_id === 'toolu_8');
+    expect(other).toBeDefined();
+    expect(other).not.toHaveProperty('target');
     const raw = db();
     try {
       const dump = JSON.stringify(raw.prepare('SELECT * FROM audit_events').all());

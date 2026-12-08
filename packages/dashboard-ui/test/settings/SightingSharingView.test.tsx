@@ -48,7 +48,7 @@ describe('SightingSharingView', () => {
     const html = render(state());
     expect(html).toContain('data-slot="sighting-share-scope"');
     expect(SIGHTING_SHARE_SCOPE_NOTE).toBe(
-      'This setting covers credential sightings only. What else an attached machine sends is set out under Connection and Unsent activity above.',
+      'This setting covers credential sightings only. What else an attached machine sends is set out under Connection › Deployment and Data & consent › Unsent activity.',
     );
     expect(SIGHTING_SHARE_SCOPE_NOTE).toContain(CONNECTION_SECTION_LABEL);
     expect(SIGHTING_SHARE_SCOPE_NOTE).toContain(HISTORY_SYNC_SECTION_LABEL);

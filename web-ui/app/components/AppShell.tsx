@@ -1,6 +1,6 @@
 'use client';
 
-import type { IconComponent } from '@akasecurity/dashboard-ui';
+import { type IconComponent, UnsavedSettingsGuard } from '@akasecurity/dashboard-ui';
 import { ThemeToggle } from '@akasecurity/dashboard-ui/theme/toggle';
 import { cn, TONE_SOFT } from '@akasecurity/ui-kit';
 import Link from 'next/link';
@@ -18,7 +18,6 @@ import {
   ListIcon,
   LockIcon,
   PolicyIcon,
-  RefreshIcon,
   SearchIcon,
   SettingsIcon,
   ShieldCheckIcon,
@@ -50,7 +49,6 @@ const NAV: NavItem[] = [
   { label: 'Allow rules', icon: CheckCircleIcon, href: '/allow-rules' },
   { label: 'Vault', icon: LockIcon, href: '/vault' },
   { label: 'Scan', icon: SearchIcon, href: '/scan' },
-  { label: 'Updates', icon: RefreshIcon, href: '/updates' },
   { label: 'Settings', icon: SettingsIcon, href: '/settings' },
 ];
 
@@ -58,6 +56,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   return (
     <div className="flex h-screen overflow-hidden bg-canvas">
+      {/* Above the routed page, so a link or a Back or Forward that would
+          unmount the settings form can still be held while it has unsaved answers. */}
+      <UnsavedSettingsGuard />
       <Sidebar pathname={pathname} />
       <div className="relative flex min-w-0 flex-1 flex-col">
         <NavigationProgressBar />
@@ -142,7 +143,10 @@ function NavRow({ item, active }: { item: NavItem; active: boolean }) {
 function TopBar() {
   return (
     <header className="flex items-center gap-4 border-b border-border bg-surface px-6 h-16">
-      <div className="ml-auto flex items-center gap-2">
+      {/* A page may place its own trail and status here (Settings does). */}
+      <div id="app-topbar-start" className="flex min-w-0 items-center gap-2" />
+      <div className="ml-auto flex items-center gap-3">
+        <div id="app-topbar-end" className="flex items-center gap-3" />
         <ThemeToggle />
       </div>
     </header>

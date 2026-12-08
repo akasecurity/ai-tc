@@ -123,7 +123,9 @@ export function SyncPanel({
             // and an unhandled rejection inside a transition takes the whole
             // page to the error boundary, losing the settings form's unsaved
             // answers for a fault a retry would clear.
-            setStartError('The request could not be sent — check your connection and try again.');
+            setStartError(
+              'The request could not be sent — check that the dashboard is still running and try again.',
+            );
             setAwaitingStart(false);
           }
         });

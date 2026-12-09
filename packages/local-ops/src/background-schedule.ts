@@ -179,6 +179,10 @@ function guiDomain(): string {
  * binary moved, `--home` changed — is rewritten and the running job is
  * bounced so it picks up the new ProgramArguments; launchctl does not reload
  * a loaded job's argv from a plist it was never told changed.
+ *
+ * Returns false when the job could not be scheduled (launchd refused it, or a
+ * step threw), so the caller can say so; true when it is loaded, was already
+ * current, or this platform has no job to schedule.
  */
 /**
  * What starting a drain pass by hand could not do.
@@ -289,36 +293,39 @@ export function triggerHistorySyncRun(
   }
 }
 
-export function installBackgroundSync(base: string, deps: BackgroundScheduleDeps = {}): void {
+export function installBackgroundSync(base: string, deps: BackgroundScheduleDeps = {}): boolean {
   try {
-    if ((deps.platform ?? process.platform) !== 'darwin') return;
+    if ((deps.platform ?? process.platform) !== 'darwin') return true;
     const reinvoke = (deps.reinvoke ?? reinvokeArgv)('sync-history', ['--run', '--home', base]);
     // Plain-node with no resolvable entry script (see self-exec.ts) — nothing
     // to schedule a re-invocation of.
-    if (reinvoke === null) return;
+    if (reinvoke === null) return true;
 
     const label = backgroundSyncLabel(base);
-    loadLaunchAgent(
+    return loadLaunchAgent(
       label,
       renderPlist(label, [reinvoke.command, ...reinvoke.args]),
       'background-sync',
       deps,
     );
   } catch {
-    // Best-effort — see the doc comment above.
+    // Best-effort — see the doc comment above. Nothing was scheduled.
+    return false;
   }
 }
 
 /**
  * Write a LaunchAgent plist and (re)load it. Shared by every scheduled job, so
- * each gets the same idempotency and reload behaviour.
+ * each gets the same idempotency and reload behaviour. Returns false when
+ * launchd refused the bootstrap, and true when it loaded the job or the plist
+ * was already current.
  */
 function loadLaunchAgent(
   label: string,
   content: string,
   jobName: string,
   deps: BackgroundScheduleDeps,
-): void {
+): boolean {
   const path = plistPathFor(label, deps);
   // Content-based idempotency: a plist byte-identical to what would be
   // written is left alone and launchctl is not re-invoked. This can only
@@ -327,7 +334,7 @@ function loadLaunchAgent(
   // hand, or any future path that unloads without removing the file) is not
   // re-bootstrapped by a later re-attach until something else changes the
   // plist. Self-healing at next login, when launchd re-reads the directory.
-  if ((deps.readFile ?? defaultReadFile)(path) === content) return;
+  if ((deps.readFile ?? defaultReadFile)(path) === content) return true;
 
   (
     deps.mkdir ??
@@ -354,9 +361,20 @@ function loadLaunchAgent(
   // failure (a malformed plist, launchd's own "Bootstrap failed: 5:
   // Input/output error") leaves the machine with no scheduler and this is
   // the only signal available to say so.
+  // A refused plist is removed: left in place, it would match the next
+  // attempt's content and short-circuit the check above, so every later
+  // install would report a job that launchd never loaded.
   if (!launchctl(['bootstrap', domain, path])) {
     process.stderr.write(`[aka] ${jobName}: launchctl bootstrap failed for ${label}\n`);
+    (
+      deps.removeFile ??
+      ((p: string) => {
+        rmSync(p, { force: true });
+      })
+    )(path);
+    return false;
   }
+  return true;
 }
 
 /** Boot out a LaunchAgent and remove its plist. */

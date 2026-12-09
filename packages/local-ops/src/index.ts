@@ -1,11 +1,14 @@
 export type { ApplyMode, ApplyResult } from './apply.ts';
 export { applyCliUpdate, applyPluginUpdate, installAgentPlugin } from './apply.ts';
-export type { BackgroundScheduleDeps } from './background-schedule.ts';
+export type { BackgroundScheduleDeps, LaunchctlAnswer } from './background-schedule.ts';
 export {
+  akaCommandReinvocation,
   BACKGROUND_SYNC_INTERVAL_SECONDS,
   backgroundSyncLabel,
   COWORK_IMPORT_INTERVAL_SECONDS,
+  coworkImportInstalled,
   coworkImportLabel,
+  coworkImportRefused,
   installBackgroundSync,
   installCoworkImport,
   renderPlist,
@@ -19,6 +22,27 @@ export { claudeAvailable, installClaudePlugin, updateClaudePlugin } from './clau
 export type { CliPluginBin, CliPluginManager } from './cli-plugin-manager.ts';
 export { createCliPluginManager, hostCliVersion, versionTokenFrom } from './cli-plugin-manager.ts';
 export { codexAvailable, installCodexPlugin, updateCodexPlugin } from './codex-plugin.ts';
+export type { CoworkRunResult } from './cowork-last-run.ts';
+export {
+  COWORK_LAST_RUN_FILE,
+  coworkLastRunOf,
+  readCoworkLastRun,
+  writeCoworkLastRun,
+} from './cowork-last-run.ts';
+export type {
+  CoworkDisableResult,
+  CoworkJobInstall,
+  CoworkStepFailure,
+  CoworkToggleDeps,
+} from './cowork-toggle.ts';
+export {
+  coworkJobApplies,
+  coworkJobBase,
+  coworkJobInstalled,
+  coworkJobRefused,
+  disableCoworkImport,
+  enableCoworkImport,
+} from './cowork-toggle.ts';
 export type { EgressRecordResult } from './egress-record.ts';
 export { recordProjectEgress } from './egress-record.ts';
 export type { EnrollmentDeps, ScopedAttachment, ScopeEdit } from './enrollment.ts';

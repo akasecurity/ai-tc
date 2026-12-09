@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 
-import { COWORK_GRANTS_ATTRIBUTE } from '@akasecurity/schema';
+import { COWORK_GRANTS_ATTRIBUTE, HARNESS } from '@akasecurity/schema';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { SqliteActivityRepository } from '../../src/repositories/activity.ts';
@@ -16,14 +16,20 @@ beforeEach(() => {
   raw = store.openRaw();
 });
 
-function insertSession(id: string, attributes: Record<string, unknown>): void {
+function insertSession(
+  id: string,
+  attributes: Record<string, unknown>,
+  content: string | null = 'Cowork session',
+): void {
   raw
     .prepare(
       `INSERT INTO audit_events (id, event_type, started_at, content, attributes)
-       VALUES (?, 'session', ?, 'Cowork session', ?)`,
+       VALUES (?, 'session', ?, ?, ?)`,
     )
-    .run(id, NOW - 60_000, JSON.stringify(attributes));
+    .run(id, NOW - 60_000, content, JSON.stringify(attributes));
 }
+
+const COWORK = { harness: HARNESS.ClaudeDesktop, harness_interface: 'cowork' };
 
 const GRANTS = {
   folders: ['/Users/dev/notes'],
@@ -39,17 +45,17 @@ const GRANTS = {
 
 describe('getSession cowork grants', () => {
   it('maps valid grants onto the session', async () => {
-    insertSession('cw-1', { harness: 'cowork', [COWORK_GRANTS_ATTRIBUTE]: GRANTS });
+    insertSession('cw-1', { ...COWORK, [COWORK_GRANTS_ATTRIBUTE]: GRANTS });
     const session = await new SqliteActivityRepository(raw, () => NOW).getSession('cw-1');
     expect(session?.coworkGrants).toEqual(GRANTS);
   });
 
   it('leaves the field absent for malformed grants without throwing', async () => {
     insertSession('cw-2', {
-      harness: 'cowork',
+      ...COWORK,
       [COWORK_GRANTS_ATTRIBUTE]: { ...GRANTS, accountEmail: 'a@b.c' },
     });
-    insertSession('cw-3', { harness: 'cowork', [COWORK_GRANTS_ATTRIBUTE]: 'nope' });
+    insertSession('cw-3', { ...COWORK, [COWORK_GRANTS_ATTRIBUTE]: 'nope' });
     const repo = new SqliteActivityRepository(raw, () => NOW);
     expect((await repo.getSession('cw-2'))?.coworkGrants).toBeUndefined();
     expect((await repo.getSession('cw-3'))?.coworkGrants).toBeUndefined();
@@ -60,5 +66,31 @@ describe('getSession cowork grants', () => {
     const session = await new SqliteActivityRepository(raw, () => NOW).getSession('plain');
     expect(session).not.toBeNull();
     expect(session?.coworkGrants).toBeUndefined();
+  });
+});
+
+describe('Cowork session title', () => {
+  const titled = { ...GRANTS, title: 'Quarterly notes' };
+
+  it('reads the grants title when the session root has none', async () => {
+    insertSession('local_t1', { ...COWORK, [COWORK_GRANTS_ATTRIBUTE]: titled }, null);
+    const repo = new SqliteActivityRepository(raw, () => NOW);
+    expect((await repo.getSession('local_t1'))?.title).toBe('Quarterly notes');
+    const listed = await repo.listSessions({ limit: 50 });
+    expect(listed.items.find((s) => s.id === 'local_t1')?.title).toBe('Quarterly notes');
+  });
+
+  it('keeps the root title when there is one', async () => {
+    insertSession('local_t2', { ...COWORK, [COWORK_GRANTS_ATTRIBUTE]: titled }, 'Root title');
+    const repo = new SqliteActivityRepository(raw, () => NOW);
+    expect((await repo.getSession('local_t2'))?.title).toBe('Root title');
+    const listed = await repo.listSessions({ limit: 50 });
+    expect(listed.items.find((s) => s.id === 'local_t2')?.title).toBe('Root title');
+  });
+
+  it('falls back as before when the grants carry no title', async () => {
+    insertSession('local_t3', { ...COWORK, [COWORK_GRANTS_ATTRIBUTE]: GRANTS }, null);
+    const repo = new SqliteActivityRepository(raw, () => NOW);
+    expect((await repo.getSession('local_t3'))?.title).toBe('Session local_t3');
   });
 });

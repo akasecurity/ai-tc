@@ -13,14 +13,17 @@ import {
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { removeTree, removeTrees } from '../../../test/helpers/remove-tree.ts';
 import type { BackgroundScheduleDeps } from '../src/background-schedule.ts';
 import {
+  akaCommandReinvocation,
   backgroundSyncLabel,
   COWORK_IMPORT_INTERVAL_SECONDS,
+  coworkImportInstalled,
   coworkImportLabel,
+  coworkImportRefused,
   installBackgroundSync,
   installCoworkImport,
   shQuote,
@@ -59,6 +62,11 @@ function harness(overrides: Partial<BackgroundScheduleDeps> = {}) {
     runLaunchctl: (args) => {
       launchctlCalls.push(args);
       return true;
+    },
+    // launchd answers that it does not know the job, unless a case says otherwise.
+    launchctlProbe: (args) => {
+      launchctlCalls.push(args);
+      return { status: 113, stderr: '' };
     },
     ...overrides,
   };
@@ -217,6 +225,241 @@ describe('installCoworkImport', () => {
       },
     });
     expect(wrote).toBe(false);
+    expect(launchctlCalls).toEqual([]);
+  });
+
+  it('reports success for an installed or already-current job', () => {
+    const { deps } = harness();
+    expect(installCoworkImport(BASE, deps)).toBe(true);
+    expect(installCoworkImport(BASE, deps)).toBe(true);
+  });
+
+  it('reports a job launchd refused to load, and leaves no plist to look installed', () => {
+    const { deps, files, launchctlCalls } = harness({
+      runLaunchctl: (args) => {
+        launchctlCalls.push(args);
+        return args[0] !== 'bootstrap';
+      },
+    });
+    expect(installCoworkImport(BASE, deps)).toBe(false);
+    expect(files.has(PLIST_PATH)).toBe(false);
+    expect(launchctlCalls.map((call) => call[0])).toContain('bootstrap');
+  });
+
+  it('reports a refused plist it could not remove, rather than swallowing it', () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      lines.push(String(chunk));
+      return true;
+    });
+    try {
+      const { deps } = harness({
+        runLaunchctl: (args) => args[0] !== 'bootstrap',
+        removeFile: () => {
+          throw new Error('read-only');
+        },
+      });
+      expect(installCoworkImport(BASE, deps)).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+    const out = lines.join('');
+    expect(out).toContain('could not remove');
+    expect(out).toContain(PLIST_PATH);
+  });
+
+  describe('a refusal whose plist could not be removed', () => {
+    const REFUSED = '/home/x/.aka/data/cowork-import-job-refused';
+
+    function refusedOnce() {
+      let refuse = true;
+      let removable = false;
+      const h = harness({
+        runLaunchctl: (args) => {
+          h.launchctlCalls.push(args);
+          return !(refuse && args[0] === 'bootstrap');
+        },
+      });
+      const remove = h.deps.removeFile;
+      h.deps.removeFile = (path) => {
+        if (path === PLIST_PATH && !removable) throw new Error('read-only');
+        remove?.(path);
+      };
+      vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+      expect(installCoworkImport(BASE, h.deps)).toBe(false);
+      return {
+        ...h,
+        accept: () => {
+          refuse = false;
+        },
+        allowRemoval: () => {
+          removable = true;
+        },
+      };
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('is cleared once launchd knows the job, as after a later login loads the plist', () => {
+      const { deps, files } = refusedOnce();
+      deps.launchctlProbe = () => ({ status: 0, stderr: '' });
+      expect(coworkImportRefused(BASE, deps)).toBe(false);
+      expect(coworkImportInstalled(BASE, deps)).toBe(true);
+      expect(files.has(REFUSED)).toBe(false);
+    });
+
+    it('reports a recorded refusal it could not clear', () => {
+      const { deps, files } = refusedOnce();
+      deps.launchctlProbe = () => ({ status: 0, stderr: '' });
+      deps.removeFile = (path) => {
+        if (path === REFUSED) throw new Error('read-only data dir');
+      };
+      const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+      expect(coworkImportRefused(BASE, deps)).toBe(false);
+      expect(files.has(REFUSED)).toBe(true);
+      expect(write.mock.calls.map((c) => String(c[0])).join('')).toContain(
+        'could not clear the launchd refusal',
+      );
+    });
+
+    it.each([
+      ['does not know the job', 113],
+      ['could not be asked', null],
+    ])('stands while launchd %s', (_name, status) => {
+      const { deps, files } = refusedOnce();
+      deps.launchctlProbe = () => ({ status, stderr: '' });
+      expect(coworkImportRefused(BASE, deps)).toBe(true);
+      expect(files.has(REFUSED)).toBe(true);
+    });
+
+    it('reports a refusal it could not record', () => {
+      const h = harness({
+        runLaunchctl: (args) => args[0] !== 'bootstrap',
+        writeFile: (p, data) => {
+          if (p === REFUSED) throw new Error('read-only data dir');
+          h.files.set(p, data);
+        },
+      });
+      const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+      expect(installCoworkImport(BASE, h.deps)).toBe(false);
+      expect(write.mock.calls.map((c) => String(c[0])).join('')).toContain(
+        'could not record that launchd refused the job',
+      );
+    });
+
+    it('is recorded, so the job reads as not installed and as refused', () => {
+      const { deps, files } = refusedOnce();
+      expect(files.has(PLIST_PATH)).toBe(true);
+      expect(files.has(REFUSED)).toBe(true);
+      expect(coworkImportInstalled(BASE, deps)).toBe(false);
+      expect(coworkImportRefused(BASE, deps)).toBe(true);
+    });
+
+    it('makes the next install load the unchanged plist again, not skip it as current', () => {
+      const { deps, files, launchctlCalls, accept } = refusedOnce();
+      accept();
+      launchctlCalls.length = 0;
+      expect(installCoworkImport(BASE, deps)).toBe(true);
+      expect(launchctlCalls.map((call) => call[0])).toEqual(['print', 'bootout', 'bootstrap']);
+      expect(files.has(REFUSED)).toBe(false);
+      expect(coworkImportInstalled(BASE, deps)).toBe(true);
+      expect(coworkImportRefused(BASE, deps)).toBe(false);
+    });
+
+    it('reports the next install refused again as failed', () => {
+      const { deps, files } = refusedOnce();
+      expect(installCoworkImport(BASE, deps)).toBe(false);
+      expect(files.has(REFUSED)).toBe(true);
+    });
+
+    it('is cleared by an uninstall', () => {
+      const { deps, files, allowRemoval } = refusedOnce();
+      allowRemoval();
+      expect(uninstallCoworkImport(BASE, deps)).toBe(true);
+      expect(files.has(REFUSED)).toBe(false);
+    });
+  });
+
+  // Real files under a temp HOME and base whose data directory does not exist
+  // yet; only launchctl and the plist removal are injected.
+  it.skipIf(process.platform === 'win32')(
+    'records a refusal under a base whose data directory does not exist yet',
+    () => {
+      const root = mkdtempSync(join(tmpdir(), 'aka-cowork-refused-'));
+      tempDirs.push(root);
+      const base = join(root, '.aka');
+      const calls: string[][] = [];
+      let refuse = true;
+      const deps: BackgroundScheduleDeps = {
+        platform: 'darwin',
+        homeDir: () => join(root, 'home'),
+        reinvoke: (subcommand, extraArgs = []) => ({
+          command: '/opt/aka-test/bin/aka',
+          args: [subcommand, ...extraArgs],
+        }),
+        removeFile: (p) => {
+          if (p.endsWith('.plist')) throw new Error('read-only LaunchAgents');
+          rmSync(p, { force: true });
+        },
+        runLaunchctl: (args) => {
+          calls.push(args);
+          return !(refuse && args[0] === 'bootstrap');
+        },
+        launchctlProbe: () => ({ status: 113, stderr: '' }),
+      };
+      expect(installCoworkImport(base, deps)).toBe(false);
+      expect(coworkImportRefused(base, deps)).toBe(true);
+      expect(coworkImportInstalled(base, deps)).toBe(false);
+      refuse = false;
+      calls.length = 0;
+      expect(installCoworkImport(base, deps)).toBe(true);
+      expect(calls.map((c) => c[0])).toContain('bootstrap');
+      expect(coworkImportRefused(base, deps)).toBe(false);
+    },
+  );
+
+  it('records no refusal for an install launchd accepted', () => {
+    const { deps, files } = harness();
+    expect(installCoworkImport(BASE, deps)).toBe(true);
+    expect(coworkImportRefused(BASE, deps)).toBe(false);
+    expect([...files.keys()]).toEqual([PLIST_PATH]);
+  });
+
+  it('retries the load after launchd refused it once', () => {
+    let refuse = true;
+    const { deps, launchctlCalls } = harness({
+      runLaunchctl: (args) => {
+        launchctlCalls.push(args);
+        return !(refuse && args[0] === 'bootstrap');
+      },
+    });
+    expect(installCoworkImport(BASE, deps)).toBe(false);
+    refuse = false;
+    launchctlCalls.length = 0;
+    expect(installCoworkImport(BASE, deps)).toBe(true);
+    expect(launchctlCalls.map((call) => call[0])).toEqual(['print', 'bootout', 'bootstrap']);
+  });
+
+  // Control characters, built from their codes: a newline, a tab, a bell, DEL.
+  it.each([10, 9, 7, 127])('refuses a base holding control character %i', (code) => {
+    const { deps, files, launchctlCalls } = harness();
+    const base = `/home/x/.aka${String.fromCharCode(code)}evil`;
+    expect(installCoworkImport(base, deps)).toBe(false);
+    expect(files.size).toBe(0);
+    expect(launchctlCalls).toEqual([]);
+  });
+
+  it('refuses a command path holding a control character', () => {
+    const { deps, files, launchctlCalls } = harness({
+      reinvoke: (subcommand, extraArgs = []) => ({
+        command: `/opt/aka${String.fromCharCode(10)}bin/aka`,
+        args: [subcommand, ...extraArgs],
+      }),
+    });
+    expect(installCoworkImport(BASE, deps)).toBe(false);
+    expect(files.size).toBe(0);
     expect(launchctlCalls).toEqual([]);
   });
 
@@ -382,6 +625,120 @@ describe('uninstallCoworkImport', () => {
     expect(launchctlCalls).toEqual([['bootout', `${DOMAIN}/${LABEL}`]]);
   });
 
+  it('removes the plist before booting the job out, since the job may be the caller', () => {
+    const events: string[] = [];
+    const { deps } = harness();
+    installCoworkImport(BASE, deps);
+    uninstallCoworkImport(BASE, {
+      ...deps,
+      removeFile: (p) => {
+        events.push(`rm ${p}`);
+      },
+      runLaunchctl: (args) => {
+        events.push(args.join(' '));
+        return true;
+      },
+    });
+    expect(events).toEqual([`rm ${PLIST_PATH}`, `bootout ${DOMAIN}/${LABEL}`]);
+  });
+
+  it('still boots the job out when the plist cannot be removed', () => {
+    const { deps, launchctlCalls } = harness({
+      removeFile: () => {
+        throw new Error('read-only');
+      },
+    });
+    expect(uninstallCoworkImport(BASE, deps)).toBe(false);
+    expect(launchctlCalls).toEqual([['bootout', `${DOMAIN}/${LABEL}`]]);
+  });
+
+  it('reports a removal that succeeded, and true off macOS where there is no job', () => {
+    const { deps } = harness();
+    installCoworkImport(BASE, deps);
+    expect(uninstallCoworkImport(BASE, deps)).toBe(true);
+    expect(uninstallCoworkImport(BASE, { ...deps, platform: 'linux' })).toBe(true);
+  });
+
+  it('reports a bootout launchd refused while the job is still loaded', () => {
+    const { deps, files, launchctlCalls } = harness();
+    installCoworkImport(BASE, deps);
+    launchctlCalls.length = 0;
+    deps.runLaunchctl = (args) => {
+      launchctlCalls.push(args);
+      return args[0] !== 'bootout';
+    };
+    deps.launchctlProbe = (args) => {
+      launchctlCalls.push(args);
+      return { status: 0, stderr: '' };
+    };
+    expect(uninstallCoworkImport(BASE, deps)).toBe(false);
+    expect(files.has(PLIST_PATH)).toBe(false);
+    expect(launchctlCalls).toEqual([
+      ['bootout', `${DOMAIN}/${LABEL}`],
+      ['print', `${DOMAIN}/${LABEL}`],
+    ]);
+  });
+
+  it('reports success when the bootout fails because nothing was loaded', () => {
+    const { deps, launchctlCalls } = harness({
+      runLaunchctl: (args) => {
+        launchctlCalls.push(args);
+        return false;
+      },
+    });
+    expect(uninstallCoworkImport(BASE, deps)).toBe(true);
+    expect(launchctlCalls.map((call) => call[0])).toEqual(['bootout', 'print']);
+  });
+
+  it.each([
+    ['launchctl could not run', null],
+    ['launchctl gave another error', 5],
+  ] as const)('reports a refused bootout as not removed when %s', (_name, status) => {
+    const { deps } = harness({
+      runLaunchctl: () => false,
+      launchctlProbe: () => ({ status, stderr: '' }),
+    });
+    expect(uninstallCoworkImport(BASE, deps)).toBe(false);
+  });
+
+  // What launchctl printed on a macOS host for a label launchd does not know:
+  // bootout exits 3 ("Boot-out failed: 3: No such process"), and print exits 113
+  // ("Bad request." then 'Could not find service "<label>" in domain for user
+  // gui: <uid>'). The codes are written out here, not read from the module.
+  it('reports a clean removal of a job launchd had already unloaded', () => {
+    const exits: Record<string, number> = { bootout: 3, print: 113 };
+    const { deps, files } = harness({
+      runLaunchctl: (args) => exits[args[0] ?? ''] === 0,
+      launchctlProbe: (args) => ({
+        status: exits[args[0] ?? ''] ?? null,
+        stderr: `Bad request.\nCould not find service "${LABEL}" in domain for user gui: 501\n`,
+      }),
+    });
+    files.set(PLIST_PATH, 'stale');
+    expect(uninstallCoworkImport(BASE, deps)).toBe(true);
+    expect(files.has(PLIST_PATH)).toBe(false);
+  });
+
+  it("counts launchd's could-not-find-service answer as not loaded under another status", () => {
+    const { deps } = harness({
+      runLaunchctl: () => false,
+      launchctlProbe: () => ({
+        status: 1,
+        stderr: `Could not find service "${LABEL}" in domain for user gui: 501`,
+      }),
+    });
+    expect(uninstallCoworkImport(BASE, deps)).toBe(true);
+  });
+
+  it('reports a plist it could not remove even when the bootout succeeded', () => {
+    const { deps } = harness({
+      removeFile: () => {
+        throw new Error('read-only');
+      },
+    });
+    expect(uninstallCoworkImport(BASE, deps)).toBe(false);
+  });
+
   it.each(['linux', 'win32'] as const)('does nothing on %s', (platform) => {
     const { deps, files, launchctlCalls } = harness({ platform });
     files.set(PLIST_PATH, 'stale');
@@ -400,5 +757,60 @@ describe('uninstallCoworkImport', () => {
         runLaunchctl: () => true,
       });
     }).not.toThrow();
+  });
+});
+
+describe('akaCommandReinvocation', () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    removeTrees(dirs.splice(0));
+  });
+  function tempDir(): string {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aka-cowork-cmd-')));
+    dirs.push(dir);
+    return dir;
+  }
+
+  it('is undefined when no aka command resolves', () => {
+    expect(akaCommandReinvocation({ locateCli: () => undefined })).toBeUndefined();
+  });
+
+  it("runs a resolved binary by its real path, never this process's entry script", () => {
+    const dir = tempDir();
+    const real = join(dir, 'aka-real');
+    writeFileSync(real, 'BINARY');
+    chmodSync(real, 0o755);
+    const link = join(dir, 'aka');
+    symlinkSync(real, link);
+    const reinvoke = akaCommandReinvocation({ locateCli: () => link });
+    const argv = reinvoke?.('cowork', ['import', '--scheduled']);
+    expect(argv).toEqual({ command: real, args: ['cowork', 'import', '--scheduled'] });
+    expect(argv?.args).not.toContain(process.argv[1]);
+  });
+
+  it('runs a resolved script under this node, as the plain-node shape', () => {
+    const dir = tempDir();
+    const script = join(dir, 'aka.js');
+    writeFileSync(script, '#!/usr/bin/env node\n');
+    chmodSync(script, 0o755);
+    const reinvoke = akaCommandReinvocation({ locateCli: () => script });
+    expect(reinvoke?.('cowork', ['import'])).toEqual({
+      command: process.execPath,
+      args: [script, 'cowork', 'import'],
+    });
+  });
+
+  it('feeds installCoworkImport a job that runs the resolved command', () => {
+    const dir = tempDir();
+    const real = join(dir, 'aka');
+    writeFileSync(real, 'BINARY');
+    chmodSync(real, 0o755);
+    const reinvoke = akaCommandReinvocation({ locateCli: () => real });
+    if (reinvoke === undefined) throw new Error('aka did not resolve');
+    const { deps, files } = harness({ reinvoke });
+    expect(installCoworkImport(BASE, deps)).toBe(true);
+    const script = programArguments(files.get(PLIST_PATH) ?? '')[2] ?? '';
+    expect(script).toContain(`exec ${shQuote(real)} 'cowork' 'import' '--scheduled'`);
+    expect(script).not.toContain(shQuote(process.argv[1] ?? ''));
   });
 });

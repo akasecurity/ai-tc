@@ -19,6 +19,7 @@ vi.mock('../../src/cowork/import-session.ts', () => ({
       findings: 1,
       grantsUpdated: false,
       failed: false,
+      held: false,
     });
   },
 }));

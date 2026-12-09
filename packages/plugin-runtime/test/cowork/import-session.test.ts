@@ -611,6 +611,32 @@ describe('importCoworkSession', () => {
     expect(readCoworkCursor(dataDir, 'local_fail').transcriptOffset).toBeGreaterThan(0);
   });
 
+  it('records a commit made by a workspace bash git commit', async () => {
+    const files = writeSession('local_commit');
+    const at = Date.parse('2026-12-01T10:07:05.000Z');
+    const before = 'a'.repeat(40);
+    const after = 'b'.repeat(40);
+    mkdirSync(join(work, '.git', 'logs'), { recursive: true });
+    writeFileSync(
+      join(work, '.git', 'logs', 'HEAD'),
+      `${before} ${after} Dev <dev> ${String(at / 1000)} +0000\tcommit: add notes\n`,
+    );
+    appendFileSync(
+      files.transcriptPath ?? '',
+      assistantToolUse(
+        7,
+        'mcp__workspace__bash',
+        { command: 'git add notes.md && git commit -m "add notes"' },
+        '2026-12-01T10:07:00.000Z',
+      ) + toolResult(7, '2026-12-01T10:07:10.000Z'),
+    );
+    await importCoworkSession(deps(), files);
+    const commits = rows().filter((r) => r.event_type === 'git_commit');
+    expect(commits).toHaveLength(1);
+    expect(commits[0]?.root_session_id).toBe('local_commit');
+    expect(attrs(commits[0])).toMatchObject({ commit: after, kind: 'commit' });
+  });
+
   describe('a tool call still waiting for its result', () => {
     const USE_AT = '2026-12-01T10:05:00.000Z';
     const at =
@@ -754,6 +780,22 @@ describe('Cowork cursor', () => {
       JSON.stringify({ transcriptOffset: -4, auditOffset: 'x' }),
     );
     expect(readCoworkCursor(dataDir, 'local_neg')).toEqual({ transcriptOffset: 0, auditOffset: 0 });
+  });
+
+  it('removes its temporary file when the rename fails, and keeps the previous cursor', () => {
+    writeCoworkCursor(dataDir, 'local_r', { transcriptOffset: 5, auditOffset: 1 });
+    writeCoworkCursor(
+      dataDir,
+      'local_r',
+      { transcriptOffset: 9, auditOffset: 2 },
+      {
+        rename: () => {
+          throw new Error('rename refused');
+        },
+      },
+    );
+    expect(readdirSync(join(dataDir, 'cowork-offsets'))).toEqual(['local_r.json']);
+    expect(readCoworkCursor(dataDir, 'local_r')).toEqual({ transcriptOffset: 5, auditOffset: 1 });
   });
 
   it('round-trips, and keeps an unsafe id inside its directory', () => {

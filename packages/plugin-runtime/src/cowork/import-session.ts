@@ -1,5 +1,5 @@
 import { closeSync, openSync, readSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 
 import type { DataGateway, PluginRuntime, SessionCommand } from '@akasecurity/plugin-sdk';
 import {
@@ -42,7 +42,7 @@ import { parseAuditInit } from './audit-init.ts';
 import type { CoworkCursor } from './cursor.ts';
 import { readCoworkCursor, writeCoworkCursor } from './cursor.ts';
 import type { CoworkSessionFiles } from './discover.ts';
-import { toHostPath } from './paths.ts';
+import { isWithin, toHostPath } from './paths.ts';
 import type { CoworkSessionMeta } from './session-meta.ts';
 import { readCoworkSessionMeta } from './session-meta.ts';
 
@@ -113,13 +113,15 @@ const EMPTY: CoworkSessionResult = {
  * use with its target masked and scanned, commits made by its shell commands,
  * and a capture of every message that carries a finding. Every row is keyed
  * by the session's `local_<id>` and written idempotently. The cursor advances
- * only after every write succeeded. Cowork's own files are only read.
+ * only after every write succeeded. Cowork's own files are only read. `known`
+ * is the session record when the caller has already read it.
  */
 export async function importCoworkSession(
   deps: CoworkImportDeps,
   files: CoworkSessionFiles,
+  known?: CoworkSessionMeta,
 ): Promise<CoworkSessionResult> {
-  const meta = readCoworkSessionMeta(files.metaPath);
+  const meta = known ?? readCoworkSessionMeta(files.metaPath);
   if (meta === undefined) return { ...EMPTY, failed: true };
   const sessionId = files.localId;
   const cursor = readCoworkCursor(deps.dataDir, sessionId);
@@ -536,7 +538,8 @@ function hostCallKey(
   return toolCallScopeKey(
     {
       cwd: host(tc.cwd),
-      filePaths: tc.filePaths?.map((path) => host(path) ?? path),
+      // Every named path is a host path here, which toHostPath returns unchanged.
+      filePaths: tc.filePaths,
       searchRoot: host(tc.searchRoot),
       keyless: tc.keyless,
     },
@@ -630,8 +633,7 @@ function commitEvents(
 
 // Whether `path` equals or sits inside `dir`, compared without regard to case.
 function isUnder(dir: string, path: string): boolean {
-  const rel = relative(resolve(dir).toLowerCase(), resolve(path).toLowerCase());
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+  return isWithin(dir.toLowerCase(), path.toLowerCase());
 }
 
 // A connector URL as stored: credentials, query and fragment dropped, then

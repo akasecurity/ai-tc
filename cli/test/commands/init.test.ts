@@ -156,12 +156,12 @@ describe('plugin-install offer identity', () => {
 
 describe('runInit and the Cowork background job', () => {
   const withRoot = (): {
-    cowork: { home: string; platform: 'darwin'; install: () => void };
-    install: ReturnType<typeof vi.fn>;
+    cowork: { home: string; platform: 'darwin'; install: () => boolean };
+    install: ReturnType<typeof vi.fn<() => boolean>>;
   } => {
     const userHome = join(dir, 'user');
     mkdirSync(coworkRoot(userHome), { recursive: true });
-    const install = vi.fn();
+    const install = vi.fn(() => true);
     return { cowork: { home: userHome, platform: 'darwin', install }, install };
   };
 
@@ -174,6 +174,21 @@ describe('runInit and the Cowork background job', () => {
     expect(out.match(/background Cowork import/g)).toHaveLength(1);
     expect(out).toContain('every 30 minutes');
     expect(out).toContain('aka cowork disable');
+  });
+
+  it('says the job could not be installed when the install fails', async () => {
+    const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const { cowork, install } = withRoot();
+    install.mockReturnValue(false);
+    await runInit(['--home', join(dir, '.aka')], { cowork: { ...cowork, managed: null } });
+    expect(install).toHaveBeenCalled();
+    expect(stdout.mock.calls.map((c) => String(c[0])).join('')).not.toContain(
+      'background Cowork import runs',
+    );
+    expect(stderr.mock.calls.map((c) => String(c[0])).join('')).toContain(
+      'The background Cowork import job could not be installed',
+    );
   });
 
   it('installs nothing when Cowork has left no sessions', async () => {

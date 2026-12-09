@@ -133,6 +133,7 @@ const PUBLIC_VALUE_EXPORTS = [
   'computeFindingKey',
   'configPostureDefinitions',
   'contentHashOf',
+  'coworkRoot',
   'createFindingLocator',
   'createGuardedScanner',
   'createIsolatedScanner',

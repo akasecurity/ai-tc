@@ -453,6 +453,17 @@ export {
 
 // Settings views — the web twin of the `/aka:setup` wizard's editable knobs.
 export {
+  COWORK_IMPORT_DESCRIPTION,
+  COWORK_IMPORT_LABEL,
+  COWORK_IMPORT_UNAVAILABLE_NOTE,
+  COWORK_JOB_LEFT_NOTE,
+  COWORK_JOB_MISSING_NOTE,
+  COWORK_LAST_RUN_UNREADABLE_TEXT,
+  CoworkImportView,
+  type CoworkImportViewProps,
+  coworkLastRunText,
+} from './settings/CoworkImportView.tsx';
+export {
   ENROLLMENT_GOVERNED_NOTICE,
   ENROLLMENT_LOCAL_NOTE,
   ENROLLMENT_SECTION_DESCRIPTION,

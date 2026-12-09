@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { readCoworkSessionMeta } from '../../src/cowork/session-meta.ts';
+import { COWORK_TITLE_MAX, readCoworkSessionMeta } from '../../src/cowork/session-meta.ts';
 
 const EMAIL = 'person@example.invalid';
 let dir: string;
@@ -101,5 +101,20 @@ describe('readCoworkSessionMeta', () => {
     expect(readCoworkSessionMeta(write('local_bad.json', '{nope'))).toBeUndefined();
     expect(readCoworkSessionMeta(write('local_arr.json', '[1]'))).toBeUndefined();
     expect(readCoworkSessionMeta(join(dir, 'local_missing.json'))).toBeUndefined();
+  });
+});
+
+describe('the session title', () => {
+  it('is cut to COWORK_TITLE_MAX characters without splitting a surrogate pair', () => {
+    expect(COWORK_TITLE_MAX).toBe(200);
+    const long = '\u{1F600}'.repeat(150) + 'x'.repeat(100);
+    const meta = readCoworkSessionMeta(write('local_long.json', { title: long }));
+    expect(Array.from(meta?.title ?? '')).toHaveLength(200);
+    expect(meta?.title).toBe('\u{1F600}'.repeat(150) + 'x'.repeat(50));
+  });
+
+  it('keeps a title at the limit whole', () => {
+    const exact = 'y'.repeat(200);
+    expect(readCoworkSessionMeta(write('local_exact.json', { title: exact }))?.title).toBe(exact);
   });
 });

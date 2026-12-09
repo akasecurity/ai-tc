@@ -310,6 +310,20 @@ describe('installCoworkImport', () => {
       expect(files.has(REFUSED)).toBe(false);
     });
 
+    it('reports a recorded refusal it could not clear', () => {
+      const { deps, files } = refusedOnce();
+      deps.launchctlProbe = () => ({ status: 0, stderr: '' });
+      deps.removeFile = (path) => {
+        if (path === REFUSED) throw new Error('read-only data dir');
+      };
+      const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+      expect(coworkImportRefused(BASE, deps)).toBe(false);
+      expect(files.has(REFUSED)).toBe(true);
+      expect(write.mock.calls.map((c) => String(c[0])).join('')).toContain(
+        'could not clear the launchd refusal',
+      );
+    });
+
     it.each([
       ['does not know the job', 113],
       ['could not be asked', null],

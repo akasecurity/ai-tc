@@ -74,13 +74,24 @@ describe('coworkJobInstalled', () => {
   });
 });
 
+// launchd's answer for a job it does not know, so no case asks the real launchd.
+const unknownJob = () => ({ status: 113, stderr: '' });
+
 describe('coworkJobRefused', () => {
   it("holds on macOS while the refusal marker sits in the home's data directory", () => {
-    expect(coworkJobRefused(base, { platform: 'darwin' })).toBe(false);
+    expect(coworkJobRefused(base, { platform: 'darwin', probe: unknownJob })).toBe(false);
     mkdirSync(join(base, 'data'), { recursive: true });
     writeFileSync(join(base, 'data', 'cowork-import-job-refused'), 'x');
-    expect(coworkJobRefused(`${base}/`, { platform: 'darwin' })).toBe(true);
+    expect(coworkJobRefused(`${base}/`, { platform: 'darwin', probe: unknownJob })).toBe(true);
     expect(coworkJobRefused(base, { platform: 'linux' })).toBe(false);
+  });
+
+  it('passes its probe through, so a job launchd now knows clears the refusal', () => {
+    mkdirSync(join(base, 'data'), { recursive: true });
+    writeFileSync(join(base, 'data', 'cowork-import-job-refused'), 'x');
+    const probe = vi.fn(() => ({ status: 0, stderr: '' }));
+    expect(coworkJobRefused(base, { platform: 'darwin', probe })).toBe(false);
+    expect(probe).toHaveBeenCalledOnce();
   });
 
   it('makes an installed plist read as not installed', () => {
@@ -91,7 +102,7 @@ describe('coworkJobRefused', () => {
     expect(coworkJobInstalled(base, { platform: 'darwin', home })).toBe(true);
     mkdirSync(join(base, 'data'), { recursive: true });
     writeFileSync(join(base, 'data', 'cowork-import-job-refused'), 'x');
-    expect(coworkJobInstalled(base, { platform: 'darwin', home })).toBe(false);
+    expect(coworkJobInstalled(base, { platform: 'darwin', home, probe: unknownJob })).toBe(false);
   });
 });
 

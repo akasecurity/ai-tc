@@ -9,6 +9,7 @@ import { applyOnboarding } from '@akasecurity/persistence';
 import { coworkRoot } from '@akasecurity/plugin-sdk';
 import type { ManagedSettings } from '@akasecurity/schema';
 
+import type { LaunchctlAnswer } from './background-schedule.ts';
 import {
   coworkImportInstalled,
   coworkImportRefused,
@@ -27,6 +28,8 @@ export interface CoworkToggleDeps {
   install?: ((base: string) => boolean) | undefined;
   /** Removes the job; false when it could not be removed. */
   uninstall?: ((base: string) => boolean) | undefined;
+  /** Asks launchd about a job; consulted only while a refusal is on record. Default: `launchctl`. */
+  probe?: ((args: string[]) => LaunchctlAnswer) | undefined;
 }
 
 /**
@@ -49,6 +52,7 @@ export function coworkJobInstalled(base: string, deps: CoworkToggleDeps = {}): b
   return coworkImportInstalled(coworkJobBase(base), {
     platform: deps.platform ?? process.platform,
     ...(home === undefined ? {} : { homeDir: () => home }),
+    ...(deps.probe === undefined ? {} : { launchctlProbe: deps.probe }),
   });
 }
 
@@ -56,6 +60,7 @@ export function coworkJobInstalled(base: string, deps: CoworkToggleDeps = {}): b
 export function coworkJobRefused(base: string, deps: CoworkToggleDeps = {}): boolean {
   return coworkImportRefused(coworkJobBase(base), {
     platform: deps.platform ?? process.platform,
+    ...(deps.probe === undefined ? {} : { launchctlProbe: deps.probe }),
   });
 }
 

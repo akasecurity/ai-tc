@@ -669,17 +669,19 @@ function recordRefusal(base: string, refused: boolean, deps: BackgroundScheduleD
   const path = refusalPath(base);
   try {
     if (refused) {
+      // The real writer needs the data directory in place; an injected writer
+      // keeps its own storage, so a unit suite never creates a real directory.
       if (deps.writeFile === undefined) ensureDataDirSync(dataDir(base));
       (deps.writeFile ?? writeOwnerOnlyFileSync)(path, `${new Date().toISOString()}\n`);
     } else if ((deps.readFile ?? defaultReadFile)(path) !== null) {
       removeFileAt(path, deps);
     }
   } catch {
-    if (refused) {
-      process.stderr.write(
-        `[aka] cowork-import: could not record that launchd refused the job at ${path}\n`,
-      );
-    }
+    process.stderr.write(
+      refused
+        ? `[aka] cowork-import: could not record that launchd refused the job at ${path}\n`
+        : `[aka] cowork-import: could not clear the launchd refusal recorded at ${path}; remove it by hand\n`,
+    );
   }
 }
 

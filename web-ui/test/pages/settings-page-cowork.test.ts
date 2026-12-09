@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import type * as NodeOs from 'node:os';
 import { join } from 'node:path';
 
+import type * as LocalOps from '@akasecurity/local-ops';
 import {
   COWORK_LAST_RUN_FILE,
   coworkImportLabel,
@@ -22,6 +23,21 @@ const osHome = vi.hoisted(() => ({ dir: '' }));
 vi.mock('node:os', async (importActual) => {
   const actual = await importActual<typeof NodeOs>();
   return { ...actual, homedir: () => osHome.dir };
+});
+
+// The page asks launchd about a job only while a refusal is on record; this
+// stand-in answers as launchd does for a job it does not know, so no case here
+// runs the real launchctl.
+vi.mock('@akasecurity/local-ops', async (importActual) => {
+  const actual = await importActual<typeof LocalOps>();
+  const probe = () => ({ status: 113, stderr: '' });
+  return {
+    ...actual,
+    coworkJobInstalled: (base: string, deps: LocalOps.CoworkToggleDeps = {}) =>
+      actual.coworkJobInstalled(base, { ...deps, probe }),
+    coworkJobRefused: (base: string, deps: LocalOps.CoworkToggleDeps = {}) =>
+      actual.coworkJobRefused(base, { ...deps, probe }),
+  };
 });
 
 const newHome = tempHomes('aka-settings-cowork-');

@@ -181,8 +181,11 @@ function guiDomain(): string {
  * a loaded job's argv from a plist it was never told changed.
  *
  * Returns false when the job could not be scheduled (launchd refused it, or a
- * step threw), so the caller can say so; true when it is loaded, was already
- * current, or this platform has no job to schedule.
+ * step threw), so the caller can say so. True means not known to be
+ * unscheduled, not that launchd holds the job: it is returned when launchd
+ * accepted the bootstrap, when the plist on disk was already current (launchd
+ * is not asked, see loadLaunchAgent), and where this platform has no job to
+ * schedule.
  */
 /**
  * What starting a drain pass by hand could not do.
@@ -318,7 +321,8 @@ export function installBackgroundSync(base: string, deps: BackgroundScheduleDeps
  * Write a LaunchAgent plist and (re)load it. Shared by every scheduled job, so
  * each gets the same idempotency and reload behaviour. Returns false when
  * launchd refused the bootstrap, and true when it loaded the job or the plist
- * was already current.
+ * was already current. The second true is about the file only: a job booted
+ * out by hand under an unchanged plist still returns true.
  */
 function loadLaunchAgent(
   label: string,

@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -16,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BackgroundScheduleDeps } from '../src/background-schedule.ts';
 import {
   BACKGROUND_SYNC_INTERVAL_SECONDS,
+  BACKGROUND_SYNC_MAX_FAILURES,
   backgroundSyncLabel,
   backgroundSyncProgramArguments,
   installBackgroundSync,
@@ -33,6 +35,7 @@ const OTHER_BASE = '/tmp/scratch';
 const DOMAIN = `gui/${String(process.getuid?.() ?? 0)}`;
 const LABEL = backgroundSyncLabel(BASE);
 const PLIST_PATH = `/Users/x/Library/LaunchAgents/${LABEL}.plist`;
+const FAILURES_PATH = `/Users/x/Library/Application Support/com.akasecurity.aka/${LABEL}.failures`;
 
 function harness(overrides: Partial<BackgroundScheduleDeps> = {}) {
   const files = new Map<string, string>();
@@ -143,6 +146,22 @@ describe('installBackgroundSync', () => {
 
     expect(wrote).toBe(false);
     expect(launchctlCalls).toEqual([]);
+  });
+
+  it('names its failure counter outside LaunchAgents and the AKA home', () => {
+    const { deps, files } = harness();
+    installBackgroundSync(BASE, deps);
+    expect(files.get(PLIST_PATH)).toContain(FAILURES_PATH);
+  });
+
+  it('clears a leftover failure count, even when the plist is unchanged', () => {
+    const { deps, files } = harness();
+    installBackgroundSync(BASE, deps);
+    files.set(FAILURES_PATH, '2');
+
+    installBackgroundSync(BASE, deps);
+
+    expect(files.has(FAILURES_PATH)).toBe(false);
   });
 
   it('rewrites and reloads when the target has changed (the binary moved)', () => {
@@ -296,13 +315,16 @@ describe.skipIf(process.platform === 'win32')('backgroundSyncProgramArguments', 
     dir = mkdtempSync(join(tmpdir(), 'aka-bg-check-'));
     const home = join(dir, "aka home's");
     const plist = join(dir, 'job.plist');
+    // In a directory that does not exist yet, as on a first failure.
+    const failures = join(dir, 'Application Support', 'job.failures');
     const bin = join(dir, 'node');
     const out = join(dir, 'ran');
+    const bootout = join(dir, 'bootout');
     mkdirSync(home);
     writeFileSync(plist, 'plist');
     writeFileSync(bin, `#!/bin/sh\necho "$@" > ${JSON.stringify(out)}\n`);
     chmodSync(bin, 0o755);
-    return { home, plist, bin, out };
+    return { home, plist, failures, bin, out, bootout };
   }
 
   function run(argv: string[]) {
@@ -319,12 +341,18 @@ describe.skipIf(process.platform === 'win32')('backgroundSyncProgramArguments', 
     ]);
   }
 
+  /** Run the job `times` times, as launchd would on successive intervals. */
+  function runTimes(times: number, argv: string[]) {
+    for (let i = 0; i < times; i++) run(argv);
+  }
+
   it('runs the command when the binary and the home exist', () => {
-    const { home, plist, bin, out } = setup();
+    const { home, plist, failures, bin, out, bootout } = setup();
     const result = run(
       backgroundSyncProgramArguments(
         LABEL,
         plist,
+        failures,
         home,
         bin,
         ['sync-history', '--home', home],
@@ -334,32 +362,87 @@ describe.skipIf(process.platform === 'win32')('backgroundSyncProgramArguments', 
     expect(result.status).toBe(0);
     expect(existsSync(out)).toBe(true);
     expect(existsSync(plist)).toBe(true);
-    expect(existsSync(join(dir, 'bootout'))).toBe(false);
+    expect(existsSync(failures)).toBe(false);
+    expect(existsSync(bootout)).toBe(false);
   });
 
-  it('removes its own plist and boots itself out once the binary is gone', () => {
-    const { home, plist, bin, out } = setup();
+  it('keeps the job through fewer than the maximum failures in a row', () => {
+    const { home, plist, failures, bin, out, bootout } = setup();
     rmSync(bin);
-    run(backgroundSyncProgramArguments(LABEL, plist, home, bin, ['sync-history'], undefined));
+    const argv = backgroundSyncProgramArguments(LABEL, plist, failures, home, bin, [], undefined);
+
+    run(argv);
+    expect(readFileSync(failures, 'utf8').trim()).toBe('1');
+    runTimes(BACKGROUND_SYNC_MAX_FAILURES - 2, argv);
+
+    expect(readFileSync(failures, 'utf8').trim()).toBe(String(BACKGROUND_SYNC_MAX_FAILURES - 1));
     expect(existsSync(out)).toBe(false);
-    expect(existsSync(plist)).toBe(false);
-    expect(existsSync(join(dir, 'bootout'))).toBe(true);
+    expect(existsSync(plist)).toBe(true);
+    expect(existsSync(bootout)).toBe(false);
   });
 
-  it('removes itself once the AKA home is gone', () => {
-    const { home, plist, bin, out } = setup();
+  it('removes its own plist and boots itself out on the last failure in a row', () => {
+    const { home, plist, failures, bin, out, bootout } = setup();
+    rmSync(bin);
+    runTimes(
+      BACKGROUND_SYNC_MAX_FAILURES,
+      backgroundSyncProgramArguments(LABEL, plist, failures, home, bin, [], undefined),
+    );
+    expect(existsSync(out)).toBe(false);
+    expect(existsSync(plist)).toBe(false);
+    expect(existsSync(failures)).toBe(false);
+    expect(readFileSync(bootout, 'utf8')).toContain(`/${LABEL}`);
+  });
+
+  it('starts the count again after a run that passes', () => {
+    const { home, plist, failures, bin, out, bootout } = setup();
+    const argv = backgroundSyncProgramArguments(LABEL, plist, failures, home, bin, [], undefined);
     rmSync(home, { recursive: true });
-    run(backgroundSyncProgramArguments(LABEL, plist, home, bin, ['sync-history'], undefined));
+    runTimes(BACKGROUND_SYNC_MAX_FAILURES - 1, argv);
+
+    // The volume comes back for one run, then goes again.
+    mkdirSync(home);
+    run(argv);
+    expect(existsSync(out)).toBe(true);
+    expect(existsSync(failures)).toBe(false);
+    rmSync(home, { recursive: true });
+    runTimes(BACKGROUND_SYNC_MAX_FAILURES - 1, argv);
+
+    expect(existsSync(plist)).toBe(true);
+    expect(existsSync(bootout)).toBe(false);
+  });
+
+  it('removes itself once the AKA home stays gone', () => {
+    const { home, plist, failures, bin, out } = setup();
+    rmSync(home, { recursive: true });
+    runTimes(
+      BACKGROUND_SYNC_MAX_FAILURES,
+      backgroundSyncProgramArguments(LABEL, plist, failures, home, bin, [], undefined),
+    );
     expect(existsSync(out)).toBe(false);
     expect(existsSync(plist)).toBe(false);
   });
 
-  it('removes itself once the entry script is gone', () => {
-    const { home, plist, bin, out } = setup();
+  it('removes itself once the entry script stays gone', () => {
+    const { home, plist, failures, bin, out } = setup();
     const entry = join(dir, 'cli.js');
-    run(backgroundSyncProgramArguments(LABEL, plist, home, bin, [entry, 'sync-history'], entry));
+    runTimes(
+      BACKGROUND_SYNC_MAX_FAILURES,
+      backgroundSyncProgramArguments(LABEL, plist, failures, home, bin, [entry], entry),
+    );
     expect(existsSync(out)).toBe(false);
     expect(existsSync(plist)).toBe(false);
+  });
+
+  it('counts a counter file that is not a number as 0', () => {
+    const { home, plist, failures, bin } = setup();
+    rmSync(bin);
+    mkdirSync(join(dir, 'Application Support'));
+    writeFileSync(failures, '$(touch pwned)\n');
+    run(backgroundSyncProgramArguments(LABEL, plist, failures, home, bin, [], undefined));
+    expect(readFileSync(failures, 'utf8').trim()).toBe('1');
+    expect(existsSync(plist)).toBe(true);
+    expect(existsSync(join(dir, 'pwned'))).toBe(false);
   });
 });
 
@@ -372,13 +455,15 @@ describe('uninstallBackgroundSync', () => {
     expect(launchctlCalls).toEqual([]);
   });
 
-  it('bootouts the job and removes the plist', () => {
+  it('bootouts the job and removes the plist and its failure count', () => {
     const { deps, files, launchctlCalls } = harness();
     files.set(PLIST_PATH, 'whatever was there');
+    files.set(FAILURES_PATH, '2');
 
     uninstallBackgroundSync(BASE, deps);
 
     expect(files.has(PLIST_PATH)).toBe(false);
+    expect(files.has(FAILURES_PATH)).toBe(false);
     expect(launchctlCalls).toEqual([['bootout', `${DOMAIN}/${LABEL}`]]);
   });
 

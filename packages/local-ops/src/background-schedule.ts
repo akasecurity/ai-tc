@@ -185,11 +185,19 @@ export interface LaunchctlAnswer {
   stderr: string;
 }
 
-function defaultLaunchctlProbe(args: string[]): LaunchctlAnswer {
+// The bound on the probe a recorded refusal makes, which a Settings render can
+// reach: short, since an answer that does not come in time leaves the refusal
+// standing, which is the safe reading.
+const REFUSAL_PROBE_TIMEOUT_MS = 2_000;
+
+function defaultLaunchctlProbe(
+  args: string[],
+  timeout: number = LAUNCHCTL_PROBE_TIMEOUT_MS,
+): LaunchctlAnswer {
   const run = spawnSync('launchctl', args, {
     encoding: 'utf8',
     stdio: ['ignore', 'ignore', 'pipe'],
-    timeout: LAUNCHCTL_PROBE_TIMEOUT_MS,
+    timeout,
   });
   return {
     status: run.error === undefined ? run.status : null,
@@ -447,7 +455,9 @@ function unloadLaunchAgent(label: string, deps: BackgroundScheduleDeps): boolean
 }
 
 // Whether launchd answers that it does not know `target`. Any other answer, or
-// a probe that could not run, is not taken as "not loaded".
+// a probe that could not run, is not taken as "not loaded". `coworkImportRefused`
+// reads an unrun probe the other way round (the refusal stands): in both, an
+// unknown answer never claims the healthy state.
 function notLoaded(target: string, deps: BackgroundScheduleDeps): boolean {
   const answer = (deps.launchctlProbe ?? defaultLaunchctlProbe)(['print', target]);
   if (answer.status === null) return false;
@@ -669,10 +679,13 @@ function recordRefusal(base: string, refused: boolean, deps: BackgroundScheduleD
   const path = refusalPath(base);
   try {
     if (refused) {
-      // The real writer needs the data directory in place; an injected writer
-      // keeps its own storage, so a unit suite never creates a real directory.
-      if (deps.writeFile === undefined) ensureDataDirSync(dataDir(base));
-      (deps.writeFile ?? writeOwnerOnlyFileSync)(path, `${new Date().toISOString()}\n`);
+      const write =
+        deps.writeFile ??
+        ((target: string, data: string) => {
+          ensureDataDirSync(dataDir(base));
+          writeOwnerOnlyFileSync(target, data);
+        });
+      write(path, `${new Date().toISOString()}\n`);
     } else if ((deps.readFile ?? defaultReadFile)(path) !== null) {
       removeFileAt(path, deps);
     }
@@ -690,13 +703,18 @@ function recordRefusal(base: string, refused: boolean, deps: BackgroundScheduleD
  * `base`, so the job is not running even if its plist is in place. A recorded
  * refusal is checked against launchd: when launchd now knows the job (it loaded
  * a left-over plist at a later login), the marker is cleared and this answers
- * false. A probe that cannot run leaves the refusal standing.
+ * false. A probe that cannot run leaves the refusal standing, the reverse of
+ * `notLoaded`, and for the same reason: an unknown answer never claims the
+ * healthy state. While a refusal is on record, every caller (a Settings render
+ * among them) waits on that probe, bounded by {@link REFUSAL_PROBE_TIMEOUT_MS}.
  */
 export function coworkImportRefused(base: string, deps: BackgroundScheduleDeps = {}): boolean {
   if ((deps.platform ?? process.platform) !== 'darwin') return false;
   if ((deps.readFile ?? defaultReadFile)(refusalPath(base)) === null) return false;
   const target = `${guiDomain()}/${coworkImportLabel(base)}`;
-  const answer = (deps.launchctlProbe ?? defaultLaunchctlProbe)(['print', target]);
+  const answer = deps.launchctlProbe
+    ? deps.launchctlProbe(['print', target])
+    : defaultLaunchctlProbe(['print', target], REFUSAL_PROBE_TIMEOUT_MS);
   if (answer.status !== 0) return true;
   recordRefusal(base, false, deps);
   return false;

@@ -147,8 +147,9 @@ export interface AttachDeps {
   deviceAttach?: DeviceAttachRunner;
   /** The macOS background-sync scheduler install/uninstall, injectable so
    * tests never touch a real LaunchAgent. See
-   * @akasecurity/local-ops/background-schedule for what each does. */
-  installBackgroundSync?: (base: string) => void;
+   * @akasecurity/local-ops/background-schedule for what each does. The install
+   * returns false when the job could not be scheduled. */
+  installBackgroundSync?: (base: string) => boolean;
   uninstallBackgroundSync?: (base: string) => void;
   /** The administrative overlay, injectable so a suite is not at the mercy of
    * whatever the developer's own machine is enrolled in. `null` means
@@ -1037,7 +1038,7 @@ export async function runAttach(argv: string[], deps: AttachDeps = {}): Promise<
   // pass forwards only what the live path left undelivered (`runHistorySyncPass`
   // returns the 'no-consent' skip reason), which is what makes installing ahead
   // of consent the cheaper failure mode.
-  (deps.installBackgroundSync ?? installBackgroundSync)(base);
+  const backgroundSyncScheduled = (deps.installBackgroundSync ?? installBackgroundSync)(base);
 
   // What attaching forwards depends on the MODE, and each block is true of its
   // own. The scoped one borrows no sentence from the machine-wide one, and says
@@ -1163,7 +1164,16 @@ export async function runAttach(argv: string[], deps: AttachDeps = {}): Promise<
           '',
         ];
   io.out(attachedLines.join('\n'));
+  if (!backgroundSyncScheduled) io.err(BACKGROUND_SYNC_NOT_SCHEDULED);
 }
+
+/**
+ * Said after an attach whose background-sync job launchd did not load. The
+ * attachment itself stands; only the scheduled pass is missing.
+ */
+export const BACKGROUND_SYNC_NOT_SCHEDULED =
+  'The background sync could not be scheduled on this machine, so activity is sent only\n' +
+  'when a session starts. Run `aka attach` again to retry.\n';
 
 /**
  * The wide credential read, reported rather than thrown.

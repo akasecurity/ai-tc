@@ -24,6 +24,15 @@ export type { ScanContext } from './engine.ts';
 export { getLoadedRules, redact, registerPack, scan } from './engine.ts';
 export { bundledCodeEvidenceIds, ruleEvidence } from './evidence.ts';
 export { maskMatch } from './mask.ts';
+export type { MaskingScan } from './mask-scan.ts';
+export {
+  CEILING_CHECKED_CATEGORIES,
+  clipShieldedFindings,
+  MASKING_CHUNK_LENGTH,
+  MASKING_CHUNK_OVERLAP,
+  scanForMasking,
+} from './mask-scan.ts';
+export { MAX_MATCHES_PER_RULE, MAX_REGEX_INPUT_LENGTH } from './matchers/limits.ts';
 export type { ShieldedSpan, ShieldedText } from './pointer-shield.ts';
 export { dropShieldedFindings, shieldPointers } from './pointer-shield.ts';
 export {

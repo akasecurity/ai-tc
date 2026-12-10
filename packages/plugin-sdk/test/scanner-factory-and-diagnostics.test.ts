@@ -5,7 +5,7 @@
  */
 import { runInNewContext } from 'node:vm';
 
-import { scan } from '@akasecurity/detections';
+import { scan, scanForMasking } from '@akasecurity/detections';
 import type { PolicyBundle, Rule, RuleProbeVerdict, WorkspaceSettings } from '@akasecurity/schema';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -85,6 +85,14 @@ function scriptedFactory(
     const scanner: IsolatedScanner = {
       scan: (text, context) =>
         Promise.resolve(script.scan ?? { status: 'ok', findings: scan(text, rules, context) }),
+      scanForMasking: (text) => {
+        const masked = scanForMasking(text, rules);
+        return Promise.resolve(
+          masked === null
+            ? { status: 'unavailable', reason: 'the scan could not cover the whole text' }
+            : { status: 'ok', redactions: masked.redactions, findings: masked.findings },
+        );
+      },
       probe: () => Promise.resolve(script.probe ?? SAFE_PROBE),
       close: () => Promise.resolve(),
     };
@@ -666,6 +674,7 @@ describe('a scanner that breaks its contract', () => {
         scan: () => {
           throw new Error('scan threw');
         },
+        scanForMasking: () => Promise.reject(new Error('mask rejected')),
         probe: () => Promise.reject(new Error('probe rejected')),
       }),
       NO_DATA,
@@ -686,6 +695,26 @@ describe('a scanner that breaks its contract', () => {
     const noOutcome = { status: 'unavailable', reason: 'the scanner answered no outcome' };
     expect(await silent.scan(TOKEN_TEXT)).toEqual(noOutcome);
     expect(await silent.probe(PULLED)).toEqual(noOutcome);
+    expect(await throws.scanForMasking(TOKEN_TEXT)).toEqual({
+      status: 'unavailable',
+      reason: 'mask rejected',
+    });
+  });
+
+  it('answers every masking scan unavailable when the factory throws', async () => {
+    const scanner = buildIsolatedScanner(throwingFactory, NO_DATA);
+    expect((await scanner.scanForMasking(TOKEN_TEXT)).status).toBe('unavailable');
+  });
+
+  it('masks through a working factory', async () => {
+    const scanner = buildIsolatedScanner(scriptedFactory().factory, {
+      verified: [],
+      unverified: [PULLED],
+    });
+    const outcome = await scanner.scanForMasking(TOKEN_TEXT);
+    expect(outcome.status).toBe('ok');
+    if (outcome.status !== 'ok') return;
+    expect(outcome.findings.map((f) => f.ruleId)).toEqual(['pulled/factory-token']);
   });
 
   it('drops a close that throws or rejects', async () => {

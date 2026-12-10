@@ -82,6 +82,50 @@ export interface BackgroundScheduleDeps {
   akaCommand?: string;
   /** The absolute path a shell resolves a command name to; undefined when none. */
   locateCli?: (command: string) => string | undefined;
+  /**
+   * Resolving a path through every symlink. Injectable so a test can point it
+   * at a temp directory; the default falls back to the path as given when it
+   * cannot be resolved.
+   */
+  realpath?: (path: string) => string;
+}
+
+/**
+ * The ProgramArguments the LaunchAgent runs: `/bin/sh -c` with a self-check
+ * in front of the real command.
+ *
+ * The check runs the command only while its executable, its entry script (on
+ * a plain-node install) and the AKA home all still exist. Once any of them is
+ * gone the job deletes its own plist and boots itself out, rather than
+ * failing every half hour for as long as the user stays logged in. The plist
+ * is removed BEFORE the bootout, since the bootout ends this very process.
+ *
+ * A single failed check is treated as PERMANENT, on purpose. An AKA home on a
+ * volume that is not mounted when the job fires, or a binary that is briefly
+ * missing, removes the job just the same, and nothing restores it until the
+ * next `aka attach` writes the plist again.
+ *
+ * The real command reaches the script as positional parameters (`"$@"`), so
+ * none of it is spliced into the script text except through `shQuote`.
+ */
+export function backgroundSyncProgramArguments(
+  label: string,
+  plist: string,
+  base: string,
+  command: string,
+  args: readonly string[],
+  entry: string | undefined,
+): string[] {
+  const checks = [
+    `[ -x ${shQuote(command)} ]`,
+    ...(entry === undefined ? [] : [`[ -f ${shQuote(entry)} ]`]),
+    `[ -d ${shQuote(base)} ]`,
+  ].join(' && ');
+  const script =
+    `if ${checks}; then exec "$@"; fi; ` +
+    `rm -f ${shQuote(plist)}; ` +
+    `exec /bin/launchctl bootout "gui/$(id -u)/"${shQuote(label)}`;
+  return ['/bin/sh', '-c', script, label, command, ...args];
 }
 
 function launchAgentsDir(deps: BackgroundScheduleDeps): string {
@@ -354,10 +398,31 @@ export function installBackgroundSync(base: string, deps: BackgroundScheduleDeps
     // to schedule a re-invocation of.
     if (reinvoke === null) return;
 
+    // Resolved through every symlink before it is baked into the plist. A
+    // node installed by a version manager such as fnm runs from a per-shell
+    // symlink directory that is deleted when the installing shell exits; the
+    // job outlives that shell, so it must name the binary the link points at.
+    // The entry script, on a plain-node install, gets the same treatment.
+    const realpath = deps.realpath ?? realPathOrSelf;
+    const command = realpath(reinvoke.command);
+    const [first, ...rest] = reinvoke.args;
+    const entry = first !== undefined && first !== 'sync-history' ? realpath(first) : undefined;
+    const args = entry === undefined ? reinvoke.args : [entry, ...rest];
+
     const label = backgroundSyncLabel(base);
     loadLaunchAgent(
       label,
-      renderPlist(label, [reinvoke.command, ...reinvoke.args]),
+      renderPlist(
+        label,
+        backgroundSyncProgramArguments(
+          label,
+          plistPathFor(label, deps),
+          base,
+          command,
+          args,
+          entry,
+        ),
+      ),
       'background-sync',
       deps,
     );

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AssistantUsageRecord, ToolCallRecord } from '../../src/history/claude-transcript.ts';
 import { llmCallAttributes, toolCallInput } from '../../src/history/claude-transcript.ts';
+import { TARGET_SCAN_MAX_CHARS } from '../../src/truncate-target.ts';
 
 // A value the shipped AWS access-key rule flags, assembled from harmless parts.
 const AWS_KEY = ['AK', 'IA'].join('') + 'Q7W3ZP9X' + 'K2LMR8TV';
@@ -114,6 +115,26 @@ describe('toolCallInput', () => {
       'run_key',
       'scope_key',
     ]);
+  });
+
+  it('scans only the first TARGET_SCAN_MAX_CHARS of the target', () => {
+    const opts = { runKey: undefined, scopeKey: undefined, ruleVersions: undefined };
+    // A key wholly inside the limit is reported; one wholly past it is not.
+    const inside = toolCallInput(
+      'local_1',
+      call(`${AWS_KEY} ${'x'.repeat(TARGET_SCAN_MAX_CHARS)}`),
+      opts,
+    );
+    expect(inside.inspections.length).toBeGreaterThan(0);
+    expect(String(inside.attributes.target)).not.toContain(AWS_KEY.slice(0, 8));
+    const past = toolCallInput(
+      'local_1',
+      call(`${'x'.repeat(TARGET_SCAN_MAX_CHARS)} ${AWS_KEY}`),
+      opts,
+    );
+    expect(past.inspections).toEqual([]);
+    // The stored target is still the capped masked prefix.
+    expect(String(past.attributes.target)).toHaveLength(501);
   });
 
   it('writes no target and no inspections for a call without one', () => {

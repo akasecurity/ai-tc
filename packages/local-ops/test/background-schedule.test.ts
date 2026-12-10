@@ -1,9 +1,24 @@
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { BackgroundScheduleDeps } from '../src/background-schedule.ts';
 import {
   BACKGROUND_SYNC_INTERVAL_SECONDS,
   backgroundSyncLabel,
+  backgroundSyncProgramArguments,
   installBackgroundSync,
   renderPlist,
   triggerHistorySyncRun,
@@ -51,6 +66,8 @@ function harness(overrides: Partial<BackgroundScheduleDeps> = {}) {
       launchctlCalls.push(args);
       return true;
     },
+    // The identity, so the fake paths above are not looked up on the runner.
+    realpath: (p) => p,
     ...overrides,
   };
   return { deps, files, launchctlCalls, mkdirCalls };
@@ -191,6 +208,160 @@ describe('installBackgroundSync', () => {
     expect(() => {
       installBackgroundSync(BASE, deps);
     }).not.toThrow();
+  });
+});
+
+describe('installBackgroundSync under a per-shell node symlink', () => {
+  let dir: string | undefined;
+  afterEach(() => {
+    if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
+    dir = undefined;
+  });
+
+  // The layout fnm leaves behind: the shell's PATH names a per-shell
+  // directory of symlinks into the real install, and that directory is
+  // deleted when the shell exits.
+  function fnmLayout() {
+    // Resolved, so a temp dir under a symlink (macOS /var) is not resolved again below.
+    dir = realpathSync(mkdtempSync(join(tmpdir(), 'aka-bg-sync-')));
+    const realBin = join(dir, 'fnm', 'node-versions', 'v24.0.0', 'installation', 'bin');
+    const realCli = join(dir, 'lib', 'aka', 'dist');
+    const multishell = join(dir, 'fnm_multishells', '12345_1700000000', 'bin');
+    for (const d of [realBin, realCli, multishell]) mkdirSync(d, { recursive: true });
+    writeFileSync(join(realBin, 'node'), '');
+    writeFileSync(join(realCli, 'cli.js'), '');
+    symlinkSync(join(realBin, 'node'), join(multishell, 'node'));
+    symlinkSync(join(realCli, 'cli.js'), join(multishell, 'aka'));
+    return {
+      linkedNode: join(multishell, 'node'),
+      linkedCli: join(multishell, 'aka'),
+      realNode: join(realBin, 'node'),
+      realCli: join(realCli, 'cli.js'),
+      multishell,
+    };
+  }
+
+  it('names the symlink targets in the plist, never the per-shell links', () => {
+    const layout = fnmLayout();
+    const { deps, files } = harness({
+      reinvoke: (subcommand, extraArgs = []) => ({
+        command: layout.linkedNode,
+        args: [layout.linkedCli, subcommand, ...extraArgs],
+      }),
+    });
+    // The default resolver, not an injected one: this is the real realpath.
+    delete deps.realpath;
+
+    installBackgroundSync(BASE, deps);
+
+    const content = files.get(PLIST_PATH) ?? '';
+    expect(content).toContain(`<string>${layout.realNode}</string>`);
+    expect(content).toContain(`<string>${layout.realCli}</string>`);
+    expect(content).not.toContain(layout.multishell);
+  });
+
+  it('resolves only the executable on a single-executable build', () => {
+    const layout = fnmLayout();
+    const { deps, files } = harness({
+      reinvoke: (subcommand, extraArgs = []) => ({
+        command: layout.linkedNode,
+        args: [subcommand, ...extraArgs],
+      }),
+    });
+    delete deps.realpath;
+
+    installBackgroundSync(BASE, deps);
+
+    const content = files.get(PLIST_PATH) ?? '';
+    expect(content).toContain(`<string>${layout.realNode}</string>`);
+    expect(content).toContain('<string>sync-history</string>');
+    expect(content).not.toContain(layout.multishell);
+  });
+
+  it('runs through a /bin/sh self-check', () => {
+    const { deps, files } = harness();
+    installBackgroundSync(BASE, deps);
+    const content = files.get(PLIST_PATH) ?? '';
+    expect(content).toMatch(/<array>\n {4}<string>\/bin\/sh<\/string>\n {4}<string>-c<\/string>/);
+  });
+});
+
+// The self-check script, run by a real shell against a temp directory, with
+// `launchctl` swapped for a recorder so nothing touches launchd.
+describe.skipIf(process.platform === 'win32')('backgroundSyncProgramArguments', () => {
+  let dir: string;
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function setup() {
+    dir = mkdtempSync(join(tmpdir(), 'aka-bg-check-'));
+    const home = join(dir, "aka home's");
+    const plist = join(dir, 'job.plist');
+    const bin = join(dir, 'node');
+    const out = join(dir, 'ran');
+    mkdirSync(home);
+    writeFileSync(plist, 'plist');
+    writeFileSync(bin, `#!/bin/sh\necho "$@" > ${JSON.stringify(out)}\n`);
+    chmodSync(bin, 0o755);
+    return { home, plist, bin, out };
+  }
+
+  function run(argv: string[]) {
+    // Replace the absolute launchctl with a recorder; everything else is the
+    // script exactly as it would be written into the plist.
+    const recorder = join(dir, 'launchctl');
+    writeFileSync(recorder, `#!/bin/sh\necho "$@" > ${JSON.stringify(join(dir, 'bootout'))}\n`);
+    chmodSync(recorder, 0o755);
+    const [sh, flag, script, ...rest] = argv;
+    return spawnSync(sh ?? '', [
+      flag ?? '',
+      (script ?? '').replace('/bin/launchctl', recorder),
+      ...rest,
+    ]);
+  }
+
+  it('runs the command when the binary and the home exist', () => {
+    const { home, plist, bin, out } = setup();
+    const result = run(
+      backgroundSyncProgramArguments(
+        LABEL,
+        plist,
+        home,
+        bin,
+        ['sync-history', '--home', home],
+        undefined,
+      ),
+    );
+    expect(result.status).toBe(0);
+    expect(existsSync(out)).toBe(true);
+    expect(existsSync(plist)).toBe(true);
+    expect(existsSync(join(dir, 'bootout'))).toBe(false);
+  });
+
+  it('removes its own plist and boots itself out once the binary is gone', () => {
+    const { home, plist, bin, out } = setup();
+    rmSync(bin);
+    run(backgroundSyncProgramArguments(LABEL, plist, home, bin, ['sync-history'], undefined));
+    expect(existsSync(out)).toBe(false);
+    expect(existsSync(plist)).toBe(false);
+    expect(existsSync(join(dir, 'bootout'))).toBe(true);
+  });
+
+  it('removes itself once the AKA home is gone', () => {
+    const { home, plist, bin, out } = setup();
+    rmSync(home, { recursive: true });
+    run(backgroundSyncProgramArguments(LABEL, plist, home, bin, ['sync-history'], undefined));
+    expect(existsSync(out)).toBe(false);
+    expect(existsSync(plist)).toBe(false);
+  });
+
+  it('removes itself once the entry script is gone', () => {
+    const { home, plist, bin, out } = setup();
+    const entry = join(dir, 'cli.js');
+    run(backgroundSyncProgramArguments(LABEL, plist, home, bin, [entry, 'sync-history'], entry));
+    expect(existsSync(out)).toBe(false);
+    expect(existsSync(plist)).toBe(false);
   });
 });
 

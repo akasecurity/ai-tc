@@ -6,7 +6,7 @@
   "severity": "critical",
   "matcher": {
     "type": "regex",
-    "pattern": "-----BEGIN PGP PRIVATE KEY BLOCK-----",
+    "pattern": "-----BEGIN PGP PRIVATE KEY BLOCK-----(?:(?:[ \\t]*(?:\\r?\\n|(?:\\\\r)?\\\\n)){1,2}[ \\t]*[A-Za-z][A-Za-z0-9-]{0,63}:(?:[^\\r\\n\\\\]|\\\\(?![rn])){0,1024}){0,32}(?:(?:[ \\t]*(?:\\r?\\n|(?:\\\\r)?\\\\n)){1,2}[ \\t]*=?[A-Za-z0-9+/=]{4,4096}(?=[ \\t]*(?:[\\r\\n\\\\\"',]|$))){0,16384}(?:(?:[ \\t]*(?:\\r?\\n|(?:\\\\r)?\\\\n)){1,2}[ \\t]*-----END PGP PRIVATE KEY BLOCK-----)?",
     "flags": "g"
   },
   "examples": [

@@ -364,7 +364,9 @@ skip-scan over every root is the walk again (2.8 ms against 0.1 ms); and left to
 outer query enumerates every session root through an event-type-led index to test each
 against the list — linear in roots, and invisible inside the `stats` composite because the
 four day-windowed counters shrink faster than it grows (4.8x across a ten-fold store, 1.2x
-pinned to the primary key, whose implicit index name the statement therefore depends on). The list's per-session rollups read partial indexes over their own kind
+pinned to the primary key, whose implicit index name the statement therefore depends on).
+`sessionsToday` takes the same shape over today's window, with the same three arms, so a
+live session is always counted as active today. The list's per-session rollups read partial indexes over their own kind
 (migration 0028), and the last-activity rollup is two seeks per session through `json_each`.
 `activity-page-scale.test.ts` pins the consequence on the real shape (`endedRate: 0`, 2k →
 20k captures: before, `stats` 9.4, the first page 4.5 and the detail pane 3.5 across a

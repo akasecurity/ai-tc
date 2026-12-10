@@ -129,6 +129,7 @@ export type {
 export { FORWARD_FAILURE_LINES, forwardProjectEgress } from './shares-forward.ts';
 export type { ScanSightingsDeps } from './sightings-forward.ts';
 export { forwardScanSightings } from './sightings-forward.ts';
+export { TRANSCRIPT_MASKED_CATEGORIES, transcriptMask } from './transcript-mask.ts';
 export {
   cachePath,
   CHECK_TTL_MS,

@@ -257,6 +257,18 @@ describe('encoded secrets — hex', () => {
     expectNoEncodedLeak(redact(text, findings), SECRET);
   });
 
+  it.each(['f', '0', 'f0a'])('finds a secret in a hex run after an odd prefix %j', (prefix) => {
+    const text = `${prefix}${hex(ENV_FILE)}`;
+    const findings = scan(text, [CANARY_RULE]);
+    expect(findings).toHaveLength(1);
+    expectNoEncodedLeak(redact(text, findings).slice(prefix.length), SECRET);
+  });
+
+  it('decodes an aligned hex run once', () => {
+    const findings = scan(hex(ENV_FILE), [CANARY_RULE]);
+    expect(findings).toHaveLength(1);
+  });
+
   it('finds a secret in default xxd output and masks the hex and the ASCII column', () => {
     const text = xxd(ENV_FILE);
     const findings = scan(text, [CANARY_RULE]);

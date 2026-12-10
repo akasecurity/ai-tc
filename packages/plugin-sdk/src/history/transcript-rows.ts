@@ -9,7 +9,7 @@ import type {
 } from '@akasecurity/schema';
 
 import { scanText } from '../mask.ts';
-import { truncateTarget } from '../truncate-target.ts';
+import { TARGET_SCAN_MAX_CHARS, truncateTarget } from '../truncate-target.ts';
 import type { AssistantUsageRecord, ToolCallRecord } from './claude-transcript.ts';
 
 // Build the `LlmCallAttributes` bag for one assistant usage record.
@@ -79,9 +79,10 @@ export interface ToolCallInputOptions {
 // One transcript tool call as a `tool_call` leaf under `sessionId`. The salient
 // input is scanned ONCE → the masked target (queryable "which WebFetch / which
 // Bash") plus the per-secret findings. scanText is fail-secure: a scan failure
-// over-redacts and yields no findings, never leaks. The FULL raw target is masked
-// first and the masked value size-capped after, so a secret is redacted whole
-// before truncation and cannot straddle the cap.
+// over-redacts and yields no findings, never leaks. The first
+// TARGET_SCAN_MAX_CHARS of the target are masked first and the masked value
+// size-capped after, so a secret is redacted whole before truncation and cannot
+// straddle the cap. Nothing past the scan limit is scanned or recorded as a finding.
 export function toolCallInput(
   sessionId: string,
   tc: ToolCallRecord,
@@ -93,6 +94,7 @@ export function toolCallInput(
     const { masked, findings } = scanText(tc.target, opts.ruleVersions, {
       locate: true,
       features: {},
+      scanLimit: TARGET_SCAN_MAX_CHARS,
     });
     if (masked !== '') attributes.target = truncateTarget(masked);
     // actionTaken = 'log': these are observed post-hoc from the transcript, not

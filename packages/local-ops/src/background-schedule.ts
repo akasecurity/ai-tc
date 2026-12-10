@@ -76,20 +76,36 @@ export function shQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
+/** How many failed self-checks in a row remove the job. */
+export const BACKGROUND_SYNC_MAX_FAILURES = 3;
+
 /**
  * The ProgramArguments the LaunchAgent runs: `/bin/sh -c` with a self-check
  * in front of the real command.
  *
  * The check runs the command only while its executable, its entry script (on
- * a plain-node install) and the AKA home all still exist. Once any of them is
- * gone the job deletes its own plist and boots itself out, rather than
- * failing every half hour for as long as the user stays logged in. The plist
- * is removed BEFORE the bootout, since the bootout ends this very process.
+ * a plain-node install) and the AKA home all still exist. A passing check
+ * clears the failure counter and runs the command.
  *
- * A single failed check is treated as PERMANENT, on purpose. An AKA home on a
- * volume that is not mounted when the job fires, or a binary that is briefly
- * missing, removes the job just the same, and nothing restores it until the
- * next `aka attach` writes the plist again.
+ * A failing check counts the failure in `failures` and exits. Only the
+ * `BACKGROUND_SYNC_MAX_FAILURES`th failure in a row removes the job: the job
+ * deletes the counter and its own plist and boots itself out, rather than
+ * failing every half hour for as long as the user stays logged in. So an AKA
+ * home on a volume that is briefly unmounted, or a binary that is briefly
+ * missing, survives as long as it is back within that many runs. Once the job
+ * is removed, nothing restores it until the next `aka attach` writes the
+ * plist again. The plist is removed BEFORE the bootout, since the bootout
+ * ends this very process.
+ *
+ * The counter lives outside the AKA home, since a missing home is one of the
+ * failures it counts. Anything in it other than a plain number counts as 0,
+ * and so does a number with a leading zero, which shell arithmetic would
+ * otherwise read as octal (`010` is 8, and `08` aborts the script).
+ *
+ * A counter that cannot be written disables removal, on purpose: each run
+ * then counts its failure as the first, and the job stays in place, failing
+ * every interval. On a machine where that directory is unwritable, deleting
+ * the user's job is the more destructive choice. Nothing reports this state.
  *
  * The real command reaches the script as positional parameters (`"$@"`), so
  * none of it is spliced into the script text except through `shQuote`.
@@ -97,6 +113,7 @@ export function shQuote(value: string): string {
 export function backgroundSyncProgramArguments(
   label: string,
   plist: string,
+  failures: string,
   base: string,
   command: string,
   args: readonly string[],
@@ -107,9 +124,15 @@ export function backgroundSyncProgramArguments(
     ...(entry === undefined ? [] : [`[ -f ${shQuote(entry)} ]`]),
     `[ -d ${shQuote(base)} ]`,
   ].join(' && ');
+  const counter = shQuote(failures);
   const script =
-    `if ${checks}; then exec "$@"; fi; ` +
-    `rm -f ${shQuote(plist)}; ` +
+    `if ${checks}; then rm -f ${counter}; exec "$@"; fi; ` +
+    `n=$(cat ${counter} 2>/dev/null); ` +
+    `case "$n" in ''|*[!0-9]*|0?*) n=0;; esac; ` +
+    `n=$((n + 1)); ` +
+    `if [ "$n" -lt ${String(BACKGROUND_SYNC_MAX_FAILURES)} ]; then ` +
+    `mkdir -p ${shQuote(posix.dirname(failures))} && echo "$n" > ${counter}; exit 0; fi; ` +
+    `rm -f ${counter} ${shQuote(plist)}; ` +
     `exec /bin/launchctl bootout "gui/$(id -u)/"${shQuote(label)}`;
   return ['/bin/sh', '-c', script, label, command, ...args];
 }
@@ -138,6 +161,25 @@ function launchAgentsDir(deps: BackgroundScheduleDeps): string {
  */
 export function backgroundSyncLabel(base: string): string {
   return `${BACKGROUND_SYNC_LABEL}.${createHash('sha256').update(base).digest('hex').slice(0, 12)}`;
+}
+
+/**
+ * Where the job counts its failed self-checks. Outside `~/Library/LaunchAgents`,
+ * which launchd scans for jobs, and outside the AKA home, whose absence is one
+ * of the failures being counted.
+ */
+function failuresPath(base: string, deps: BackgroundScheduleDeps): string {
+  return posix.join(
+    (deps.homeDir ?? homedir)(),
+    'Library',
+    'Application Support',
+    'com.akasecurity.aka',
+    `${backgroundSyncLabel(base)}.failures`,
+  );
+}
+
+function defaultRemoveFile(path: string): void {
+  rmSync(path, { force: true });
 }
 
 function plistPath(base: string, deps: BackgroundScheduleDeps): string {
@@ -343,10 +385,14 @@ export function installBackgroundSync(base: string, deps: BackgroundScheduleDeps
 
     const label = backgroundSyncLabel(base);
     const path = plistPath(base, deps);
+    const failures = failuresPath(base, deps);
     const content = renderPlist(
       label,
-      backgroundSyncProgramArguments(label, path, base, command, args, entry),
+      backgroundSyncProgramArguments(label, path, failures, base, command, args, entry),
     );
+    // Every attach starts the job with a clean count, whether or not the
+    // plist itself changes below.
+    (deps.removeFile ?? defaultRemoveFile)(failures);
     // Content-based idempotency: a plist byte-identical to what would be
     // written is left alone and launchctl is not re-invoked. This can only
     // see the FILE, not whether launchd still has the job loaded — a job
@@ -406,12 +452,9 @@ export function uninstallBackgroundSync(base: string, deps: BackgroundScheduleDe
       'bootout',
       `${guiDomain()}/${backgroundSyncLabel(base)}`,
     ]);
-    (
-      deps.removeFile ??
-      ((p: string) => {
-        rmSync(p, { force: true });
-      })
-    )(plistPath(base, deps));
+    const removeFile = deps.removeFile ?? defaultRemoveFile;
+    removeFile(plistPath(base, deps));
+    removeFile(failuresPath(base, deps));
   } catch {
     // Best-effort — see installBackgroundSync.
   }

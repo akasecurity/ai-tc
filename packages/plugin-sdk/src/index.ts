@@ -217,6 +217,7 @@ export type {
   LargeInputScanOptions,
   PluginRuntime,
   PluginRuntimeOptions,
+  ScriptCall,
 } from './runtime.ts';
 export {
   createPluginRuntime,

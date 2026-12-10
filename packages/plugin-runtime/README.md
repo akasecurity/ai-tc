@@ -17,6 +17,9 @@ recorded for them.
   before exceptions, block rules, the redact fallback and the ceiling. It is given the finding, the
   call, the other findings by rule, category and severity, and the fixed action; it has no user,
   device, repository, session or raw text.
+- `capture` takes the call from its input. `processText` runs scripts only when its options carry
+  a `scriptCall` (kind, source tool, and optionally tool name and model); without one it reads the
+  fixed policy alone, and `enforcedIn` always does.
 - A script entry is shadow or enforcing. A shadow script is run and recorded, and the fixed policy
   decides. An enforcing script decides the findings it is attached to: its answer replaces the fixed
   action, up or down, and what follows reads it as it reads the fixed policy: a block rule, the redact

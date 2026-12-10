@@ -1697,7 +1697,8 @@ export interface DecisionOptions {
   rewritable?: boolean;
   // The call the text belongs to, told to the policy scripts attached to its findings. Without it
   // `processText` reads the fixed policy alone; `capture` takes its call from the input and
-  // ignores this.
+  // ignores this. The call is the caller's to state truthfully: a recorded decision does not carry
+  // it, and a text decided without one is not marked as skipped.
   scriptCall?: ScriptCall;
 }
 

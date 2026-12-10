@@ -1244,7 +1244,7 @@ export function createPluginRuntime(
     context?: ScanContext,
     opts: DecisionOptions = {},
   ): Promise<CaptureResult> {
-    return (await evaluate(text, context, {}, opts.rewritable)).decision;
+    return (await evaluate(text, context, {}, opts.rewritable, false, opts.scriptCall)).decision;
   }
 
   // The first half of a capture: scan, exceptions, the decision and the ledger.
@@ -1695,6 +1695,10 @@ export interface DecisionOptions {
   // Per FIELD, not per host: a host that can rewrite some inputs keeps true
   // redaction on those, and the same capture path serves both.
   rewritable?: boolean;
+  // The call the text belongs to, told to the policy scripts attached to its findings. Without it
+  // `processText` reads the fixed policy alone; `capture` takes its call from the input and
+  // ignores this.
+  scriptCall?: ScriptCall;
 }
 
 // Persistence policy for capture(): 'always' records an event for every call
@@ -1756,7 +1760,7 @@ interface SettledScript {
 }
 
 // What a policy script is told about the call a capture came from.
-interface ScriptCall {
+export interface ScriptCall {
   kind: CaptureInput['kind'];
   sourceTool: SourceTool;
   toolName: string | undefined;

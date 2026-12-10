@@ -444,6 +444,39 @@ describe.skipIf(process.platform === 'win32')('backgroundSyncProgramArguments', 
     expect(existsSync(plist)).toBe(true);
     expect(existsSync(join(dir, 'pwned'))).toBe(false);
   });
+  it('counts a number with a leading zero as 0, rather than as octal', () => {
+    const { home, plist, failures, bin } = setup();
+    rmSync(bin);
+    const argv = backgroundSyncProgramArguments(LABEL, plist, failures, home, bin, [], undefined);
+    mkdirSync(join(dir, 'Application Support'));
+    for (const stale of ['010', '08', '02']) {
+      writeFileSync(failures, `${stale}\n`);
+      const result = run(argv);
+      expect(result.status).toBe(0);
+      expect(readFileSync(failures, 'utf8').trim()).toBe('1');
+    }
+    expect(existsSync(plist)).toBe(true);
+  });
+
+  it('keeps the job when the failure count cannot be written', () => {
+    const { home, plist, bin, bootout } = setup();
+    rmSync(bin);
+    // A file where the counter's directory should be, so `mkdir -p` fails.
+    const blocker = join(dir, 'blocked');
+    writeFileSync(blocker, '');
+    const argv = backgroundSyncProgramArguments(
+      LABEL,
+      plist,
+      join(blocker, 'job.failures'),
+      home,
+      bin,
+      [],
+      undefined,
+    );
+    runTimes(BACKGROUND_SYNC_MAX_FAILURES + 1, argv);
+    expect(existsSync(plist)).toBe(true);
+    expect(existsSync(bootout)).toBe(false);
+  });
 });
 
 describe('uninstallBackgroundSync', () => {

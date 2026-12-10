@@ -98,7 +98,14 @@ export const BACKGROUND_SYNC_MAX_FAILURES = 3;
  * ends this very process.
  *
  * The counter lives outside the AKA home, since a missing home is one of the
- * failures it counts. Anything in it other than a plain number counts as 0.
+ * failures it counts. Anything in it other than a plain number counts as 0,
+ * and so does a number with a leading zero, which shell arithmetic would
+ * otherwise read as octal (`010` is 8, and `08` aborts the script).
+ *
+ * A counter that cannot be written disables removal, on purpose: each run
+ * then counts its failure as the first, and the job stays in place, failing
+ * every interval. On a machine where that directory is unwritable, deleting
+ * the user's job is the more destructive choice. Nothing reports this state.
  *
  * The real command reaches the script as positional parameters (`"$@"`), so
  * none of it is spliced into the script text except through `shQuote`.
@@ -121,7 +128,7 @@ export function backgroundSyncProgramArguments(
   const script =
     `if ${checks}; then rm -f ${counter}; exec "$@"; fi; ` +
     `n=$(cat ${counter} 2>/dev/null); ` +
-    `case "$n" in ''|*[!0-9]*) n=0;; esac; ` +
+    `case "$n" in ''|*[!0-9]*|0?*) n=0;; esac; ` +
     `n=$((n + 1)); ` +
     `if [ "$n" -lt ${String(BACKGROUND_SYNC_MAX_FAILURES)} ]; then ` +
     `mkdir -p ${shQuote(posix.dirname(failures))} && echo "$n" > ${counter}; exit 0; fi; ` +

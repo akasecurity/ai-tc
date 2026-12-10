@@ -131,7 +131,7 @@ const deps = (io: ReturnType<typeof scriptedPrompter>) => ({
   // Its own behaviour is covered by @akasecurity/local-ops's
   // background-schedule suite.
   installBackgroundSync: () => true,
-  uninstallBackgroundSync: () => true,
+  uninstallBackgroundSync: () => undefined,
   exit: (code: number) => exits.push(code),
 });
 
@@ -338,7 +338,7 @@ describe('the --home flag every other command honours', () => {
       // See the shared deps() helper above for why these are stubbed rather
       // than left to the real default.
       installBackgroundSync: () => true,
-      uninstallBackgroundSync: () => true,
+      uninstallBackgroundSync: () => undefined,
       exit: () => undefined,
     };
 
@@ -489,7 +489,7 @@ describe('detach', () => {
         seen.push(b);
         return true;
       },
-      uninstallBackgroundSync: () => true,
+      uninstallBackgroundSync: () => undefined,
       prompter: io,
       exit: (code: number) => exits.push(code),
     });
@@ -510,7 +510,7 @@ describe('detach', () => {
   it('says nothing about the background sync when it was scheduled', async () => {
     const io = scriptedPrompter({ interactive: true, answers: [KEY] });
     await runAttach(['--url', ENDPOINT, '--machine', '--no-sync-history'], deps(io));
-    expect(io.errors()).not.toContain('background sync');
+    expect(io.errors()).not.toContain(BACKGROUND_SYNC_NOT_SCHEDULED);
   });
 });
 

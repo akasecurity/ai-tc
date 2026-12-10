@@ -233,6 +233,51 @@ describe('installBackgroundSync', () => {
     expect(files.has(PLIST_PATH)).toBe(true);
   });
 
+  it('keeps the plist when a failed bootout leaves launchd holding the earlier job', () => {
+    const { deps, files, launchctlCalls } = harness({
+      runLaunchctl: (args) => {
+        launchctlCalls.push(args);
+        return args[0] === 'print';
+      },
+    });
+    const stderr = captureStderr();
+
+    expect(installBackgroundSync(BASE, deps)).toBe(true);
+    expect(files.has(PLIST_PATH)).toBe(true);
+    expect(launchctlCalls).toContainEqual(['print', `${DOMAIN}/${LABEL}`]);
+    expect(stderr.lines()).toContain(`launchctl bootout ${DOMAIN}/${LABEL}`);
+  });
+
+  it('removes the plist when the bootout failed only because nothing was loaded', () => {
+    const { deps, files, launchctlCalls } = harness({
+      runLaunchctl: (args) => {
+        launchctlCalls.push(args);
+        return false;
+      },
+    });
+    captureStderr();
+
+    expect(installBackgroundSync(BASE, deps)).toBe(false);
+    expect(files.has(PLIST_PATH)).toBe(false);
+  });
+
+  it('says to remove the refused plist by hand when it cannot be removed', () => {
+    const { deps, files, launchctlCalls } = harness({
+      runLaunchctl: (args) => {
+        launchctlCalls.push(args);
+        return args[0] !== 'bootstrap';
+      },
+      removeFile: (p) => {
+        if (p === PLIST_PATH) throw new Error('EPERM');
+      },
+    });
+    const stderr = captureStderr();
+
+    expect(installBackgroundSync(BASE, deps)).toBe(false);
+    expect(files.has(PLIST_PATH)).toBe(true);
+    expect(stderr.lines()).toContain(`could not remove ${PLIST_PATH}`);
+  });
+
   it('returns true when the job loads, and when the plist is already current', () => {
     const { deps } = harness();
     expect(installBackgroundSync(BASE, deps)).toBe(true);

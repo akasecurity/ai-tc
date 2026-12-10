@@ -212,6 +212,12 @@ function guiDomain(): string {
  * binary moved, `--home` changed — is rewritten and the running job is
  * bounced so it picks up the new ProgramArguments; launchctl does not reload
  * a loaded job's argv from a plist it was never told changed.
+ *
+ * Returns false when the job could not be scheduled (launchd refused it, or a
+ * step threw), so the caller can say so. True means not known to be
+ * unscheduled, not that launchd holds the job: it is returned when launchd
+ * accepted the bootstrap, when the plist on disk was already current (launchd
+ * is not asked), and where this platform has no job to schedule.
  */
 /**
  * What starting a drain pass by hand could not do.
@@ -322,13 +328,13 @@ export function triggerHistorySyncRun(
   }
 }
 
-export function installBackgroundSync(base: string, deps: BackgroundScheduleDeps = {}): void {
+export function installBackgroundSync(base: string, deps: BackgroundScheduleDeps = {}): boolean {
   try {
-    if ((deps.platform ?? process.platform) !== 'darwin') return;
+    if ((deps.platform ?? process.platform) !== 'darwin') return true;
     const reinvoke = (deps.reinvoke ?? reinvokeArgv)('sync-history', ['--run', '--home', base]);
     // Plain-node with no resolvable entry script (see self-exec.ts) — nothing
     // to schedule a re-invocation of.
-    if (reinvoke === null) return;
+    if (reinvoke === null) return true;
 
     // Resolved through every symlink before it is baked into the plist. A
     // node installed by a version manager such as fnm runs from a per-shell
@@ -354,7 +360,7 @@ export function installBackgroundSync(base: string, deps: BackgroundScheduleDeps
     // hand, or any future path that unloads without removing the file) is not
     // re-bootstrapped by a later re-attach until something else changes the
     // plist. Self-healing at next login, when launchd re-reads the directory.
-    if ((deps.readFile ?? defaultReadFile)(path) === content) return;
+    if ((deps.readFile ?? defaultReadFile)(path) === content) return true;
 
     (
       deps.mkdir ??
@@ -381,11 +387,24 @@ export function installBackgroundSync(base: string, deps: BackgroundScheduleDeps
     // failure (a malformed plist, launchd's own "Bootstrap failed: 5:
     // Input/output error") leaves the machine with no scheduler and this is
     // the only signal available to say so.
+    //
+    // A refused plist is removed: left in place, it would match the next
+    // attempt's content and short-circuit the check above, so every later
+    // install would report a job that launchd never loaded.
     if (!launchctl(['bootstrap', domain, path])) {
       process.stderr.write(`[aka] background-sync: launchctl bootstrap failed for ${label}\n`);
+      (
+        deps.removeFile ??
+        ((p: string) => {
+          rmSync(p, { force: true });
+        })
+      )(path);
+      return false;
     }
+    return true;
   } catch {
-    // Best-effort — see the doc comment above.
+    // Best-effort — see the doc comment above. Nothing was scheduled.
+    return false;
   }
 }
 

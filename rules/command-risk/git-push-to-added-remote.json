@@ -1,0 +1,19 @@
+{
+  "specVersion": 1,
+  "id": "command-risk/git-push-to-added-remote",
+  "name": "Every branch or a mirror pushed to a remote added in the same command, or to a URL",
+  "category": "custom",
+  "severity": "medium",
+  "matcher": {
+    "type": "regex",
+    "pattern": "(?<![\\w.-])git(?:[ \\t]+(?:-[Cc][ \\t]+[^\\s;|&]{1,200}|--[\\w-]{1,40}(?:=[^\\s;|&]{1,200})?)){0,4}[ \\t]+remote[ \\t]+(?:add(?:[ \\t]+(?:-[tm][ \\t]+[^\\s;|&]{1,200}|-f|--(?:no-)?tags|--mirror(?:=(?:push|fetch))?)){0,4}|set-url(?:[ \\t]+--(?:push|add)){0,2})[ \\t]+([\\w.-]{1,100})[ \\t]+[^\\s;|&]{1,500}[\\s\\S]{0,500}?(?<![\\w.-])git(?:[ \\t]+(?:-[Cc][ \\t]+[^\\s;|&]{1,200}|--[\\w-]{1,40}(?:=[^\\s;|&]{1,200})?)){0,4}[ \\t]+push(?=[^\\n;|&]{0,300}?(?<=\\s)--(?:all|mirror)(?![\\w-]))(?:[ \\t]+-[^\\s;|&]{1,40}){0,6}[ \\t]+\\1(?=[\\s;|&)]|$)|(?<![\\w.-])git(?:[ \\t]+(?:-[Cc][ \\t]+[^\\s;|&]{1,200}|--[\\w-]{1,40}(?:=[^\\s;|&]{1,200})?)){0,4}[ \\t]+push(?=[^\\n;|&]{0,300}?(?<=\\s)--(?:all|mirror)(?![\\w-]))(?:[ \\t]+-[^\\s;|&]{1,40}){0,6}[ \\t]+[\"']?(?:[a-z][\\w+.-]{0,20}://|[\\w.-]{1,100}@[\\w.-]{1,253}:)",
+    "flags": "g"
+  },
+  "examples": [
+    "git remote add backup https://mirror.example.net/team/widget.git && git push backup --all",
+    "git push --mirror git@mirror.example.net:team/widget.git"
+  ],
+  "appliesTo": {
+    "eventKinds": ["tool_use"]
+  }
+}

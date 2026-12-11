@@ -10,7 +10,7 @@ import {
 } from '../../credentials/tool-use.ts';
 import type { TranscriptSweeper } from '../../credentials/transcript-restore.ts';
 import { callScanDeadline, runPostToolUse } from '../post-tool-use-run.ts';
-import { runPreToolUse } from '../pre-tool-use-run.ts';
+import { runPreToolUse, toolCallScanDeadline } from '../pre-tool-use-run.ts';
 import type { HookOutput } from '../shared.ts';
 import { countFailOpen, parseJson } from '../shared.ts';
 import { closingGateways, dropHeldGateway } from '../store-health.ts';
@@ -104,10 +104,15 @@ export function preToolUseHandler(
 ): HookHandler {
   return handlerFor(
     (input, emit) =>
-      preToolUseWithCredentials(input, emit, (i, e) => runPreToolUse(i, e, { mode: 'hook' }), {
-        persistent: true,
-        onValuesUsed: (sessionId) => sweeper?.schedule(sessionId),
-      }),
+      preToolUseWithCredentials(
+        input,
+        emit,
+        (i, e) => runPreToolUse(i, e, { mode: 'hook', scanDeadline: toolCallScanDeadline() }),
+        {
+          persistent: true,
+          onValuesUsed: (sessionId) => sweeper?.schedule(sessionId),
+        },
+      ),
     log,
   );
 }

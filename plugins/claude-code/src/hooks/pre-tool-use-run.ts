@@ -66,6 +66,7 @@ import {
   protectedPathFields,
 } from './protected-path-fields.ts';
 import { isRemoteControlSession } from './remote-session.ts';
+import type { ScanDeadline } from './scan-response.ts';
 import type { HookOutput } from './shared.ts';
 import { baseMetadata, captureScopeKey, getString } from './shared.ts';
 import { captureStamped } from './stamped-capture.ts';
@@ -95,6 +96,13 @@ export interface PreToolUseRunOptions {
    * detections it let through in a note). Never throws into the run.
    */
   onScanned?: (scanned: readonly ScannedField[], vaulted: PointersByText) => void;
+  /** The large-input scan deadline; measured from the process's start when omitted. */
+  scanDeadline?: ScanDeadline;
+}
+
+/** A large-input scan deadline measured from now, for a process that outlives one call. */
+export function toolCallScanDeadline(now: () => number = () => performance.now()): ScanDeadline {
+  return { at: now() + HOOK_SCAN_DEADLINE_MS, now };
 }
 
 export async function runPreToolUse(
@@ -324,7 +332,9 @@ export async function runPreToolUse(
   const remote = isRemoteControlSession();
   const runtime = createPluginRuntime(gateway, config.settings, {
     dataDir: config.dataDir,
-    largeInput: largeInputBound(HOOK_SCAN_DEADLINE_MS),
+    largeInput: options.scanDeadline
+      ? largeInputBound(options.scanDeadline.at, options.scanDeadline.now)
+      : largeInputBound(HOOK_SCAN_DEADLINE_MS),
     blockRules: remote ? new Set([PROTECTED_PATH_RULE_ID]) : undefined,
   });
 

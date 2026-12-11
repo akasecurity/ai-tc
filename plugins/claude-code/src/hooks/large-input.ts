@@ -16,7 +16,8 @@ import {
 
 // When UserPromptSubmit and PreToolUse stop spending time on bounded scans, in
 // milliseconds since the hook process started (performance.now()'s origin) —
-// the same clock PostToolUse's RESPONSE_SCAN_DEADLINE_MS is read on. Every
+// the same clock PostToolUse's RESPONSE_SCAN_DEADLINE_MS is read on. The hook
+// server outlives one call, so there it is counted from the call's start. Every
 // bounded scan in the process draws on it, so several large fields cannot add
 // up past the host's timeout; the rest of the 10 s covers the store, the
 // decision and the reply.

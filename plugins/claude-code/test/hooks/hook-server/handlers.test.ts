@@ -6,7 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { applyOnboarding, openLocalDatabase } from '@akasecurity/persistence';
-import { bundledDetections, loadConfig, shippedRegexMatchers } from '@akasecurity/plugin-sdk';
+import {
+  bundledDetections,
+  LARGE_INPUT_THRESHOLD_CHARS,
+  loadConfig,
+  shippedRegexMatchers,
+} from '@akasecurity/plugin-sdk';
 import { VAULT_CONSENT_VERSION } from '@akasecurity/schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -14,6 +19,7 @@ import { removeTree } from '../../../../../test/helpers/remove-tree.ts';
 import { FORWARDED_ENV, REMOTE_CONTROL_ENV } from '../../../src/hooks/hook-server/forwarded-env.ts';
 import { postToolUseHandler, preToolUseHandler } from '../../../src/hooks/hook-server/handlers.ts';
 import { currentValue } from '../../../src/hooks/hook-server/request-env.ts';
+import { HOOK_SCAN_DEADLINE_MS } from '../../../src/hooks/large-input.ts';
 import { RESPONSE_SCAN_DEADLINE_MS } from '../../../src/hooks/scan-response.ts';
 import {
   closingGateways,
@@ -166,6 +172,31 @@ describe('the pre-tool-use hook server handler', () => {
     } finally {
       uptime.mockRestore();
     }
+  });
+
+  it('scans a large tool input once the server has been up past the scan deadline', async () => {
+    const content =
+      'a long generated file line\n'.repeat(Math.ceil(LARGE_INPUT_THRESHOLD_CHARS / 20)) +
+      'AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE\n';
+    expect(content.length).toBeGreaterThanOrEqual(LARGE_INPUT_THRESHOLD_CHARS);
+    const uptime = vi.spyOn(performance, 'now').mockReturnValue(HOOK_SCAN_DEADLINE_MS * 100);
+    let out: string;
+    try {
+      out = await handle(
+        JSON.stringify({
+          tool_name: 'Write',
+          tool_input: { file_path: join(proj, 'big.env'), content },
+          session_id: 'hs-test',
+          cwd: proj,
+          hook_event_name: 'PreToolUse',
+        }),
+      );
+    } finally {
+      uptime.mockRestore();
+    }
+    // Scanned: the answer names what the content carries, not a refusal to scan it.
+    expect(out).not.toContain('too large');
+    expect(out).toContain('secrets/aws-access-key');
   });
 
   it('reads the response from tool_output when tool_response holds nothing scannable', async () => {

@@ -9,6 +9,7 @@ import {
   preToolUseWithCredentials,
 } from '../../credentials/tool-use.ts';
 import type { TranscriptSweeper } from '../../credentials/transcript-restore.ts';
+import { forgetAccountChecks } from '../account-stamp.ts';
 import { callScanDeadline, runPostToolUse } from '../post-tool-use-run.ts';
 import { runPreToolUse } from '../pre-tool-use-run.ts';
 import type { HookOutput } from '../shared.ts';
@@ -81,6 +82,8 @@ function handlerFor(run: HookRun, log: (line: string) => void): HookHandler {
       } catch {
         return null;
       }
+      // The session's account is checked afresh for each call, as each node hook does.
+      forgetAccountChecks();
       const written: string[] = [];
       const emit = (output: HookOutput): Promise<void> => {
         written.push(JSON.stringify(output));

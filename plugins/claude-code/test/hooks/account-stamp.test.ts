@@ -21,11 +21,12 @@ import {
   resolveHookAccount,
   stampFor,
 } from '../../src/hooks/account-stamp.ts';
+import { preToolUseHandler } from '../../src/hooks/hook-server/handlers.ts';
 import { handleProhibitedTurn } from '../../src/hooks/model-guard.ts';
 import { runPreModelSwitch } from '../../src/hooks/model-switch-run.ts';
 import { runPreToolUse } from '../../src/hooks/pre-tool-use-run.ts';
 import type * as Shared from '../../src/hooks/shared.ts';
-import { openGatewayOrNull } from '../../src/hooks/store-health.ts';
+import { openGatewayOrNull, reuseGateways } from '../../src/hooks/store-health.ts';
 import { runModTokenize } from '../../src/mod/tokenize-run.ts';
 import type { ToolCallAnswer } from '../../src/mod/tool-call-answer.ts';
 import { runModToolCall } from '../../src/mod/tool-call-run.ts';
@@ -391,6 +392,32 @@ describe('a scoped attachment with no work-subscription setting, signed in to a 
       expect(workViews(t.sessionId)).toBe(viewsBefore + 1);
     },
   );
+
+  it('the hook server checks the session on every call, as a one-shot hook does, though its gateway stays open', async () => {
+    const t = startedSession(dev.workOrg);
+    const viewsBefore = workViews(t.sessionId);
+    const serve = preToolUseHandler(() => undefined);
+    const call = (name: string): Promise<string | null> =>
+      serve({
+        hook: 'pre-tool-use',
+        cwd: dev.personal,
+        env: { CLAUDE_CONFIG_DIR: dev.home },
+        payload: JSON.stringify({
+          ...hookPayload(t, 'PreToolUse'),
+          tool_name: 'Write',
+          tool_input: { file_path: join(dev.personal, name), content: 'hello' },
+        }),
+      });
+    await reuseGateways(true);
+    try {
+      expect(await call('one.md')).not.toBeNull();
+      expect(await call('two.md')).not.toBeNull();
+    } finally {
+      await reuseGateways(false);
+    }
+    expect(captureKeys()).toHaveLength(2);
+    expect(workViews(t.sessionId)).toBe(viewsBefore + 2);
+  });
 
   it('the tokenize mod helper keeps the repository key on turn 1, before the host has named the org', async () => {
     const t = dev.transcript(randomUUID());

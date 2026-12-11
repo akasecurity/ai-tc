@@ -1,6 +1,7 @@
 // The link the hook server keeps from ~/.aka/run to the native client shipped for
 // this platform, in a real temp directory.
 import {
+  chmodSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -82,6 +83,17 @@ describeUnix('the native client link', () => {
       expect(() => lstatSync(link)).toThrow();
     },
   );
+
+  it('links nothing, and leaves nothing behind, when the run folder cannot be written', () => {
+    const { scriptsDir, run, link } = layout('executable');
+    chmodSync(run, 0o500);
+    try {
+      expect(linkNativeClient({ link, scriptsDir, platform: 'linux', arch: 'x64' })).toBe('absent');
+    } finally {
+      chmodSync(run, 0o700);
+    }
+    expect(readdirSync(run)).toEqual([]);
+  });
 
   it('links nothing for a platform without a build', () => {
     const { scriptsDir, run, link } = layout('executable');

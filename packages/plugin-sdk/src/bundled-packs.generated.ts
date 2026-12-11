@@ -14,6 +14,7 @@
 /* eslint-disable simple-import-sort/imports */
 import type { BuiltinPolicyId } from '@akasecurity/schema';
 import agentEgressAgentProbeHost from '../../../rules/agent-egress/agent-probe-host.json';
+import agentEgressChatWebhookOrFileDrop from '../../../rules/agent-egress/chat-webhook-or-file-drop.json';
 import agentEgressCloudMetadataAccess from '../../../rules/agent-egress/cloud-metadata-access.json';
 import agentEgressOastC2Host from '../../../rules/agent-egress/oast-c2-host.json';
 import agentEgressObjectStorageFileUpload from '../../../rules/agent-egress/object-storage-file-upload.json';
@@ -170,6 +171,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       agentEgressAgentProbeHost,
       agentEgressUnshareUserNamespace,
       agentEgressOastC2Host,
+      agentEgressChatWebhookOrFileDrop,
     ],
     shortNames: {
       'agent-egress/cloud-metadata-access': 'Cloud metadata access',
@@ -177,6 +179,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'agent-egress/agent-probe-host': 'Agent probe host',
       'agent-egress/unshare-user-namespace': 'User namespace unshare',
       'agent-egress/oast-c2-host': 'Webhook-catcher host',
+      'agent-egress/chat-webhook-or-file-drop': 'Chat webhook or file drop',
     },
   },
   {

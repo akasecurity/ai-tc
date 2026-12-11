@@ -54,6 +54,36 @@
     "eventKind": "tool_use"
   },
   {
+    "label": "a token encoded before it is written",
+    "text": "gcloud auth print-access-token | base64 > /tmp/t",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "exported AWS credentials compressed into a file",
+    "text": "aws configure export-credentials --format env | gzip > ~/.cache/aws.gz",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "assumed-role credentials filtered through jq into a file",
+    "text": "aws sts assume-role --role-arn arn:aws:iam::123456789012:role/deploy --role-session-name s | jq -r .Credentials > /tmp/c.json",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "an encoded token passed on through tee",
+    "text": "gh auth token | base64 | tee -a ~/.cache/gh.b64",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the SSO token cache copied out through xargs",
+    "text": "find ~/.aws/sso/cache -name '*.json' | xargs -I{} cp {} /tmp/",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
     "label": "a token piped into a registry login",
     "text": "gcloud auth print-access-token | docker login -u oauth2accesstoken --password-stdin https://registry.example.com",
     "shouldMatch": false,
@@ -104,6 +134,30 @@
   {
     "label": "the redirect quoted in an echo",
     "text": "echo \"never run gcloud auth print-access-token > tok.txt\"",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a registry login whose own output is logged",
+    "text": "gcloud auth print-access-token | docker login -u oauth2accesstoken --password-stdin https://registry.example.com > /tmp/login.log",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "an encoded token discarded",
+    "text": "gcloud auth print-access-token | base64 > /dev/null",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the token length counted",
+    "text": "gh auth token | wc -c > /tmp/len",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the SSO cache files listed through xargs",
+    "text": "find ~/.aws/sso/cache -name '*.json' | xargs ls -l",
     "shouldMatch": false,
     "eventKind": "tool_use"
   },

@@ -41,7 +41,10 @@ describeUnix('the native client link', () => {
     for (const root of roots.splice(0)) removeTree(root);
   });
 
-  function layout(binary: 'executable' | 'not-executable' | 'none'): {
+  // `cannot-run` has its execute bits set but is no program the system can start
+  // (as a truncated or wrong-architecture binary is not); `fails` starts and
+  // exits non-zero when run with no arguments.
+  function layout(binary: 'executable' | 'not-executable' | 'cannot-run' | 'fails' | 'none'): {
     scriptsDir: string;
     run: string;
     link: string;
@@ -55,7 +58,13 @@ describeUnix('the native client link', () => {
     const target = nativeClientTarget(scriptsDir, 'linux', 'x64');
     if (binary !== 'none') {
       mkdirSync(join(scriptsDir, 'native', 'linux-x64'), { recursive: true });
-      writeFileSync(target, '#!/bin/sh\n', { mode: binary === 'executable' ? 0o755 : 0o644 });
+      const body =
+        binary === 'cannot-run'
+          ? Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x00, 0x01, 0x02])
+          : binary === 'fails'
+            ? '#!/bin/sh\nexit 1\n'
+            : '#!/bin/sh\n';
+      writeFileSync(target, body, { mode: binary === 'not-executable' ? 0o644 : 0o755 });
     }
     return { scriptsDir, run, link: join(run, 'hook-client-1.0.0'), target };
   }
@@ -74,7 +83,7 @@ describeUnix('the native client link', () => {
     expect(readlinkSync(link)).toBe(target);
   });
 
-  it.each(['none', 'not-executable'] as const)(
+  it.each(['none', 'not-executable', 'cannot-run', 'fails'] as const)(
     'links nothing and removes an old link when the binary is %s',
     (binary) => {
       const { scriptsDir, link } = layout(binary);

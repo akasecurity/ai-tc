@@ -118,8 +118,9 @@ On macOS and Linux (arm64 and x64) the package also carries a small native clien
 (`scripts/native/<platform>-<arch>/hook-client`, built from `native/hook-client` in this repository)
 that speaks the same protocol over the same socket without starting a shell pipeline, which takes a
 call from about two small processes down to one. The hook server links it to
-`~/.aka/run/hook-client-<version>` when it starts, and the shell client hands the call to it whenever
-that link is there. It hands every call it does not get an answer for back to the shell client
+`~/.aka/run/hook-client-<version>` when it starts, once a trial run of the client succeeds (a
+binary on a `noexec` mount, or one this system cannot start, is never linked), and the shell client
+hands the call to it whenever that link is there. It hands every call it does not get an answer for back to the shell client
 through `/bin/sh`, saying how the socket replied so the call is not sent twice: a call the server
 declined runs the node hook at once, and a call with no answer goes on to the server start and the
 node hook, so a server that never answers still costs one 9-second wait, not two. The one new way to

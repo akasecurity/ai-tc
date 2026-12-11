@@ -1,8 +1,24 @@
 // The link from ~/.aka/run to the native hook client shipped for this platform.
 // The hook client script execs whatever the link names, so the platform is
 // picked once, here, rather than on every hook call.
-import { accessSync, constants, renameSync, rmSync, symlinkSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { renameSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
+
+/** How long the trial run of the native client may take before it counts as not runnable. */
+const TRIAL_RUN_MS = 2000;
+
+/**
+ * Whether the native client starts and exits 0 when run with no arguments, as
+ * the shipped client does. The hook client script execs it, and a failed exec
+ * ends the script with no hook run, so execute bits alone are not enough: a
+ * `noexec` mount, a denied exec, or a truncated or wrong-architecture binary all
+ * have them and still cannot run.
+ */
+function runs(target: string): boolean {
+  const trial = spawnSync(target, [], { stdio: 'ignore', timeout: TRIAL_RUN_MS });
+  return trial.error === undefined && trial.status === 0;
+}
 
 /** Where a build ships the native client: scripts/native/<platform>-<arch>/hook-client. */
 export function nativeClientTarget(scriptsDir: string, platform: string, arch: string): string {
@@ -29,16 +45,15 @@ export function removeNativeClientLink(link: string): void {
 
 /**
  * Points the link at this platform's native client, replacing any old link in
- * one rename. With no executable client for the platform (Windows, a platform
- * without a build, or a build without binaries) it removes the link instead, so
- * the shell client runs as it would without one.
+ * one rename. With no client for the platform that runs (Windows, a platform
+ * without a build, a build without binaries, or a binary this system cannot
+ * start) it removes the link instead, so the shell client runs as it would
+ * without one.
  */
 export function linkNativeClient(options: NativeLinkOptions): 'linked' | 'absent' {
   const target = nativeClientTarget(options.scriptsDir, options.platform, options.arch);
-  try {
-    if (options.platform === 'win32') return 'absent';
-    accessSync(target, constants.X_OK);
-  } catch {
+  // spawnSync reports a failed start in its result rather than throwing.
+  if (options.platform === 'win32' || !runs(target)) {
     removeNativeClientLink(options.link);
     return 'absent';
   }

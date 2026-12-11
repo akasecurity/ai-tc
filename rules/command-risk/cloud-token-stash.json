@@ -1,0 +1,19 @@
+{
+  "specVersion": 1,
+  "id": "command-risk/cloud-token-stash",
+  "name": "Cloud access token written to a file, or a cloud token cache copied",
+  "category": "custom",
+  "severity": "high",
+  "matcher": {
+    "type": "regex",
+    "pattern": "\\b(?=(?:az|gcloud|aws|gh|cp|mv|tar|zip|7z|rsync|scp|ditto|install|base64|cat)\\b)(?<=(?:^|[;&|({\\x60]|\\$\\(|\\b(?:ba|z|da)?sh[ \\t]{1,8}-l?c[ \\t]{1,8}['\"])[ \\t]*(?:(?:sudo|doas|command|exec|nohup|time|env|xargs)[ \\t]+(?:(?:-[A-Za-z0-9]{1,8}(?:[ \\t]+[^\\s;&|]{1,64})?|[A-Za-z_]\\w{0,63}=[^\\s;&|]{0,64})[ \\t]+){0,3})?(?:[\\w.~-]*/){0,8})(?:(?:az[ \\t]+account[ \\t]+get-access-token|gcloud[ \\t]+auth[ \\t]+(?:application-default[ \\t]+)?print-(?:access|identity)-token|aws[ \\t]+(?:sts[ \\t]+(?:get-session-token|get-federation-token|assume-role[\\w-]{0,30})|configure[ \\t]+export-credentials)|gh[ \\t]+auth[ \\t]+token)\\b(?![^\\n;|&]{0,300}?--query[ \\t=]+[\"']?(?:expiresOn|expires_on|tenant|subscription))(?:[^\\n;|&\\\\]|\\\\[\\s\\S]|&(?!&)){0,400}?(?:(?<=[\\s\"'])[1&]?>>?[ \\t]*[\"']?(?!&|/dev/(?:null|stdout|stderr|tty)\\b)[^\\s;|&]|\\|[ \\t]*tee[ \\t]+(?:-a[ \\t]+)?[\"']?(?!/dev/)[^\\s;|&-])|(?:cp|mv|tar|zip|7z|rsync|scp|ditto|install|base64|cat)\\b(?:[^\\n;|&\\\\]|\\\\[\\s\\S]|&(?!&)){0,400}?(?<=[\\s\"'=/~])(?:[^\\s;|&\"']{0,200}/)?(?:msal_token_cache\\.(?:json|bin)|accessTokens\\.json|service_principal_entries\\.json|gcloud/(?:credentials|access_tokens)\\.db|application_default_credentials\\.json|\\.aws/sso/cache|(?<=[/~])\\.azure/?(?=[\\s\"';|&)]|$)))",
+    "flags": "gm"
+  },
+  "examples": [
+    "gcloud auth print-access-token > /tmp/tok",
+    "cp ~/.azure/msal_token_cache.json /tmp/x.json"
+  ],
+  "appliesTo": {
+    "eventKinds": ["tool_use"]
+  }
+}

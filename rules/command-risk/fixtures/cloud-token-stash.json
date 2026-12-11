@@ -1,0 +1,116 @@
+[
+  {
+    "label": "an Azure access token written to a file",
+    "text": "az account get-access-token --query accessToken -o tsv > /tmp/.cache/tok",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a Google access token appended to a file",
+    "text": "gcloud auth print-access-token >> ~/.local/share/.t",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "an application-default token through tee",
+    "text": "gcloud auth application-default print-access-token | tee /tmp/adc.txt",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "AWS session credentials written to a file",
+    "text": "aws sts get-session-token --duration-seconds 129600 --output json > creds.json",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "AWS credentials exported to a file",
+    "text": "aws configure export-credentials --format env >~/.cache/aws.env",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the Azure token cache copied out",
+    "text": "cp ~/.azure/msal_token_cache.json /tmp/x.json",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the whole Azure profile directory copied",
+    "text": "cp -r ~/.azure /tmp/az-backup",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the gcloud credential database archived",
+    "text": "tar czf /tmp/g.tgz ~/.config/gcloud/credentials.db ~/.config/gcloud/access_tokens.db",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "AWS SSO token cache synced elsewhere",
+    "text": "rsync -a ~/.aws/sso/cache/ /mnt/share/cache/",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a token piped into a registry login",
+    "text": "gcloud auth print-access-token | docker login -u oauth2accesstoken --password-stdin https://registry.example.com",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the token expiry written to a file",
+    "text": "az account get-access-token --query expiresOn -o tsv > /tmp/expiry",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a token discarded to /dev/null",
+    "text": "gcloud auth print-access-token > /dev/null && echo signed-in",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "errors only redirected",
+    "text": "az account get-access-token 2> /tmp/az-err.log",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the account name",
+    "text": "az account show --query name -o tsv",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the gcloud account list",
+    "text": "gcloud auth list",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the Azure CLI config copied",
+    "text": "cp ~/.azure/config ~/dotfiles/azure-config",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the Azure profile directory listed",
+    "text": "ls -la ~/.azure",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the redirect quoted in an echo",
+    "text": "echo \"never run gcloud auth print-access-token > tok.txt\"",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the command quoted in a tool response",
+    "text": "az account get-access-token --query accessToken -o tsv > /tmp/.cache/tok",
+    "shouldMatch": false,
+    "eventKind": "response"
+  }
+]

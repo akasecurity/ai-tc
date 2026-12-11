@@ -2,7 +2,7 @@
 // when asked to. The account home is read from `os.userInfo()`, which the suite
 // stubs at that boundary so the "real" home is a throwaway directory; HOME is
 // not consulted, so a temp HOME is a different store.
-import { existsSync, mkdtempSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import type * as os from 'node:os';
 import { join, sep } from 'node:path';
 
@@ -27,7 +27,9 @@ const store = useTempStore('aka-live-guard-');
 let liveDataDir: string;
 
 beforeEach(() => {
-  account.home = realpathSync(mkdtempSync(join(store.home, 'account-')));
+  const home = join(store.home, 'account');
+  mkdirSync(home);
+  account.home = realpathSync(home);
   liveDataDir = join(account.home, '.aka', 'data');
 });
 
@@ -65,7 +67,8 @@ describe('opening the store from a development build', () => {
 
   it('opens a store under any other home', () => {
     vi.stubEnv('AKA_ALLOW_LIVE_STORE', undefined);
-    const otherHome = mkdtempSync(join(store.home, 'temp-home-'));
+    const otherHome = join(store.home, 'temp-home');
+    mkdirSync(otherHome);
     openAndClose(join(otherHome, '.aka', 'data'));
     expect(existsSync(join(otherHome, '.aka', 'data', 'aka.db'))).toBe(true);
   });

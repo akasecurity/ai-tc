@@ -164,8 +164,15 @@ A development build — anything not built by a release workflow, including the 
 bundles a local `pnpm build` writes — refuses to open the live store, the
 `~/.aka/data/aka.db` under the account's real home directory (read from the user
 database, not `$HOME`). Run it with a temporary `HOME`, as above, or set
-`AKA_ALLOW_LIVE_STORE=1` to use the live store. The CLI exits non-zero with that
-message; a hook stays fail-open and writes it to stderr only. Release workflows build
+`AKA_ALLOW_LIVE_STORE=1` to use the live store. Where the platform has no user-database
+entry for the account, the home directory `$HOME` names stands in for it. The CLI exits
+non-zero with that message; a hook stays fail-open and writes it to stderr only, on every
+hook event, since spending the once-per-session claim would write a marker into the live
+home. The guard sits in `openLocalDatabase`, so it covers the store and nothing else under
+`~/.aka`: a development build can still write `settings/`, the control-plane credential
+and `keys/vault.key`, and the attached posture reader
+(`packages/plugin-runtime/src/attached/posture-snapshot.ts`) still reads `aka.db`
+read-only, because it does not go through the opener. Release workflows build
 with `AKA_RELEASE_BUILD=1`, which `releaseBuildDefine()` in
 `packages/persistence/src/release-build-define.ts` bakes into every bundle that
 includes the store, so published builds are unaffected.

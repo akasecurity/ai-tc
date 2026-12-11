@@ -113,7 +113,10 @@ export function claimStoreDegradedWarning(
   error: unknown,
 ): boolean {
   // A development build pointed at the live store: say so on stderr only, so
-  // the hook's stdout stays empty, and leave the session claim unspent.
+  // the hook's stdout stays empty, and leave the session claim unspent. The
+  // claim is a marker file written in the refused data directory or its
+  // parent, so spending it would write into the live home this build refuses;
+  // the line repeats on each hook event instead.
   if (error instanceof LiveStoreRefusedError) {
     process.stderr.write(`aka: ${error.message}\n`);
     return false;

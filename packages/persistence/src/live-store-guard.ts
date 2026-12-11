@@ -1,5 +1,5 @@
 import { realpathSync } from 'node:fs';
-import { userInfo } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { DB_FILENAME } from './paths.ts';
@@ -29,11 +29,18 @@ function liveStoreAllowed(): boolean {
 }
 
 // The account's own home directory, from the user database rather than $HOME,
-// so a temporary HOME names a different store. Undefined when the platform has
-// no entry for the account.
+// so a temporary HOME names a different store. Where the platform has no entry
+// for the account, the home directory the environment names stands in, so the
+// default store is still refused and a temporary HOME still opens.
 function accountHome(): string | undefined {
   try {
     const home = userInfo().homedir;
+    if (home !== '') return home;
+  } catch {
+    // No user-database entry: fall through to the environment.
+  }
+  try {
+    const home = homedir();
     return home === '' ? undefined : home;
   } catch {
     return undefined;
@@ -67,7 +74,7 @@ export function liveStoreRefusal(dataDir: string): string | null {
   const liveDir = join(home, '.aka', 'data');
   if (canonical(dataDir) !== canonical(liveDir)) return null;
   return (
-    `This is a development build of AKA, and it does not open the live store ` +
+    `This is a development build of AKA, so it refused to open the live store ` +
     `(${join(liveDir, DB_FILENAME)}). Run it with a temporary home, for example ` +
     `HOME=$(mktemp -d), or set ${ALLOW_LIVE_STORE_ENV}=1 to use the live store.`
   );

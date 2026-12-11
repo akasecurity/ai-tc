@@ -12,15 +12,19 @@ import { openLocalDatabase } from '../src/database.ts';
 import { liveStoreRefusal, LiveStoreRefusedError } from '../src/live-store-guard.ts';
 import { useTempStore } from './helpers/temp-store.ts';
 
-const account = vi.hoisted(() => ({ home: '' }));
+// `inDatabase` false models a platform with no user-database entry for the
+// account, where `userInfo()` throws; `homedir()` then answers from the
+// environment, as it does on such a platform.
+const account = vi.hoisted(() => ({ home: '', inDatabase: true, envHome: '' }));
 
 vi.mock('node:os', async (importOriginal) => {
   const real = await importOriginal<typeof os>();
-  const userInfo = ((...args: Parameters<typeof real.userInfo>) => ({
-    ...real.userInfo(...args),
-    homedir: account.home,
-  })) as typeof real.userInfo;
-  return { ...real, default: { ...real, userInfo }, userInfo };
+  const userInfo = ((...args: Parameters<typeof real.userInfo>) => {
+    if (!account.inDatabase) throw new Error('ENOENT: no such user');
+    return { ...real.userInfo(...args), homedir: account.home };
+  }) as typeof real.userInfo;
+  const homedir = (): string => account.envHome;
+  return { ...real, default: { ...real, userInfo, homedir }, userInfo, homedir };
 });
 
 const store = useTempStore('aka-live-guard-');
@@ -30,6 +34,8 @@ beforeEach(() => {
   const home = join(store.home, 'account');
   mkdirSync(home);
   account.home = realpathSync(home);
+  account.inDatabase = true;
+  account.envHome = account.home;
   liveDataDir = join(account.home, '.aka', 'data');
 });
 
@@ -82,6 +88,22 @@ describe('opening the store from a development build', () => {
   it('keeps refusing for any other value of AKA_ALLOW_LIVE_STORE', () => {
     vi.stubEnv('AKA_ALLOW_LIVE_STORE', 'true');
     expect(liveStoreRefusal(liveDataDir)).not.toBeNull();
+  });
+});
+
+describe('a development build on a platform with no account entry', () => {
+  it('refuses the store under the home directory the environment names', () => {
+    vi.stubEnv('AKA_ALLOW_LIVE_STORE', undefined);
+    account.inDatabase = false;
+    expect(liveStoreRefusal(liveDataDir)).not.toBeNull();
+  });
+
+  it('opens the store under a temporary home', () => {
+    vi.stubEnv('AKA_ALLOW_LIVE_STORE', undefined);
+    account.inDatabase = false;
+    account.envHome = join(store.home, 'temp-home');
+    expect(liveStoreRefusal(liveDataDir)).toBeNull();
+    expect(liveStoreRefusal(join(account.envHome, '.aka', 'data'))).not.toBeNull();
   });
 });
 

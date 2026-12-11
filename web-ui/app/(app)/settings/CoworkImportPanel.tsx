@@ -19,6 +19,15 @@ export function CoworkImportPanel({
 }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, startTransition] = useTransition();
+  // A new state from the server supersedes an error from the action that led
+  // to it: the view then explains the job itself (the left-job note), so the
+  // same condition is not described twice.
+  const stateKey = JSON.stringify(state);
+  const [seenStateKey, setSeenStateKey] = useState(stateKey);
+  if (stateKey !== seenStateKey) {
+    setSeenStateKey(stateKey);
+    setError(null);
+  }
   return (
     <SettingsSection id="cowork">
       <CoworkImportView

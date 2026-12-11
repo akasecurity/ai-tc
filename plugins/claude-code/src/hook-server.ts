@@ -11,6 +11,7 @@
 import { spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { reuseScanners } from '@akasecurity/plugin-sdk';
@@ -19,8 +20,10 @@ import { version as PLUGIN_VERSION } from '../package.json';
 import { hasPendingCalls } from './credentials/session-credentials.ts';
 import { createTranscriptSweeper } from './credentials/transcript-restore.ts';
 import { postToolUseHandler, preToolUseHandler } from './hooks/hook-server/handlers.ts';
+import { linkNativeClient, removeNativeClientLink } from './hooks/hook-server/native-link.ts';
 import {
   logPath,
+  nativeClientLinkPath,
   RUN_DIR_MODE,
   runDir,
   socketPath,
@@ -119,6 +122,11 @@ try {
     onFailOpen: countFailOpen,
     readTimeoutMs: READ_TIMEOUT_MS,
     isStale,
+    // A dead server's native client link goes with its socket; this server
+    // links again below once it is listening.
+    onStaleSocket: () => {
+      removeNativeClientLink(nativeClientLinkPath(home, PLUGIN_VERSION));
+    },
     dirMode: RUN_DIR_MODE,
     onExit: (reason) => {
       log(`exit: ${reason}`);
@@ -137,6 +145,15 @@ try {
     log,
   });
   releaseStartLock();
+  // The native hook client for this platform, when the build ships one: the
+  // hook client script execs it through this link.
+  const native = linkNativeClient({
+    link: nativeClientLinkPath(home, PLUGIN_VERSION),
+    scriptsDir: dirname(ownFile),
+    platform: process.platform,
+    arch: process.arch,
+  });
+  log(`native client: ${native}`);
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
     process.on(signal, () => {
       void running.stop(signal);

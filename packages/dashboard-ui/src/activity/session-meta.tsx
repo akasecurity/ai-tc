@@ -1,5 +1,10 @@
 'use client';
-import { type ActivitySession, HARNESS, type SessionTokenReport } from '@akasecurity/schema';
+import {
+  type ActivitySession,
+  HARNESS,
+  type Harness,
+  type SessionTokenReport,
+} from '@akasecurity/schema';
 import { Button, cn } from '@akasecurity/ui-kit';
 import type { ReactNode } from 'react';
 
@@ -313,6 +318,25 @@ export function RecordedEvents({ raw, session, locale, linkHref }: RecordProps &
   );
 }
 
+const HARNESS_LOGS = 'Source: harness logs';
+
+// Where each harness's sessions are read from: the transcript store its plugin
+// reads, or Claude Desktop's own session files. A harness with no such store
+// gets the generic line.
+const SOURCE_LINE: Record<Harness, string> = {
+  [HARNESS.ClaudeCode]: 'Source: ~/.claude/projects',
+  [HARNESS.Codex]: 'Source: ~/.codex/sessions',
+  [HARNESS.Antigravity]: 'Source: ~/.gemini/antigravity/brain',
+  [HARNESS.ClaudeDesktop]: "Imported from Claude Desktop's session files",
+  [HARNESS.Cursor]: HARNESS_LOGS,
+  [HARNESS.Copilot]: HARNESS_LOGS,
+  [HARNESS.Windsurf]: HARNESS_LOGS,
+  [HARNESS.ChatGpt]: HARNESS_LOGS,
+  [HARNESS.ClaudeAi]: HARNESS_LOGS,
+  [HARNESS.Api]: HARNESS_LOGS,
+  [HARNESS.AiTcSdk]: HARNESS_LOGS,
+};
+
 export function Footer({
   harness,
   children,
@@ -323,11 +347,7 @@ export function Footer({
   return (
     <div className="flex shrink-0 items-center gap-2 border-t border-border px-5 py-2.5 text-xs text-text-3">
       <TerminalIcon aria-hidden focusable={false} className="size-3.5" />
-      <span className="font-mono">
-        {harness === HARNESS.ClaudeDesktop
-          ? "Imported from Claude Desktop's session files"
-          : 'Source: ~/.claude/audit.log'}
-      </span>
+      <span className="font-mono">{SOURCE_LINE[harness]}</span>
       {children}
     </div>
   );

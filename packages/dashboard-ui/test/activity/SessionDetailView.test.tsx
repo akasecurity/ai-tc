@@ -177,13 +177,25 @@ describe('SessionDetailView Cowork grants summary', () => {
 });
 
 describe('SessionDetailView source footer', () => {
-  it('names the audit log for a Claude Code session', () => {
-    expect(render()).toContain('~/.claude/audit.log');
+  it('names the transcript store for a Claude Code session', () => {
+    expect(render()).toContain('Source: ~/.claude/projects');
   });
 
-  it('does not name the Claude Code audit log for a Cowork session', () => {
+  it('names the Codex rollout store for a Codex session, and no Claude path', () => {
+    const html = render({ session: session({ harness: 'codex' }) });
+    expect(html).toContain('Source: ~/.codex/sessions');
+    expect(html).not.toContain('~/.claude');
+  });
+
+  it('falls back to harness logs for a harness with no known store', () => {
+    const html = render({ session: session({ harness: 'copilot' }) });
+    expect(html).toContain('Source: harness logs');
+    expect(html).not.toContain('~/.claude');
+  });
+
+  it('does not name a Claude Code path for a Cowork session', () => {
     const html = render({ session: session({ harness: 'claudedesktop' }) });
-    expect(html).not.toContain('~/.claude/audit.log');
+    expect(html).not.toContain('~/.claude');
     expect(html).toContain('Imported from Claude Desktop&#x27;s session files');
   });
 });
@@ -195,7 +207,7 @@ describe('SessionDetailView with a transcript', () => {
     raw: 'Raw',
     transcript: 'Transcript',
   };
-  const SOURCE = 'Source: ~/.claude/audit.log';
+  const SOURCE = 'Source: ~/.claude/projects';
   const EVENTS: ActivitySession['events'] = [
     {
       id: 'event-1',

@@ -10,7 +10,7 @@
 // Regenerate after adding/removing a rule or pack under rules/:
 //   pnpm --filter @akasecurity/plugin-sdk gen:bundled-packs
 //
-// 10 packs / 131 rules.
+// 10 packs / 132 rules.
 /* eslint-disable simple-import-sort/imports */
 import type { BuiltinPolicyId } from '@akasecurity/schema';
 import agentEgressAgentProbeHost from '../../../rules/agent-egress/agent-probe-host.json';
@@ -68,6 +68,7 @@ import commandRiskPkillBroad from '../../../rules/command-risk/pkill-broad.json'
 import commandRiskProtectedPathAccess from '../../../rules/command-risk/protected-path-access.json';
 import commandRiskReconThenEgress from '../../../rules/command-risk/recon-then-egress.json';
 import commandRiskRmRfHomeOrShared from '../../../rules/command-risk/rm-rf-home-or-shared.json';
+import commandRiskSecretEnvIntoEgress from '../../../rules/command-risk/secret-env-into-egress.json';
 import commandRiskSqlLogWebshell from '../../../rules/command-risk/sql-log-webshell.json';
 import coreCodeContextDbTableName from '../../../rules/core-code-context/db-table-name.json';
 import coreCodeContextFeatureFlag from '../../../rules/core-code-context/feature-flag.json';
@@ -287,6 +288,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       commandRiskReconThenEgress,
       commandRiskOffensiveSecurityTool,
       commandRiskSqlLogWebshell,
+      commandRiskSecretEnvIntoEgress,
     ],
     shortNames: {
       'command-risk/pkill-broad': 'Broad pkill',
@@ -304,6 +306,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'command-risk/recon-then-egress': 'Recon with egress',
       'command-risk/offensive-security-tool': 'Offensive security tool',
       'command-risk/sql-log-webshell': 'SQL write of a web script',
+      'command-risk/secret-env-into-egress': 'Secret env sent out',
     },
   },
   {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AssistantUsageRecord, ToolCallRecord } from '../../src/history/claude-transcript.ts';
 import { llmCallAttributes, toolCallInput } from '../../src/history/claude-transcript.ts';
+import { scanText } from '../../src/mask.ts';
 import { TARGET_SCAN_MAX_CHARS } from '../../src/truncate-target.ts';
 
 // A value the shipped AWS access-key rule flags, assembled from harmless parts.
@@ -135,6 +136,26 @@ describe('toolCallInput', () => {
     expect(past.inspections).toEqual([]);
     // The stored target is still the capped masked prefix.
     expect(String(past.attributes.target)).toHaveLength(501);
+  });
+
+  // A match ending exactly on the cut cannot be told apart from one the cut
+  // truncated, so it is masked in the scanned prefix but not reported.
+  it('masks a key whose last character is the TARGET_SCAN_MAX_CHARS-th, and does not report it', () => {
+    const opts = { runKey: undefined, scopeKey: undefined, ruleVersions: undefined };
+    const head = `${'x'.repeat(TARGET_SCAN_MAX_CHARS - AWS_KEY.length - 1)} ${AWS_KEY}`;
+    expect(head).toHaveLength(TARGET_SCAN_MAX_CHARS);
+    const target = `${head} ${'y'.repeat(10)}`;
+
+    expect(toolCallInput('local_1', call(target), opts).inspections).toEqual([]);
+
+    const scanned = scanText(target, undefined, { scanLimit: TARGET_SCAN_MAX_CHARS });
+    expect(scanned.findings).toEqual([]);
+    expect(scanned.masked).not.toContain(AWS_KEY.slice(0, 8));
+    // One character earlier, the same key is reported.
+    const earlier = scanText(`${head.slice(1)} ${'y'.repeat(11)}`, undefined, {
+      scanLimit: TARGET_SCAN_MAX_CHARS,
+    });
+    expect(earlier.findings.length).toBeGreaterThan(0);
   });
 
   it('writes no target and no inspections for a call without one', () => {

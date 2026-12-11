@@ -19,6 +19,7 @@
     "download-then-execute",
     "recon-then-egress",
     "offensive-security-tool",
-    "sql-log-webshell"
+    "sql-log-webshell",
+    "secret-env-into-egress"
   ]
 }

@@ -21,6 +21,7 @@ import { writeClipboard } from './clipboard.ts';
 import { HOOK_SCAN_DEADLINE_MS, largeInputBound } from './large-input.ts';
 import { handleProhibitedTurn } from './model-guard.ts';
 import { ONBOARDING_NUDGE } from './onboarding-nudge.ts';
+import type { ScanDeadline } from './scan-response.ts';
 import type { HookOutput } from './shared.ts';
 import { baseMetadata, captureScopeKey, getString } from './shared.ts';
 import { captureDeferredStamped } from './stamped-capture.ts';
@@ -36,9 +37,20 @@ import {
   decideUserPromptSubmit,
 } from './user-prompt-submit-decision.ts';
 
+export interface UserPromptSubmitRunDeps {
+  /** The large-input scan deadline; measured from the process's start when omitted. */
+  readonly scanDeadline?: ScanDeadline;
+}
+
+/** A large-input scan deadline measured from now, for a process that outlives one call. */
+export function promptScanDeadline(now: () => number = () => performance.now()): ScanDeadline {
+  return { at: now() + HOOK_SCAN_DEADLINE_MS, now };
+}
+
 export async function runUserPromptSubmit(
   input: Record<string, unknown>,
   emit: (output: HookOutput) => Promise<void>,
+  runDeps: UserPromptSubmitRunDeps = {},
 ): Promise<void> {
   const prompt = getString(input, 'prompt');
   if (prompt === undefined || prompt === '') return;
@@ -117,7 +129,9 @@ export async function runUserPromptSubmit(
   // and refused if that scan does not finish (see large-input.ts).
   const runtime = createPluginRuntime(gateway, config.settings, {
     dataDir: config.dataDir,
-    largeInput: largeInputBound(HOOK_SCAN_DEADLINE_MS),
+    largeInput: runDeps.scanDeadline
+      ? largeInputBound(runDeps.scanDeadline.at, runDeps.scanDeadline.now)
+      : largeInputBound(HOOK_SCAN_DEADLINE_MS),
   });
   let result: CaptureResult;
   let pasted: ReturnType<typeof swapPastedCredentialsOnMachine>;

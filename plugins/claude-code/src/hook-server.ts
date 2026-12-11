@@ -18,7 +18,7 @@ import { reuseScanners } from '@akasecurity/plugin-sdk';
 import { version as PLUGIN_VERSION } from '../package.json';
 import { hasPendingCalls } from './credentials/session-credentials.ts';
 import { createTranscriptSweeper } from './credentials/transcript-restore.ts';
-import { hookServerHandlers } from './hooks/hook-server/handlers.ts';
+import { declinedOnArrival, hookServerHandlers } from './hooks/hook-server/handlers.ts';
 import {
   logPath,
   RUN_DIR_MODE,
@@ -107,6 +107,7 @@ try {
   const running = await startHookServer({
     socketPath: socketPath(home, PLUGIN_VERSION),
     handlers,
+    declinesOnArrival: declinedOnArrival,
     idleMs: IDLE_MS,
     holdOpen: hasPendingCalls,
     maxAgeMs: MAX_AGE_MS,

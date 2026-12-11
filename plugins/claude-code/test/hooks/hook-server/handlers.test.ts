@@ -16,7 +16,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { applyOnboarding, openLocalDatabase } from '@akasecurity/persistence';
-import { bundledDetections, loadConfig, shippedRegexMatchers } from '@akasecurity/plugin-sdk';
+import {
+  bundledDetections,
+  LARGE_INPUT_THRESHOLD_CHARS,
+  loadConfig,
+  shippedRegexMatchers,
+} from '@akasecurity/plugin-sdk';
 import { VAULT_CONSENT_VERSION } from '@akasecurity/schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -24,6 +29,7 @@ import { ISSUED_TWILIO_SID } from '../../../../../test/helpers/issued-secret.ts'
 import { removeTree } from '../../../../../test/helpers/remove-tree.ts';
 import { FORWARDED_ENV, REMOTE_CONTROL_ENV } from '../../../src/hooks/hook-server/forwarded-env.ts';
 import {
+  declinedOnArrival,
   messageDisplayHandler,
   postToolUseHandler,
   preToolUseHandler,
@@ -31,6 +37,7 @@ import {
   userPromptSubmitHandler,
 } from '../../../src/hooks/hook-server/handlers.ts';
 import { currentValue } from '../../../src/hooks/hook-server/request-env.ts';
+import { HOOK_SCAN_DEADLINE_MS } from '../../../src/hooks/large-input.ts';
 import { ONBOARDING_NUDGE } from '../../../src/hooks/onboarding-nudge.ts';
 import { RESPONSE_SCAN_DEADLINE_MS } from '../../../src/hooks/scan-response.ts';
 import {
@@ -300,6 +307,21 @@ describe('the per-turn hook server handlers', () => {
     expect(await submit(prompt('another session', 'turn-c'))).toContain('systemMessage');
   });
 
+  it('scans a large prompt once the server has been up past the scan deadline', async () => {
+    const text = 'a long pasted log line\n'.repeat(Math.ceil(LARGE_INPUT_THRESHOLD_CHARS / 20));
+    const uptime = vi.spyOn(performance, 'now').mockReturnValue(HOOK_SCAN_DEADLINE_MS * 100);
+    let served: string | null;
+    try {
+      served = await submit(prompt(text, 'turn-large'));
+    } finally {
+      uptime.mockRestore();
+    }
+    // Scanned and clean: the answer is the once-per-session nudge, not a refusal.
+    expect((JSON.parse(served ?? '') as { systemMessage?: string }).systemMessage).toBe(
+      ONBOARDING_NUDGE,
+    );
+  });
+
   it('blocks a prompt carrying a secret with the same bytes as the node hook', async () => {
     const pack = bundledDetections().find((p) =>
       p.rules.some((r) => r.id === 'secrets/twilio-key'),
@@ -367,6 +389,21 @@ describe('the per-turn hook server handlers', () => {
       join(home, '.aka'),
     );
     expect(await display()).toBeNull();
+  });
+});
+
+describe('declinedOnArrival', () => {
+  const request = (hook: string, payload: string) => ({ hook, cwd: undefined, env: {}, payload });
+  const atThreshold = 'p'.repeat(LARGE_INPUT_THRESHOLD_CHARS);
+
+  it('declines a prompt payload at the large-input threshold, and takes one just under it', () => {
+    expect(declinedOnArrival(request('user-prompt-submit', atThreshold))).toBe(true);
+    expect(declinedOnArrival(request('user-prompt-submit', atThreshold.slice(1)))).toBe(false);
+  });
+
+  it('takes a tool call of any size the server accepts', () => {
+    expect(declinedOnArrival(request('pre-tool-use', atThreshold))).toBe(false);
+    expect(declinedOnArrival(request('post-tool-use', atThreshold))).toBe(false);
   });
 });
 

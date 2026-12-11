@@ -110,7 +110,8 @@ with the same detection, policy and fail-open behavior as the `node` hook.
 
 The client runs the `node` hook itself, exactly as before, whenever the server cannot answer: no
 server yet (the first call starts one for the next), no `perl` on the machine, a request over
-256 KB, a full queue, a machine with the vault turned on, or a server that stopped. The server exits
+256 KB, a prompt of 32 KB or more (so a prompt too large to scan in time is still refused inside
+the host's timeout), a full queue, a machine with the vault turned on, or a server that stopped. The server exits
 after ten minutes without a call, after six hours, and when the plugin files it runs are replaced.
 Set `AKA_HOOK_SERVER=0` in the environment the host runs hooks in to turn it off. What a hook writes
 to standard error goes to `~/.aka/run/hook-server.log` instead of a terminal.

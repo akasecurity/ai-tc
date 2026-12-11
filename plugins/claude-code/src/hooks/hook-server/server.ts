@@ -35,6 +35,8 @@ export interface HookServerOptions {
   readonly maxAgeMs: number;
   /** A request still running after this long is answered empty, and the server exits. */
   readonly handlerTimeoutMs: number;
+  /** Requests answered FALLBACK as they arrive, without waiting behind the queue. */
+  readonly declinesOnArrival?: (request: HookRequest) => boolean;
   /** Requests waiting beyond the one running; the next gets FALLBACK. */
   readonly maxQueued: number;
   /** How long a request may wait before its client is taken to have given up. */
@@ -200,7 +202,12 @@ export async function startHookServer(options: HookServerOptions): Promise<Runni
         return;
       }
       const handler = options.handlers.get(parsed.request.hook);
-      if (handler === undefined || queued >= options.maxQueued || stopping) {
+      if (
+        handler === undefined ||
+        queued >= options.maxQueued ||
+        stopping ||
+        options.declinesOnArrival?.(parsed.request) === true
+      ) {
         answer(socket, FALLBACK_RESPONSE);
         return;
       }

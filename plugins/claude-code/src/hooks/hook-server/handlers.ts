@@ -3,7 +3,7 @@
 // Each name is also the script the client falls back to (scripts/<name>.js).
 import { chdir } from 'node:process';
 
-import { loadConfig } from '@akasecurity/plugin-sdk';
+import { LARGE_INPUT_THRESHOLD_CHARS, loadConfig } from '@akasecurity/plugin-sdk';
 
 import {
   postToolUseWithCredentials,
@@ -18,10 +18,11 @@ import type { HookOutput } from '../shared.ts';
 import { countFailOpen, parseJson } from '../shared.ts';
 import { runStop } from '../stop-run.ts';
 import { closingGateways, dropHeldGateway } from '../store-health.ts';
-import { runUserPromptSubmit } from '../user-prompt-submit-run.ts';
+import { promptScanDeadline, runUserPromptSubmit } from '../user-prompt-submit-run.ts';
 import { applyRequestEnv } from './request-env.ts';
 import type { HookHandler } from './server.ts';
 import { hookServerTakesToolCalls } from './serves.ts';
+import type { HookRequest } from './wire.ts';
 
 /** The standard error text a hook wrote, to the server's log rather than to a terminal nobody reads. */
 async function capturingStderr<T>(
@@ -56,7 +57,8 @@ async function withRequestState<T>(
       try {
         chdir(request.cwd);
       } catch {
-        // A directory that is gone: the hook falls back to the payload's own cwd.
+        // A directory that is gone: the hook runs in the server's own working
+        // directory; the paths it reads from the payload are unaffected.
       }
     }
     return await capturingStderr(sink, () => closingGateways(run));
@@ -139,7 +141,10 @@ export function postToolUseHandler(
 }
 
 export function userPromptSubmitHandler(log: (line: string) => void): HookHandler {
-  return handlerFor(runUserPromptSubmit, log);
+  return handlerFor(
+    (input, emit) => runUserPromptSubmit(input, emit, { scanDeadline: promptScanDeadline() }),
+    log,
+  );
 }
 
 export function stopHandler(log: (line: string) => void): HookHandler {
@@ -148,6 +153,19 @@ export function stopHandler(log: (line: string) => void): HookHandler {
 
 export function messageDisplayHandler(log: (line: string) => void): HookHandler {
   return handlerFor(runMessageDisplay, log);
+}
+
+/**
+ * Whether the server answers FALLBACK to a request as soon as it arrives, so the
+ * client runs the node hook with the host's whole timeout. A prompt that may reach
+ * the bounded large-input scan is refused when that scan cannot finish, and only
+ * a node hook started at once is sure to have the time to finish it or say so.
+ * The payload's length is at least the prompt's, so no such prompt is let through.
+ */
+export function declinedOnArrival(request: HookRequest): boolean {
+  return (
+    request.hook === 'user-prompt-submit' && request.payload.length >= LARGE_INPUT_THRESHOLD_CHARS
+  );
 }
 
 /** Every hook the server runs, by the name the client sends. */

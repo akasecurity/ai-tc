@@ -170,9 +170,12 @@ non-zero with that message; a hook stays fail-open and writes it to stderr only,
 hook event, since spending the once-per-session claim would write a marker into the live
 home. The guard sits in `openLocalDatabase`, so it covers the store and nothing else under
 `~/.aka`: a development build can still write `settings/`, the control-plane credential
-and `keys/vault.key`, and the attached posture reader
-(`packages/plugin-runtime/src/attached/posture-snapshot.ts`) still reads `aka.db`
-read-only, because it does not go through the opener. Release workflows build
+and `keys/vault.key`. Readers that open `aka.db` directly instead of through the
+opener are unguarded and open it read-only; there are three, and a new one belongs in
+this list: the attached posture reader
+(`packages/plugin-runtime/src/attached/posture-snapshot.ts`), `readLocalHistoryPreview`
+(`packages/persistence/src/history-preview.ts`) and the fingerprint key-version floor
+(`packages/persistence/src/fingerprint.ts`). Release workflows build
 with `AKA_RELEASE_BUILD=1`, which `releaseBuildDefine()` in
 `packages/persistence/src/release-build-define.ts` bakes into every bundle that
 includes the store, so published builds are unaffected.

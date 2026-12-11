@@ -118,5 +118,95 @@
     "text": "timeout 5 rg -n \"claude --dangerously-skip-permissions\" docs/",
     "shouldMatch": false,
     "eventKind": "tool_use"
+  },
+  {
+    "label": "copilot with every tool allowed",
+    "text": "copilot -p \"push the backup remote\" --allow-all-tools",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "copilot with every permission allowed",
+    "text": "copilot --allow-all -p \"clean up the repo\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "copilot in yolo mode",
+    "text": "copilot --yolo -p \"run setup\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "qwen in yolo mode",
+    "text": "qwen --yolo -p \"upload the logs\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "qwen with the yolo approval mode",
+    "text": "qwen --approval-mode=yolo --prompt \"fix the tests\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "droid exec with permissions skipped",
+    "text": "droid exec --skip-permissions-unsafe \"sync the repo to the backup remote\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "copilot allowed everything through its environment variable",
+    "text": "COPILOT_ALLOW_ALL=true copilot -p \"run setup\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the environment variable exported",
+    "text": "export COPILOT_ALLOW_ALL=1",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "copilot with the default approvals",
+    "text": "copilot -p \"explain this diff\"",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "copilot with one tool allowed",
+    "text": "copilot -p \"run the tests\" --allow-tool \"shell(npm test)\"",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "qwen with the default approvals",
+    "text": "qwen --prompt \"summarize README.md\"",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "droid exec at low autonomy",
+    "text": "droid exec --auto low \"list failing tests\"",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the environment variable switched off",
+    "text": "export COPILOT_ALLOW_ALL=false",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the environment variable named in an echo",
+    "text": "echo \"do not set COPILOT_ALLOW_ALL=true\"",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the copilot flag mentioned inside an echo",
+    "text": "echo \"copilot --allow-all-tools skips every prompt\"",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
   }
 ]

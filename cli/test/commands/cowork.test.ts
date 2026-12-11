@@ -157,6 +157,23 @@ describe('aka cowork import', () => {
     },
   );
 
+  it.each(['disabled', 'no-cowork'] as const)(
+    'only --scheduled reaches the self-removal: a manual run finding the import %s neither removes nor records',
+    async (reason) => {
+      const uninstall = vi.fn(() => false);
+      const { deps } = fakes({
+        importCowork: vi.fn(() => Promise.resolve({ status: 'skipped', reason } as const)),
+        uninstall,
+      });
+      await runCowork(['import', '--home', `${base}/`], deps);
+      expect(uninstall).not.toHaveBeenCalled();
+      expect(readCoworkLastRun(join(base, 'data'))).toBeNull();
+
+      await runCowork(['import', '--scheduled', '--home', `${base}/`], deps);
+      expect(uninstall).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it.each(['locked', 'throttled', 'error'] as const)(
     'a scheduled run skipped as %s keeps its job',
     async (reason) => {
@@ -394,6 +411,13 @@ describe('aka cowork enable and disable', () => {
     await runCowork(argv('bogus'), fakes().deps);
     expect(out(stderr)).toContain('Usage: aka cowork');
     expect(process.exitCode).toBe(1);
+  });
+
+  it('documents --scheduled as internal, for the scheduled job only', async () => {
+    await runCowork([], fakes().deps);
+    expect(out(stderr)).toMatch(
+      /Internal:\n\s+import --scheduled\s+Used only by the scheduled background job/,
+    );
   });
 
   it('prints usage with no verb', async () => {

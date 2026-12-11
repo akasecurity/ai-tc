@@ -30,6 +30,12 @@ Imports Claude Desktop Cowork sessions into the local AKA store.
   enable        Turn the background import on (every 30 minutes on macOS).
   disable       Turn the background import off and remove the macOS job.
   --home <dir>  Use an alternate AKA home instead of ~/.aka.
+
+Internal:
+  import --scheduled  Used only by the scheduled background job: it honours the
+                      throttle and the off setting, records the last run for the
+                      dashboard, and removes the job once it has nothing to do.
+                      Not meant to be typed by hand.
 `;
 
 /** Collaborators of the Cowork verbs, replaceable so tests never touch the real machine. */

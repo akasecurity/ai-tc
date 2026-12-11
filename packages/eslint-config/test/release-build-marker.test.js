@@ -10,15 +10,32 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { REPO_ROOT, trackedFiles } from './helpers/lint-invocations.js';
-import { releaseWorkflows } from './helpers/release-workflows.js';
+import { releaseWorkflows, stepSlices } from './helpers/release-workflows.js';
 import { dropComments } from './helpers/workflow.js';
 
 const TSUP_CONFIG = /(?:^|\/)tsup(?:\.[^/]+)?\.config\.ts$/;
 const DEFINE = /\bdefine:\s*releaseBuildDefine\(\)/;
 const PERSISTENCE = '@akasecurity/persistence';
 /** A step that writes a bundle a release ships. */
-const BUILDS_A_BUNDLE = /turbo run build|build:sea|bundle:extension|\bpack\b/;
+const BUILDS_A_BUNDLE = /turbo run build|build:sea|\bbundle:[\w-]+|\bpack\b/;
 const MARKER = /^\s*AKA_RELEASE_BUILD:\s*'1'\s*$/m;
+/** The marker in a workflow-level `env:` block, which every step inherits. */
+const WORKFLOW_MARKER =
+  /^env:[^\S\n]*\n(?:(?: {2}.*|[^\S\n]*)\n)*? {2}AKA_RELEASE_BUILD:\s*'1'\s*$/m;
+
+/**
+ * The bundle-building steps of a workflow that run without the marker. A
+ * workflow-level `env:` covers every step; otherwise each building step carries
+ * it in its own `env:`. A job-level `env:` is not read, so it reports every
+ * step of that job as unmarked.
+ */
+function unmarkedBuildSteps(source) {
+  const text = dropComments(source);
+  if (WORKFLOW_MARKER.test(text)) return [];
+  return stepSlices(text)
+    .filter((step) => BUILDS_A_BUNDLE.test(step) && !MARKER.test(step))
+    .map((step) => step.trim().split('\n')[0]);
+}
 
 const read = (file) => readFileSync(join(REPO_ROOT, file), 'utf8');
 
@@ -48,8 +65,8 @@ describe('the release marker', () => {
     const building = releaseWorkflows().filter((f) => BUILDS_A_BUNDLE.test(dropComments(read(f))));
     expect(building).toContain('.github/workflows/release-cli.yml');
     expect(building).toContain('.github/workflows/release-binaries.yml');
-    const missing = building.filter((f) => !MARKER.test(dropComments(read(f))));
-    expect(missing, "release workflows that build without AKA_RELEASE_BUILD: '1'").toEqual([]);
+    const missing = building.flatMap((f) => unmarkedBuildSteps(read(f)).map((s) => `${f}: ${s}`));
+    expect(missing, "release workflow steps that build without AKA_RELEASE_BUILD: '1'").toEqual([]);
   });
 
   it('is part of the build task hash, so a release never replays a development build', () => {

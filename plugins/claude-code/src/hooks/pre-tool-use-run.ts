@@ -113,10 +113,12 @@ export async function runPreToolUse(
   emit: (output: HookOutput) => Promise<void>,
   options: PreToolUseRunOptions,
 ): Promise<PreToolUseRun> {
-  const scanDeadline = options.scanDeadline ?? {
-    at: HOOK_SCAN_DEADLINE_MS,
-    now: () => performance.now(),
-  };
+  // Measured from THIS call, never from the process clock: an absolute
+  // HOOK_SCAN_DEADLINE_MS is already spent in any caller that has been up for
+  // longer than that, which turns every Bash payload scan into a silent no-op
+  // there (regionsOk false, no code_change row). toolCallScanDeadline() exists
+  // for exactly this default.
+  const scanDeadline = options.scanDeadline ?? toolCallScanDeadline();
   const toolName = getString(input, 'tool_name') ?? '';
   const sessionId = getString(input, 'session_id');
 

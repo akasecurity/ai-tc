@@ -64,8 +64,33 @@ for (const p of packs) {
   for (const r of p.rules) actions[r.id] = resolver.actionFor(r.id, r.category);
 }
 
+// Phase 1 validates every bundled rule with the real Rule schema, but the mod
+// runtime does not read every field it validates: the scanner needs the matcher
+// and its guards, the resolver needs the id, and the finding view needs the
+// category and severity. Shipping the rest (the per-rule 'examples' prose and
+// the pinned 'specVersion') spends the engine module's size budget — every
+// rule's examples were ~9 KB of the 120 KB ceiling that engine-parity.test.ts
+// enforces — for documentation the registry, the tests and the dashboard already
+// read from rules/ on disk. The allowlist is explicit so a field added to Rule in
+// future is a deliberate decision here, not an accidental 200-byte-per-rule tax.
+const MOD_RULE_FIELDS = [
+  'id',
+  'name',
+  'category',
+  'severity',
+  'matcher',
+  'appliesTo',
+  'postValidators',
+  'requiresNearby',
+  'evidence',
+];
+const modRule = (rule) =>
+  Object.fromEntries(
+    MOD_RULE_FIELDS.filter((field) => rule[field] !== undefined).map((field) => [field, rule[field]]),
+  );
+
 export default {
-  packs: packs.map((p) => ({ packId: p.packId, rules: p.rules })),
+  packs: packs.map((p) => ({ packId: p.packId, rules: p.rules.map(modRule) })),
   actions,
   pointerPattern: POINTER_TOKEN_PATTERN.source,
   revealCap: VAULT_INLINE_REVEAL_MAX_PER_MESSAGE,

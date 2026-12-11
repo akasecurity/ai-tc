@@ -67,9 +67,10 @@ export interface BackgroundScheduleDeps {
   /**
    * Runs launchctl and returns its exit status and stderr; the status is null
    * when it could not be run or did not finish (a missing binary, a permission
-   * error, a timeout).
+   * error, a timeout). `timeoutMs` is the bound the caller asks for; a probe
+   * that ignores it may take one argument.
    */
-  launchctlProbe?: (args: string[]) => LaunchctlAnswer;
+  launchctlProbe?: (args: string[], timeoutMs: number) => LaunchctlAnswer;
   /**
    * Starting the detached child. Injectable for the same reason every other
    * boundary here is: without it a test of the argv actually spawns a process,
@@ -141,14 +142,28 @@ export function backgroundSyncProgramArguments(
   const counter = shQuote(failures);
   const script =
     `if ${checks}; then rm -f ${counter}; exec "$@"; fi; ` +
+    `${failureCountScript(failures)} ` +
+    `rm -f ${counter} ${shQuote(plist)}; ` +
+    `exec /bin/launchctl bootout "gui/$(id -u)/"${shQuote(label)}`;
+  return ['/bin/sh', '-c', script, label, command, ...args];
+}
+
+/**
+ * The shell fragment both scheduled jobs run after a failed self-check: it adds
+ * one to the count in `failures` and, below {@link BACKGROUND_SYNC_MAX_FAILURES},
+ * writes the count back and exits 0. Only at the maximum does it fall through to
+ * whatever follows it, which removes the job. See
+ * {@link backgroundSyncProgramArguments} for how the count is read.
+ */
+function failureCountScript(failures: string): string {
+  const counter = shQuote(failures);
+  return (
     `n=$(cat ${counter} 2>/dev/null); ` +
     `case "$n" in ''|*[!0-9]*|0?*) n=0;; esac; ` +
     `n=$((n + 1)); ` +
     `if [ "$n" -lt ${String(BACKGROUND_SYNC_MAX_FAILURES)} ]; then ` +
-    `mkdir -p ${shQuote(posix.dirname(failures))} && echo "$n" > ${counter}; exit 0; fi; ` +
-    `rm -f ${counter} ${shQuote(plist)}; ` +
-    `exec /bin/launchctl bootout "gui/$(id -u)/"${shQuote(label)}`;
-  return ['/bin/sh', '-c', script, label, command, ...args];
+    `mkdir -p ${shQuote(posix.dirname(failures))} && echo "$n" > ${counter}; exit 0; fi;`
+  );
 }
 
 function launchAgentsDir(deps: BackgroundScheduleDeps): string {
@@ -199,13 +214,13 @@ function plistPathFor(label: string, deps: BackgroundScheduleDeps): string {
  * which launchd scans for jobs, and outside the AKA home, whose absence is one
  * of the failures being counted.
  */
-function failuresPath(base: string, deps: BackgroundScheduleDeps): string {
+function failuresPath(label: string, deps: BackgroundScheduleDeps): string {
   return posix.join(
     (deps.homeDir ?? homedir)(),
     'Library',
     'Application Support',
     'com.akasecurity.aka',
-    `${backgroundSyncLabel(base)}.failures`,
+    `${label}.failures`,
   );
 }
 
@@ -259,27 +274,25 @@ function defaultRunLaunchctl(args: string[]): boolean {
   return runCapture('launchctl', args).ok;
 }
 
-const LAUNCHCTL_PROBE_TIMEOUT_MS = 15_000;
-
 /** What one launchctl run answered: its exit status (null when it did not finish) and stderr. */
 export interface LaunchctlAnswer {
   status: number | null;
   stderr: string;
 }
 
-// The bound on the probe a recorded refusal makes, which a Settings render can
-// reach: short, since an answer that does not come in time leaves the refusal
-// standing, which is the safe reading.
-const REFUSAL_PROBE_TIMEOUT_MS = 2_000;
+/**
+ * The bound on every `launchctl print` probe. Each one is on a path a person
+ * waits on (a Settings render, `aka cowork disable`, `aka detach`), and an
+ * answer that does not come in time is read as the unhealthy state, which is
+ * the safe reading.
+ */
+export const LAUNCHCTL_PROBE_TIMEOUT_MS = 2_000;
 
-function defaultLaunchctlProbe(
-  args: string[],
-  timeout: number = LAUNCHCTL_PROBE_TIMEOUT_MS,
-): LaunchctlAnswer {
+function defaultLaunchctlProbe(args: string[], timeoutMs: number): LaunchctlAnswer {
   const run = spawnSync('launchctl', args, {
     encoding: 'utf8',
     stdio: ['ignore', 'ignore', 'pipe'],
-    timeout,
+    timeout: timeoutMs,
   });
   return {
     status: run.error === undefined ? run.status : null,
@@ -457,7 +470,7 @@ export function installBackgroundSync(base: string, deps: BackgroundScheduleDeps
 
     const label = backgroundSyncLabel(base);
     const path = plistPathFor(label, deps);
-    const failures = failuresPath(base, deps);
+    const failures = failuresPath(label, deps);
     const content = renderPlist(
       label,
       backgroundSyncProgramArguments(label, path, failures, base, command, args, entry),
@@ -628,7 +641,10 @@ function unloadLaunchAgent(label: string, deps: BackgroundScheduleDeps): boolean
 // reads an unrun probe the other way round (the refusal stands): in both, an
 // unknown answer never claims the healthy state.
 function notLoaded(target: string, deps: BackgroundScheduleDeps): boolean {
-  const answer = (deps.launchctlProbe ?? defaultLaunchctlProbe)(['print', target]);
+  const answer = (deps.launchctlProbe ?? defaultLaunchctlProbe)(
+    ['print', target],
+    LAUNCHCTL_PROBE_TIMEOUT_MS,
+  );
   if (answer.status === null) return false;
   return (
     answer.status === LAUNCHCTL_NO_SUCH_SERVICE ||
@@ -654,7 +670,7 @@ export function uninstallBackgroundSync(base: string, deps: BackgroundScheduleDe
       `${guiDomain()}/${backgroundSyncLabel(base)}`,
     ]);
     removeFileAt(plistPathFor(backgroundSyncLabel(base), deps), deps);
-    removeFileAt(failuresPath(base, deps), deps);
+    removeFileAt(failuresPath(backgroundSyncLabel(base), deps), deps);
   } catch {
     // Best-effort — see installBackgroundSync.
   }
@@ -687,9 +703,14 @@ function coworkImportArgs(base: string): string[] {
  * The `/bin/sh -c` script the Cowork import job runs.
  *
  * It runs the import only while the AKA home is a directory and the command
- * (and, in the plain-node shape, its entry script) still exists. Otherwise the
- * job removes itself: it deletes its own plist, then boots itself out. The plist
- * goes first because the bootout ends this script's process.
+ * (and, in the plain-node shape, its entry script) still exists; a passing
+ * check clears the failure counter. A failing check is counted the same way as
+ * the sync job's (see {@link backgroundSyncProgramArguments}), in a counter of
+ * its own, so a home or binary that is briefly missing survives as long as it
+ * is back within {@link BACKGROUND_SYNC_MAX_FAILURES} runs. At the maximum the
+ * job removes itself: it deletes the counter and its own plist, then boots
+ * itself out. The plist goes first because the bootout ends this script's
+ * process.
  */
 function coworkImportScript(input: {
   base: string;
@@ -698,14 +719,18 @@ function coworkImportScript(input: {
   argv: readonly string[];
   bootoutTarget: string;
   plistPath: string;
+  failuresPath: string;
 }): string {
   const checks = [`[ -d ${shQuote(input.base)} ]`, `[ -x ${shQuote(input.command)} ]`];
   if (input.entry !== undefined) checks.push(`[ -f ${shQuote(input.entry)} ]`);
+  const counter = shQuote(input.failuresPath);
   return [
     `if ${checks.join(' && ')}; then`,
+    `  rm -f ${counter}`,
     `  exec ${input.argv.map(shQuote).join(' ')}`,
     'fi',
-    `rm -f ${shQuote(input.plistPath)}`,
+    failureCountScript(input.failuresPath),
+    `rm -f ${counter} ${shQuote(input.plistPath)}`,
     `launchctl bootout ${shQuote(input.bootoutTarget)}`,
     '',
   ].join('\n');
@@ -789,6 +814,7 @@ export function installCoworkImport(base: string, deps: BackgroundScheduleDeps =
     if (argv.some(hasControlCharacter)) return false;
 
     const label = coworkImportLabel(base);
+    const failures = failuresPath(label, deps);
     const script = coworkImportScript({
       base,
       command,
@@ -796,7 +822,16 @@ export function installCoworkImport(base: string, deps: BackgroundScheduleDeps =
       argv,
       bootoutTarget: `${guiDomain()}/${label}`,
       plistPath: plistPathFor(label, deps),
+      failuresPath: failures,
     });
+    // Every install starts the job with a clean count, whether or not the
+    // plist itself changes below.
+    try {
+      removeFileAt(failures, deps);
+    } catch {
+      // A stale count can only bring an early self-removal; skipping the
+      // install over it would leave no scheduler at all.
+    }
     // A refusal recorded by an earlier install makes this one load the plist
     // again even when it is unchanged, since launchd did not load it then.
     const loaded = loadLaunchAgent(
@@ -880,29 +915,39 @@ function recordRefusal(base: string, refused: boolean, deps: BackgroundScheduleD
  * false. A probe that cannot run leaves the refusal standing, the reverse of
  * `notLoaded`, and for the same reason: an unknown answer never claims the
  * healthy state. While a refusal is on record, every caller (a Settings render
- * among them) waits on that probe, bounded by {@link REFUSAL_PROBE_TIMEOUT_MS}.
+ * among them) waits on that probe, bounded by {@link LAUNCHCTL_PROBE_TIMEOUT_MS}.
+ * Never throws: any failure answers true, again the unhealthy reading.
  */
 export function coworkImportRefused(base: string, deps: BackgroundScheduleDeps = {}): boolean {
-  if ((deps.platform ?? process.platform) !== 'darwin') return false;
-  if ((deps.readFile ?? defaultReadFile)(refusalPath(base)) === null) return false;
-  const target = `${guiDomain()}/${coworkImportLabel(base)}`;
-  const answer = deps.launchctlProbe
-    ? deps.launchctlProbe(['print', target])
-    : defaultLaunchctlProbe(['print', target], REFUSAL_PROBE_TIMEOUT_MS);
-  if (answer.status !== 0) return true;
-  recordRefusal(base, false, deps);
-  return false;
+  try {
+    if ((deps.platform ?? process.platform) !== 'darwin') return false;
+    if ((deps.readFile ?? defaultReadFile)(refusalPath(base)) === null) return false;
+    const target = `${guiDomain()}/${coworkImportLabel(base)}`;
+    const answer = (deps.launchctlProbe ?? defaultLaunchctlProbe)(
+      ['print', target],
+      LAUNCHCTL_PROBE_TIMEOUT_MS,
+    );
+    if (answer.status !== 0) return true;
+    recordRefusal(base, false, deps);
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 /**
  * Whether the Cowork import LaunchAgent for `base` is installed: its plist in
  * place, and launchd not recorded as refusing it. False off macOS, where there
- * is no job.
+ * is no job. Never throws: any failure answers false.
  */
 export function coworkImportInstalled(base: string, deps: BackgroundScheduleDeps = {}): boolean {
-  if ((deps.platform ?? process.platform) !== 'darwin') return false;
-  if (coworkImportRefused(base, deps)) return false;
-  return (deps.readFile ?? defaultReadFile)(plistPathFor(coworkImportLabel(base), deps)) !== null;
+  try {
+    if ((deps.platform ?? process.platform) !== 'darwin') return false;
+    if (coworkImportRefused(base, deps)) return false;
+    return (deps.readFile ?? defaultReadFile)(plistPathFor(coworkImportLabel(base), deps)) !== null;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -914,8 +959,14 @@ export function coworkImportInstalled(base: string, deps: BackgroundScheduleDeps
 export function uninstallCoworkImport(base: string, deps: BackgroundScheduleDeps = {}): boolean {
   try {
     if ((deps.platform ?? process.platform) !== 'darwin') return true;
-    const removed = unloadLaunchAgent(coworkImportLabel(base), deps);
+    const label = coworkImportLabel(base);
+    const removed = unloadLaunchAgent(label, deps);
     if (removed) recordRefusal(base, false, deps);
+    try {
+      removeFileAt(failuresPath(label, deps), deps);
+    } catch {
+      // A stale count is cleared again by the next install.
+    }
     return removed;
   } catch {
     return false;

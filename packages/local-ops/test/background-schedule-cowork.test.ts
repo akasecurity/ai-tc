@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -19,6 +20,7 @@ import { removeTree, removeTrees } from '../../../test/helpers/remove-tree.ts';
 import type { BackgroundScheduleDeps } from '../src/background-schedule.ts';
 import {
   akaCommandReinvocation,
+  BACKGROUND_SYNC_MAX_FAILURES,
   backgroundSyncLabel,
   COWORK_IMPORT_INTERVAL_SECONDS,
   coworkImportInstalled,
@@ -26,6 +28,7 @@ import {
   coworkImportRefused,
   installBackgroundSync,
   installCoworkImport,
+  LAUNCHCTL_PROBE_TIMEOUT_MS,
   shQuote,
   uninstallCoworkImport,
 } from '../src/background-schedule.ts';
@@ -40,6 +43,7 @@ const OTHER_BASE = '/tmp/scratch';
 const DOMAIN = `gui/${String(process.getuid?.() ?? 0)}`;
 const LABEL = coworkImportLabel(BASE);
 const PLIST_PATH = `/Users/x/Library/LaunchAgents/${LABEL}.plist`;
+const FAILURES_PATH = `/Users/x/Library/Application Support/com.akasecurity.aka/${LABEL}.failures`;
 
 function harness(overrides: Partial<BackgroundScheduleDeps> = {}) {
   const files = new Map<string, string>();
@@ -166,6 +170,33 @@ function runScript(world: ScriptWorld, script: string): number | null {
     encoding: 'utf8',
   });
   return result.status;
+}
+
+/** Where the job installed into `world` counts its failed self-checks. */
+function failuresIn(world: ScriptWorld): string {
+  return join(
+    world.home,
+    'Library',
+    'Application Support',
+    'com.akasecurity.aka',
+    `${coworkImportLabel(world.base)}.failures`,
+  );
+}
+
+/**
+ * Run the script until it removes the job: every run before the last keeps the
+ * plist and counts the failure, and the last removes the plist and the counter.
+ */
+function runUntilRemoved(world: ScriptWorld, plistPath: string, script: string): void {
+  for (let run = 1; run < BACKGROUND_SYNC_MAX_FAILURES; run += 1) {
+    expect(runScript(world, script)).toBe(0);
+    expect(existsSync(plistPath)).toBe(true);
+    expect(readFileSync(failuresIn(world), 'utf8').trim()).toBe(String(run));
+    expect(readLog(world.launchctlLog)).toEqual([]);
+  }
+  runScript(world, script);
+  expect(existsSync(plistPath)).toBe(false);
+  expect(existsSync(failuresIn(world))).toBe(false);
 }
 
 function readLog(path: string): string[] {
@@ -383,42 +414,61 @@ describe('installCoworkImport', () => {
   });
 
   // Real files under a temp HOME and base whose data directory does not exist
-  // yet; only launchctl and the plist removal are injected.
-  it.skipIf(process.platform === 'win32')(
-    'records a refusal under a base whose data directory does not exist yet',
-    () => {
-      const root = mkdtempSync(join(tmpdir(), 'aka-cowork-refused-'));
-      tempDirs.push(root);
-      const base = join(root, '.aka');
-      const calls: string[][] = [];
-      let refuse = true;
-      const deps: BackgroundScheduleDeps = {
-        platform: 'darwin',
-        homeDir: () => join(root, 'home'),
-        reinvoke: (subcommand, extraArgs = []) => ({
-          command: '/opt/aka-test/bin/aka',
-          args: [subcommand, ...extraArgs],
-        }),
-        removeFile: (p) => {
-          if (p.endsWith('.plist')) throw new Error('read-only LaunchAgents');
-          rmSync(p, { force: true });
-        },
-        runLaunchctl: (args) => {
-          calls.push(args);
-          return !(refuse && args[0] === 'bootstrap');
-        },
-        launchctlProbe: () => ({ status: 113, stderr: '' }),
-      };
-      expect(installCoworkImport(base, deps)).toBe(false);
-      expect(coworkImportRefused(base, deps)).toBe(true);
-      expect(coworkImportInstalled(base, deps)).toBe(false);
-      refuse = false;
-      calls.length = 0;
-      expect(installCoworkImport(base, deps)).toBe(true);
-      expect(calls.map((c) => c[0])).toContain('bootstrap');
-      expect(coworkImportRefused(base, deps)).toBe(false);
-    },
-  );
+  // yet; only launchctl and the plist removal are injected. Nothing here needs
+  // a POSIX host: the refusal marker goes through the same owner-only write on
+  // every platform.
+  it('records a refusal under a base whose data directory does not exist yet', () => {
+    const root = mkdtempSync(join(tmpdir(), 'aka-cowork-refused-'));
+    tempDirs.push(root);
+    const base = join(root, '.aka');
+    const calls: string[][] = [];
+    let refuse = true;
+    const deps: BackgroundScheduleDeps = {
+      platform: 'darwin',
+      homeDir: () => join(root, 'home'),
+      reinvoke: (subcommand, extraArgs = []) => ({
+        command: '/opt/aka-test/bin/aka',
+        args: [subcommand, ...extraArgs],
+      }),
+      removeFile: (p) => {
+        if (p.endsWith('.plist')) throw new Error('read-only LaunchAgents');
+        rmSync(p, { force: true });
+      },
+      runLaunchctl: (args) => {
+        calls.push(args);
+        return !(refuse && args[0] === 'bootstrap');
+      },
+      launchctlProbe: () => ({ status: 113, stderr: '' }),
+    };
+    expect(installCoworkImport(base, deps)).toBe(false);
+    expect(coworkImportRefused(base, deps)).toBe(true);
+    expect(coworkImportInstalled(base, deps)).toBe(false);
+    refuse = false;
+    calls.length = 0;
+    expect(installCoworkImport(base, deps)).toBe(true);
+    expect(calls.map((c) => c[0])).toContain('bootstrap');
+    expect(coworkImportRefused(base, deps)).toBe(false);
+  });
+
+  it('starts the job with a clean failure count', () => {
+    const { deps, files } = harness();
+    files.set(FAILURES_PATH, '2\n');
+    expect(installCoworkImport(BASE, deps)).toBe(true);
+    expect(files.has(FAILURES_PATH)).toBe(false);
+    expect(programArguments(files.get(PLIST_PATH) ?? '')[2]).toContain(shQuote(FAILURES_PATH));
+  });
+
+  it('still installs the job when the failure count cannot be cleared', () => {
+    const { deps, files, launchctlCalls } = harness({
+      removeFile: (p) => {
+        if (p === FAILURES_PATH) throw new Error('read-only Application Support');
+        files.delete(p);
+      },
+    });
+    expect(installCoworkImport(BASE, deps)).toBe(true);
+    expect(files.has(PLIST_PATH)).toBe(true);
+    expect(launchctlCalls.map((call) => call[0])).toContain('bootstrap');
+  });
 
   it('records no refusal for an install launchd accepted', () => {
     const { deps, files } = harness();
@@ -521,6 +571,54 @@ describe('installCoworkImport', () => {
   });
 });
 
+describe('a launchctl probe', () => {
+  it('is bounded the same short time on the uninstall and the refusal paths', () => {
+    expect(LAUNCHCTL_PROBE_TIMEOUT_MS).toBe(2_000);
+    const bounds: number[] = [];
+    const { deps, files } = harness({
+      runLaunchctl: () => false,
+      launchctlProbe: (_args, timeoutMs) => {
+        bounds.push(timeoutMs);
+        return { status: 5, stderr: '' };
+      },
+    });
+    uninstallCoworkImport(BASE, deps);
+    files.set(`${BASE}/data/cowork-import-job-refused`, 'x');
+    coworkImportRefused(BASE, deps);
+    expect(bounds).toEqual([2_000, 2_000]);
+  });
+});
+
+describe('coworkImportRefused and coworkImportInstalled', () => {
+  const REFUSED = `${BASE}/data/cowork-import-job-refused`;
+  function throwing(): never {
+    throw new Error('boom');
+  }
+
+  it('answer refused, never throw, when the probe throws', () => {
+    const { deps, files } = harness({ launchctlProbe: throwing });
+    files.set(REFUSED, 'x');
+    files.set(PLIST_PATH, 'plist');
+    expect(coworkImportRefused(BASE, deps)).toBe(true);
+    expect(coworkImportInstalled(BASE, deps)).toBe(false);
+  });
+
+  it('answer refused and not installed, never throw, when reading a file throws', () => {
+    const { deps } = harness({ readFile: throwing });
+    expect(coworkImportRefused(BASE, deps)).toBe(true);
+    expect(coworkImportInstalled(BASE, deps)).toBe(false);
+  });
+
+  it('answer not installed when only the plist read throws', () => {
+    const { deps, files } = harness();
+    deps.readFile = (p) => {
+      if (p === PLIST_PATH) throw new Error('boom');
+      return files.get(p) ?? null;
+    };
+    expect(coworkImportInstalled(BASE, deps)).toBe(false);
+  });
+});
+
 describe('the rendered self-check script', () => {
   it('plist command removes itself when the home is gone', (ctx) => {
     if (process.platform === 'win32') ctx.skip('a LaunchAgent script needs a POSIX /bin/sh');
@@ -529,12 +627,11 @@ describe('the rendered self-check script', () => {
     expect(existsSync(plistPath)).toBe(true);
     removeTree(world.base);
 
-    expect(runScript(world, script)).toBe(0);
+    runUntilRemoved(world, plistPath, script);
 
     expect(readLog(world.launchctlLog)).toEqual([
       `bootout ${DOMAIN}/${coworkImportLabel(world.base)}`,
     ]);
-    expect(existsSync(plistPath)).toBe(false);
     expect(readLog(world.akaLog)).toEqual([]);
   });
 
@@ -544,12 +641,11 @@ describe('the rendered self-check script', () => {
     const { plistPath, script } = installInto(world);
     rmSync(world.akaCommand);
 
-    runScript(world, script);
+    runUntilRemoved(world, plistPath, script);
 
     expect(readLog(world.launchctlLog)).toEqual([
       `bootout ${DOMAIN}/${coworkImportLabel(world.base)}`,
     ]);
-    expect(existsSync(plistPath)).toBe(false);
   });
 
   it('removes itself when the plain-node entry script is gone', (ctx) => {
@@ -563,11 +659,30 @@ describe('the rendered self-check script', () => {
     }));
     rmSync(entry);
 
-    runScript(world, script);
+    runUntilRemoved(world, plistPath, script);
 
     expect(readLog(world.launchctlLog)).toHaveLength(1);
-    expect(existsSync(plistPath)).toBe(false);
     expect(readLog(world.akaLog)).toEqual([]);
+  });
+
+  it('keeps the job through a home that is back before the maximum, and clears the count', (ctx) => {
+    if (process.platform === 'win32') ctx.skip('a LaunchAgent script needs a POSIX /bin/sh');
+    const world = scriptWorld();
+    const { plistPath, script } = installInto(world);
+    const hidden = `${world.base}-unmounted`;
+    renameSync(world.base, hidden);
+    for (let run = 1; run < BACKGROUND_SYNC_MAX_FAILURES; run += 1) runScript(world, script);
+    expect(readFileSync(failuresIn(world), 'utf8').trim()).toBe(
+      String(BACKGROUND_SYNC_MAX_FAILURES - 1),
+    );
+    renameSync(hidden, world.base);
+
+    expect(runScript(world, script)).toBe(0);
+
+    expect(existsSync(plistPath)).toBe(true);
+    expect(existsSync(failuresIn(world))).toBe(false);
+    expect(readLog(world.launchctlLog)).toEqual([]);
+    expect(readLog(world.akaLog)).toContain('--scheduled');
   });
 
   it('runs the scheduled import when the home and command are present, quoting a hostile base', (ctx) => {
@@ -639,7 +754,27 @@ describe('uninstallCoworkImport', () => {
         return true;
       },
     });
-    expect(events).toEqual([`rm ${PLIST_PATH}`, `bootout ${DOMAIN}/${LABEL}`]);
+    expect(events).toEqual([
+      `rm ${PLIST_PATH}`,
+      `bootout ${DOMAIN}/${LABEL}`,
+      `rm ${FAILURES_PATH}`,
+    ]);
+  });
+
+  it('removes the failure count, and still reports success when it cannot', () => {
+    const { deps, files } = harness();
+    installCoworkImport(BASE, deps);
+    files.set(FAILURES_PATH, '2\n');
+    expect(uninstallCoworkImport(BASE, deps)).toBe(true);
+    expect(files.has(FAILURES_PATH)).toBe(false);
+
+    installCoworkImport(BASE, deps);
+    deps.removeFile = (p) => {
+      if (p === FAILURES_PATH) throw new Error('read-only');
+      files.delete(p);
+    };
+    expect(uninstallCoworkImport(BASE, deps)).toBe(true);
+    expect(files.has(PLIST_PATH)).toBe(false);
   });
 
   it('still boots the job out when the plist cannot be removed', () => {

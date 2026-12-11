@@ -307,19 +307,6 @@ function guiDomain(): string {
 }
 
 /**
- * Install (or refresh) the LaunchAgent, best-effort. Called from `aka attach`
- * once the attachment itself has been written successfully — this never
- * blocks or fails the attach, and a machine it cannot reach still has
- * SessionStart's own drain.
- *
- * IDEMPOTENT: a plist byte-identical to what would be written is left alone
- * and launchctl is not re-invoked, so a routine re-attach to the same
- * deployment (rotating a key) costs nothing extra. A plist that differs — the
- * binary moved, `--home` changed — is rewritten and the running job is
- * bounced so it picks up the new ProgramArguments; launchctl does not reload
- * a loaded job's argv from a plist it was never told changed.
- */
-/**
  * What starting a drain pass by hand could not do.
  *
  * `spawn-failed` is the process refusing to start at all; `no-cli-entry` is the
@@ -428,13 +415,34 @@ export function triggerHistorySyncRun(
   }
 }
 
-export function installBackgroundSync(base: string, deps: BackgroundScheduleDeps = {}): void {
+/**
+ * Install (or refresh) the LaunchAgent, best-effort. Called from `aka attach`
+ * once the attachment itself has been written successfully — this never
+ * blocks or fails the attach, and a machine it cannot reach still has
+ * SessionStart's own drain.
+ *
+ * IDEMPOTENT: a plist byte-identical to what would be written is left alone
+ * and launchctl is not re-invoked, so a routine re-attach to the same
+ * deployment (rotating a key) costs nothing extra. A plist that differs — the
+ * binary moved, `--home` changed — is rewritten and the running job is
+ * bounced so it picks up the new ProgramArguments; launchctl does not reload
+ * a loaded job's argv from a plist it was never told changed.
+ *
+ * Returns false when the job could not be scheduled (launchd refused it, or a
+ * step threw), so the caller can say so. True means not known to be
+ * unscheduled, not that launchd holds the job: it is returned when launchd
+ * accepted the bootstrap, when the plist on disk was already current (launchd
+ * is not asked), when launchd still holds an earlier copy of the job that a
+ * bootout could not remove, on a plain-node install with no resolvable entry
+ * script (nothing is written), and where this platform has no job to schedule.
+ */
+export function installBackgroundSync(base: string, deps: BackgroundScheduleDeps = {}): boolean {
   try {
-    if ((deps.platform ?? process.platform) !== 'darwin') return;
+    if ((deps.platform ?? process.platform) !== 'darwin') return true;
     const reinvoke = (deps.reinvoke ?? reinvokeArgv)('sync-history', ['--run', '--home', base]);
     // Plain-node with no resolvable entry script (see self-exec.ts) — nothing
     // to schedule a re-invocation of.
-    if (reinvoke === null) return;
+    if (reinvoke === null) return true;
 
     // Resolved through every symlink before it is baked into the plist. A
     // node installed by a version manager such as fnm runs from a per-shell
@@ -448,29 +456,82 @@ export function installBackgroundSync(base: string, deps: BackgroundScheduleDeps
     const args = entry === undefined ? reinvoke.args : [entry, ...rest];
 
     const label = backgroundSyncLabel(base);
+    const path = plistPathFor(label, deps);
     const failures = failuresPath(base, deps);
+    const content = renderPlist(
+      label,
+      backgroundSyncProgramArguments(label, path, failures, base, command, args, entry),
+    );
     // Every attach starts the job with a clean count, whether or not the
     // plist itself changes below.
-    removeFileAt(failures, deps);
-    loadLaunchAgent(
-      label,
-      renderPlist(
-        label,
-        backgroundSyncProgramArguments(
-          label,
-          plistPathFor(label, deps),
-          failures,
-          base,
-          command,
-          args,
-          entry,
-        ),
-      ),
-      'background-sync',
-      deps,
-    );
+    try {
+      removeFileAt(failures, deps);
+    } catch {
+      // A stale count can only bring an early self-removal; skipping the
+      // install over it would leave no scheduler at all.
+    }
+    // Content-based idempotency: a plist byte-identical to what would be
+    // written is left alone and launchctl is not re-invoked. This can only
+    // see the FILE, not whether launchd still has the job loaded — a job
+    // unloaded out from under an unchanged plist (`launchctl bootout` run by
+    // hand, or any future path that unloads without removing the file) is not
+    // re-bootstrapped by a later re-attach until something else changes the
+    // plist. Self-healing at next login, when launchd re-reads the directory.
+    if ((deps.readFile ?? defaultReadFile)(path) === content) return true;
+
+    (
+      deps.mkdir ??
+      ((dir: string) => {
+        mkdirSync(dir, { recursive: true });
+      })
+    )(launchAgentsDir(deps));
+    (
+      deps.writeFile ??
+      ((p: string, data: string) => {
+        writeFileSync(p, data);
+      })
+    )(path, content);
+
+    const domain = guiDomain();
+    const launchctl = deps.runLaunchctl ?? defaultRunLaunchctl;
+    const target = `${domain}/${label}`;
+    // Unconditional bootout before bootstrap: the first install has nothing
+    // loaded (a harmless no-op refusal), and a refresh must replace an
+    // already-loaded job rather than leave it running under its old argv. Its
+    // result is read only when the bootstrap below is refused.
+    const bootedOut = launchctl(['bootout', target]);
+    if (launchctl(['bootstrap', domain, path])) return true;
+
+    // A bootout that failed while launchd still holds the label makes the
+    // bootstrap refuse as "already loaded". The earlier job keeps running, and
+    // the plist just written is kept so the next login loads it.
+    if (!bootedOut && launchctl(['print', target])) {
+      process.stderr.write(
+        `[aka] background-sync: launchd still holds an earlier ${label}; the new job ` +
+          `loads at next login, or run \`launchctl bootout ${target}\` and then ` +
+          `\`launchctl bootstrap ${domain} ${path}\`\n`,
+      );
+      return true;
+    }
+
+    // launchd refused the plist (a malformed plist, "Bootstrap failed: 5:
+    // Input/output error") and holds no job for the label. The plist is
+    // removed: left in place, it would match the next attempt's content and
+    // short-circuit the check above, so every later install would report a job
+    // that launchd never loaded.
+    process.stderr.write(`[aka] background-sync: launchctl bootstrap failed for ${label}\n`);
+    try {
+      removeFileAt(path, deps);
+    } catch {
+      process.stderr.write(
+        `[aka] background-sync: could not remove ${path} after launchd refused it; ` +
+          'remove it by hand, then run `aka attach` again\n',
+      );
+    }
+    return false;
   } catch {
-    // Best-effort — see the doc comment above.
+    // Best-effort — see the doc comment above. Nothing was scheduled.
+    return false;
   }
 }
 
@@ -588,7 +649,11 @@ function notLoaded(target: string, deps: BackgroundScheduleDeps): boolean {
 export function uninstallBackgroundSync(base: string, deps: BackgroundScheduleDeps = {}): void {
   try {
     if ((deps.platform ?? process.platform) !== 'darwin') return;
-    unloadLaunchAgent(backgroundSyncLabel(base), deps);
+    (deps.runLaunchctl ?? defaultRunLaunchctl)([
+      'bootout',
+      `${guiDomain()}/${backgroundSyncLabel(base)}`,
+    ]);
+    removeFileAt(plistPathFor(backgroundSyncLabel(base), deps), deps);
     removeFileAt(failuresPath(base, deps), deps);
   } catch {
     // Best-effort — see installBackgroundSync.

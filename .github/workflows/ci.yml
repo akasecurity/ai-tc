@@ -310,7 +310,9 @@ jobs:
 
   # The native hook client (native/hook-client): a std-only Rust crate, so the
   # toolchain on the hosted runners is all it needs. Linux also builds the static
-  # musl binary the plugin release ships.
+  # musl binary the plugin release ships. Deliberately unconditional, like `ci`:
+  # it is the only leg that runs the crate's own checks, so every pull request
+  # runs it.
   native-hook-client:
     name: Native hook client · ${{ matrix.os }}
     runs-on: ${{ matrix.os }}

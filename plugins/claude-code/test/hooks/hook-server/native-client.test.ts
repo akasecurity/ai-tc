@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -23,6 +23,10 @@ import {
   hookClientScript,
 } from '../../../src/hooks/hook-server/client-script.ts';
 import { PRESENCE_ONLY_ENV, VALUE_ENV } from '../../../src/hooks/hook-server/forwarded-env.ts';
+import {
+  linkNativeClient,
+  nativeClientTarget,
+} from '../../../src/hooks/hook-server/native-link.ts';
 import { startHookServer } from '../../../src/hooks/hook-server/server.ts';
 import type { HookRequest } from '../../../src/hooks/hook-server/wire.ts';
 import { MAX_REQUEST_BYTES } from '../../../src/hooks/hook-server/wire.ts';
@@ -41,6 +45,14 @@ function rustList(name: string): string[] {
   if (body === undefined) throw new Error(`forwarded_env.rs has no ${name} list`);
   return [...body.matchAll(/"([A-Z][A-Z0-9_]*)"/g)].map((match) => match[1] ?? '');
 }
+
+describe('the native client give-up time', () => {
+  it('is the shell client one', () => {
+    const source = readFileSync(join(CRATE, 'src', 'main.rs'), 'utf8');
+    const millis = /const GIVE_UP: Duration = Duration::from_millis\((\d+)\);/.exec(source)?.[1];
+    expect(Number(millis)).toBe(CLIENT_GIVE_UP_MS);
+  });
+});
 
 describe('the native client forwarded variables', () => {
   it('are the shell client lists, in the same order', () => {
@@ -73,8 +85,25 @@ interface Outcome {
 type Mode = 'native' | 'shell';
 
 describe('the native client build', () => {
+  // The flag's promise is that the comparison below ran, so every reason it
+  // could skip fails here, not only a missing binary.
   it.runIf(NATIVE_REQUIRED)('is there when the run is required to compare it', () => {
-    expect(existsSync(BINARY), `${BINARY} is not built`).toBe(true);
+    expect(SKIP_REASON).toBeUndefined();
+  });
+
+  it.runIf(existsSync(BINARY))('passes the trial run the hook server links it after', () => {
+    const scriptsDir = mkdtempSync(join(tmpdir(), 'aka-nc-link-'));
+    try {
+      const target = nativeClientTarget(scriptsDir, process.platform, process.arch);
+      mkdirSync(dirname(target), { recursive: true });
+      symlinkSync(BINARY, target);
+      const link = join(scriptsDir, 'hook-client-link');
+      expect(
+        linkNativeClient({ link, scriptsDir, platform: process.platform, arch: process.arch }),
+      ).toBe('linked');
+    } finally {
+      removeTree(scriptsDir);
+    }
   });
 });
 
@@ -200,7 +229,7 @@ describe('the native client against a real server', () => {
   function runClient(
     mode: Mode,
     home: string,
-    payload: string,
+    payload: string | Buffer,
     env: Record<string, string> = {},
     path = `${bin}:/usr/bin:/bin`,
   ): Promise<Outcome> {
@@ -231,7 +260,7 @@ describe('the native client against a real server', () => {
 
   /** Runs one call through each client against a server of its own; returns both outcomes and requests. */
   async function both(
-    payload: string,
+    payload: string | Buffer,
     env: Record<string, string> = {},
   ): Promise<{ native: Outcome; shell: Outcome; seen: Record<Mode, HookRequest[]> }> {
     const seen: Record<Mode, HookRequest[]> = { native: [], shell: [] };
@@ -284,6 +313,42 @@ describe('the native client against a real server', () => {
       CLAUDE_CODE_USER_EMAIL: '',
       ANTHROPIC_API_KEY: '1',
     });
+  });
+
+  // Stdin the host should never send, which the hook still has to survive: each
+  // reaches the server as the same request from both clients, and is answered
+  // the same way.
+  for (const [name, payload] of [
+    ['truncated JSON', Buffer.from('{"tool_input":{"command":"l')],
+    ['bytes that are not UTF-8', Buffer.from([0xff, 0xfe, 0x80, 0x41, 0x0a])],
+    ['an empty payload', Buffer.alloc(0)],
+  ] as const) {
+    it(`hands the server the same request for ${name}`, async (ctx) => {
+      if (SKIP_REASON !== undefined) {
+        ctx.skip(SKIP_REASON);
+        return;
+      }
+      const { native, shell, seen } = await both(payload);
+      expect(native).toEqual({ stdout: '', code: 0 });
+      expect(native).toEqual(shell);
+      expect(seen.native).toHaveLength(1);
+      expect(seen.native).toEqual(seen.shell);
+    });
+  }
+
+  // The one stdin byte the two clients treat differently: a shell variable
+  // cannot hold NUL, so the shell client drops it and the native client forwards
+  // it. Either way the call is answered, and no host sends a raw NUL in JSON.
+  it('answers a payload with a NUL byte as the shell client does', async (ctx) => {
+    if (SKIP_REASON !== undefined) {
+      ctx.skip(SKIP_REASON);
+      return;
+    }
+    const { native, shell, seen } = await both('{"a":"x\u0000y"}');
+    expect(native).toEqual({ stdout: '', code: 0 });
+    expect(native).toEqual(shell);
+    expect(seen.native.map((request) => request.payload)).toEqual(['{"a":"x\u0000y"}']);
+    expect(seen.shell.map((request) => request.payload)).toEqual(['{"a":"xy"}']);
   });
 
   it('runs the node hook, as the shell client does, for a payload the server declines', async (ctx) => {

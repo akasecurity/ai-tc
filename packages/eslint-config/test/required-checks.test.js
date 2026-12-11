@@ -1290,9 +1290,11 @@ describe('the installer trust chain is wired into CI', () => {
 // restore-key is the whole of what prevents it, and it is one edit from being
 // dropped. It matters most on the Windows leg, which is the newest to take a
 // cache and the one whose packages differ most by platform.
-// Every ci.yml job but `ci` itself runs for `main`, and for a pull request
-// labelled `full-ci`. Each carries exactly the main-tier condition, so a
-// narrower one cannot skip a check `main` requires.
+// Every ci.yml job but `ci` and `native-hook-client` runs for `main`, and for a
+// pull request labelled `full-ci`. Each carries exactly the main-tier condition,
+// so a narrower one cannot skip a check `main` requires. The native hook client
+// job runs on every pull request, as `ci` does: it takes a few minutes and is
+// the only leg that runs the crate's own format, lint and tests.
 describe('the main-tier jobs in ci.yml', () => {
   const ci = readWorkflow('ci.yml');
 
@@ -1300,9 +1302,12 @@ describe('the main-tier jobs in ci.yml', () => {
     expectMainTier(jobBlock(ci, job), job);
   });
 
-  it('leaves the `ci` job unconditioned, so every base runs it', () => {
-    expect(jobBlock(ci, 'ci')).not.toMatch(/^ {4}if:/m);
-  });
+  it.each(['ci', 'native-hook-client'])(
+    'leaves the `%s` job unconditioned, so every base runs it',
+    (job) => {
+      expect(jobBlock(ci, job)).not.toMatch(/^ {4}if:/m);
+    },
+  );
 });
 
 // CodeQL analyses what the main tier covers, plus pushes to `dev` (the baseline

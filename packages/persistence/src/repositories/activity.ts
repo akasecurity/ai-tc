@@ -693,11 +693,14 @@ export class SqliteActivityRepository implements ActivityReadPort {
       // `target`, the masked WebFetch url / Bash command, and no `content`), so
       // a search for a command or a url found nothing while the timeline showed
       // it. A commit or refusal row is searched by the title and detail the
-      // timeline composes for it, and a commit also by its whole sha. The two
+      // timeline composes for it, and a commit also by its whole sha. A Cowork
+      // root with no `content` is searched by the grants title it displays
+      // (see `SESSION_TITLE`). The two
       // expressions have to move together — if one grows a field, so does the
       // other.
       conditions.push(
         `(content LIKE ? ESCAPE '\\'
+          OR json_extract(attributes, '$.${COWORK_GRANTS_ATTRIBUTE}.title') LIKE ? ESCAPE '\\'
           OR json_extract(attributes, '$.project') LIKE ? ESCAPE '\\'
           OR json_extract(attributes, '$.repo') LIKE ? ESCAPE '\\'
           OR json_extract(attributes, '$.branches') LIKE ? ESCAPE '\\'
@@ -717,7 +720,7 @@ export class SqliteActivityRepository implements ActivityReadPort {
                           OR ${recordDetailSql('d')} LIKE ? ESCAPE '\\'
                       END)))`,
       );
-      params.push(...Array<string>(11).fill(pattern));
+      params.push(...Array<string>(12).fill(pattern));
     }
     // Zero-activity sessions matching the filters so far (range/harness/q, no
     // cursor — the count is page-independent). Always reported, so the UI's

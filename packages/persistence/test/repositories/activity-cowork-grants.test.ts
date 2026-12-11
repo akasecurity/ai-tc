@@ -88,6 +88,17 @@ describe('Cowork session title', () => {
     expect(listed.items.find((s) => s.id === 'local_t2')?.title).toBe('Root title');
   });
 
+  it('finds a root by the grants title it displays, in the list and in the empty count', async () => {
+    insertSession('local_t4', { ...COWORK, [COWORK_GRANTS_ATTRIBUTE]: titled }, null);
+    const repo = new SqliteActivityRepository(raw, () => NOW);
+    const found = await repo.listSessions({ limit: 50, q: 'quarterly' });
+    expect(found.items.map((s) => s.id)).toEqual(['local_t4']);
+    expect(found.emptyCount).toBe(1);
+    const missed = await repo.listSessions({ limit: 50, q: 'annual' });
+    expect(missed.items).toEqual([]);
+    expect(missed.emptyCount).toBe(0);
+  });
+
   it('falls back as before when the grants carry no title', async () => {
     insertSession('local_t3', { ...COWORK, [COWORK_GRANTS_ATTRIBUTE]: GRANTS }, null);
     const repo = new SqliteActivityRepository(raw, () => NOW);

@@ -78,9 +78,53 @@ jobs:
       - name: Test
         run: pnpm turbo run test --concurrency=2
 
+  # The native hook client, one binary per platform the plugin ships it for. Each
+  # builds on a runner of its own architecture's family, and the Linux builds are
+  # static (musl), so they run on any distribution. The release jobs below put
+  # them at scripts/native/<platform>-<arch>/hook-client, named by Node's
+  # process.platform and process.arch, which is how the hook server finds one.
+  native-hook-client:
+    name: Native hook client · ${{ matrix.dir }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin, dir: darwin-arm64 }
+          - { os: macos-latest, target: x86_64-apple-darwin, dir: darwin-x64 }
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl, dir: linux-x64 }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, dir: linux-arm64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build
+        working-directory: native/hook-client
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup target add "$TARGET"
+          cargo build --locked --release --target "$TARGET"
+
+      - name: Stage
+        env:
+          TARGET: ${{ matrix.target }}
+          DIR: ${{ matrix.dir }}
+        run: |
+          mkdir -p "native-out/$DIR"
+          cp "native/hook-client/target/$TARGET/release/hook-client" "native-out/$DIR/hook-client"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-hook-client-${{ matrix.dir }}
+          path: native-out/
+          if-no-files-found: error
+
   release:
     name: Build · Verify · Publish
-    needs: verify
+    needs: [verify, native-hook-client]
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the GitHub Release
@@ -118,6 +162,22 @@ jobs:
 
       - name: Build plugin (Turbo)
         run: pnpm turbo run build --filter=@akasecurity/ai-tc-claude-code
+
+      # The four native hook clients, into the package's scripts/native/. An
+      # artifact does not keep file modes, so the executable bit is set again.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-hook-client-*
+          path: plugins/claude-code/scripts/native
+          merge-multiple: true
+
+      - name: Place the native hook clients
+        run: |
+          cd plugins/claude-code/scripts/native
+          for dir in darwin-arm64 darwin-x64 linux-x64 linux-arm64; do
+            test -s "$dir/hook-client" || { echo "::error::missing scripts/native/$dir/hook-client"; exit 1; }
+            chmod 0755 "$dir/hook-client"
+          done
 
       - name: Verify tag matches manifest versions
         if: github.event_name == 'push'
@@ -174,10 +234,21 @@ jobs:
           # must produce no output and exit 0 (the fail-open contract).
           echo 'not json' | node scripts/user-prompt-submit.js
           test -z "$(echo 'not json' | sh scripts/path-gate.sh)"
+          # The runner's own native client: with the hook server turned off it
+          # hands the call to the shell client, which runs the node hook.
+          test -z "$(echo 'not json' | AKA_HOOK_SERVER=0 scripts/native/linux-x64/hook-client pre-tool-use scripts "$RUNNER_TEMP/none.sock")"
           echo "fail-open OK"
 
       - name: Pack tarball (release asset)
         run: pnpm --filter @akasecurity/ai-tc-claude-code pack --pack-destination "$RUNNER_TEMP"
+
+      - name: Check the tarball carries the native hook clients
+        run: |
+          listing=$(tar -tvzf "$RUNNER_TEMP"/*.tgz)
+          for dir in darwin-arm64 darwin-x64 linux-x64 linux-arm64; do
+            echo "$listing" | grep -E "^-rwx.* package/scripts/native/$dir/hook-client$" \
+              || { echo "::error::the tarball has no executable scripts/native/$dir/hook-client"; exit 1; }
+          done
 
       # A Release locks when published, so this uploads to a draft that a later step
       # publishes. See "GitHub Releases are immutable" in conventions/releasing.md.
@@ -239,7 +310,7 @@ jobs:
   # version the tag does not name, or one npm does not also hold.
   github-packages:
     name: Publish to GitHub Packages
-    needs: [verify, release]
+    needs: [verify, native-hook-client, release]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
@@ -264,6 +335,22 @@ jobs:
 
       - name: Build plugin (Turbo)
         run: pnpm turbo run build --filter=@akasecurity/ai-tc-claude-code
+
+      # The four native hook clients, into the package's scripts/native/. An
+      # artifact does not keep file modes, so the executable bit is set again.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-hook-client-*
+          path: plugins/claude-code/scripts/native
+          merge-multiple: true
+
+      - name: Place the native hook clients
+        run: |
+          cd plugins/claude-code/scripts/native
+          for dir in darwin-arm64 darwin-x64 linux-x64 linux-arm64; do
+            test -s "$dir/hook-client" || { echo "::error::missing scripts/native/$dir/hook-client"; exit 1; }
+            chmod 0755 "$dir/hook-client"
+          done
 
       # publishConfig.registry pins public npm, so override the target here. The
       # built-in GITHUB_TOKEN can publish to this repo's Packages; setup-node wrote

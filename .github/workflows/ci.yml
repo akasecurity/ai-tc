@@ -244,6 +244,11 @@ jobs:
       # is load-bearing: `pnpm test -- --concurrency=2` forwards the flag to each
       # TASK's command (`vitest run --concurrency=2`), not to turbo — the same
       # trap the no-network job documents for `--force`.
+      # The claude-code suite compares the native hook client with the shell
+      # client it stands in for; without this binary those cases skip.
+      - name: Build the native hook client
+        run: cargo build --locked --release --manifest-path native/hook-client/Cargo.toml
+
       - name: Test
         run: pnpm turbo run test --concurrency=2
 
@@ -299,6 +304,38 @@ jobs:
         with:
           path: .turbo/cache
           key: turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+
+  # The native hook client (native/hook-client): a std-only Rust crate, so the
+  # toolchain on the hosted runners is all it needs. Linux also builds the static
+  # musl binary the plugin release ships.
+  native-hook-client:
+    name: Native hook client · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    defaults:
+      run:
+        working-directory: native/hook-client
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build the static Linux binary
+        if: runner.os == 'Linux'
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --locked --release --target x86_64-unknown-linux-musl
 
   # No-network leg: the product's headline claim is that nothing leaves the
   # machine. The lint ban (@akasecurity/eslint-config) stops a network primitive
@@ -538,6 +575,11 @@ jobs:
           restore-keys: |
             turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
             turbo-${{ runner.os }}-
+
+      # The claude-code suite compares the native hook client with the shell
+      # client it stands in for; without this binary those cases skip.
+      - name: Build the native hook client
+        run: cargo build --locked --release --manifest-path native/hook-client/Cargo.toml
 
       - name: Test
         # --concurrency: see the Test step in the lint job. This leg runs the

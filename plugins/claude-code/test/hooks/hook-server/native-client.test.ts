@@ -18,7 +18,10 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { removeTree } from '../../../../../test/helpers/remove-tree.ts';
-import { hookClientScript } from '../../../src/hooks/hook-server/client-script.ts';
+import {
+  CLIENT_GIVE_UP_MS,
+  hookClientScript,
+} from '../../../src/hooks/hook-server/client-script.ts';
 import { PRESENCE_ONLY_ENV, VALUE_ENV } from '../../../src/hooks/hook-server/forwarded-env.ts';
 import { startHookServer } from '../../../src/hooks/hook-server/server.ts';
 import type { HookRequest } from '../../../src/hooks/hook-server/wire.ts';
@@ -63,6 +66,45 @@ interface Outcome {
 }
 
 type Mode = 'native' | 'shell';
+
+/**
+ * A stand-in server on `socketPath`, in a process of its own: it counts the
+ * connections it accepts and either answers each `FALLBACK` once the request
+ * ends or never answers at all (the connection stays open after the client
+ * closes its sending side).
+ */
+async function standInServer(
+  socketPath: string,
+  reply: 'decline' | 'silent',
+): Promise<{ connections: () => number; stop: () => Promise<void> }> {
+  const answer = reply === 'decline' ? "c.on('end',()=>c.end('FALLBACK\\n'));" : '';
+  const child = spawn(
+    process.execPath,
+    [
+      '-e',
+      `require('node:net').createServer({allowHalfOpen:true},(c)=>{process.stdout.write('C');c.resume();${answer}}).listen(${JSON.stringify(socketPath)},()=>process.stdout.write('U'))`,
+    ],
+    { stdio: ['ignore', 'pipe', 'ignore'] },
+  );
+  let out = '';
+  child.stdout.setEncoding('utf8');
+  await new Promise<void>((resolve) => {
+    child.stdout.on('data', (chunk: string) => {
+      out += chunk;
+      if (out.includes('U')) resolve();
+    });
+  });
+  return {
+    connections: () => out.split('C').length - 1,
+    stop: () =>
+      new Promise<void>((resolve) => {
+        child.once('close', () => {
+          resolve();
+        });
+        child.kill('SIGKILL');
+      }),
+  };
+}
 
 describe('the native client against a real server', () => {
   let root: string;
@@ -243,6 +285,41 @@ describe('the native client against a real server', () => {
     expect(native).toEqual({ stdout: `NODE:${payload}`, code: 0 });
     expect(native).toEqual(shell);
   });
+
+  it('runs the node hook without asking the server again when the server declines', async (ctx) => {
+    if (SKIP_REASON !== undefined) {
+      ctx.skip(SKIP_REASON);
+      return;
+    }
+    const home = newHome('native');
+    const server = await standInServer(
+      join(home, '.aka', 'run', `hook-${VERSION}.sock`),
+      'decline',
+    );
+    stops.push(server.stop);
+    const out = await runClient('native', home, '{"a":1}');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(out).toEqual({ stdout: 'NODE:{"a":1}', code: 0 });
+    expect(server.connections()).toBe(1);
+  });
+
+  it('runs the node hook within one wait when the server accepts and never answers', async (ctx) => {
+    if (SKIP_REASON !== undefined) {
+      ctx.skip(SKIP_REASON);
+      return;
+    }
+    const home = newHome('native');
+    const server = await standInServer(join(home, '.aka', 'run', `hook-${VERSION}.sock`), 'silent');
+    stops.push(server.stop);
+    const started = Date.now();
+    const out = await runClient('native', home, '{"a":1}');
+    const elapsed = Date.now() - started;
+    expect(out).toEqual({ stdout: 'NODE:{"a":1}', code: 0 });
+    expect(elapsed).toBeGreaterThanOrEqual(CLIENT_GIVE_UP_MS);
+    // One wait, the client's own, plus the start-up probe and process starts: a
+    // second wait would put it past the host's ten-second budget.
+    expect(elapsed).toBeLessThan(CLIENT_GIVE_UP_MS + 1_000);
+  }, 30_000);
 
   it('runs the node hook and keeps its exit code when no server is there', async (ctx) => {
     if (SKIP_REASON !== undefined) {

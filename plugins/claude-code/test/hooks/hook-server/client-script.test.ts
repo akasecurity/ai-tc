@@ -99,6 +99,8 @@ function runClient(options: {
   env?: Record<string, string | undefined>;
   path?: string;
   cwd?: string;
+  /** Arguments after the hook name, as the native client passes when it hands a call back. */
+  args?: string[];
 }): Promise<Outcome> {
   return new Promise((resolve, reject) => {
     const env: Record<string, string> = {
@@ -109,7 +111,8 @@ function runClient(options: {
     for (const [key, value] of Object.entries(options.env ?? {})) {
       if (value !== undefined) env[key] = value;
     }
-    const child = spawn(options.shell, [join(scripts, 'hook-client.sh'), 'pre-tool-use'], {
+    const argv = [join(scripts, 'hook-client.sh'), 'pre-tool-use', ...(options.args ?? [])];
+    const child = spawn(options.shell, argv, {
       env,
       cwd: options.cwd ?? tmpdir(),
       stdio: ['pipe', 'pipe', 'ignore'],
@@ -476,6 +479,24 @@ describeServer.each(SHELLS)('the hook client under %s with a server', (shell) =>
     expect(out.stdout).toBe(`NODE:${payload}`);
     expect(readNodeLog()).not.toContain('--daemonize');
   });
+
+  it.each(['declined', 'unanswered'])(
+    'does not send a call the native client hands back as %s to the server again',
+    async (outcome) => {
+      resetNodeLog();
+      let calls = 0;
+      const home = await serve(() => {
+        calls += 1;
+        return Promise.resolve('{"unused":true}');
+      });
+      const out = await runClient({ shell, home, payload: '{"a":1}', args: [outcome] });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(out).toEqual({ stdout: 'NODE:{"a":1}', code: 0 });
+      expect(calls).toBe(0);
+      // The server answers the start-up probe, so none is started beside it.
+      expect(readNodeLog()).not.toContain('--daemonize');
+    },
+  );
 
   it('runs the node hook and tries to start a server when the socket is dead', async () => {
     resetNodeLog();

@@ -60,15 +60,22 @@ pub fn working_directory(pwd: Option<&OsStr>) -> Option<Vec<u8>> {
     Some(resolved.as_os_str().as_bytes().to_vec())
 }
 
-/// Runs `sh <scripts>/hook-client.sh <hook>` with `AKA_NATIVE_CLIENT=0`, the
-/// payload on its stdin and this process's stdout, and returns the exit code
-/// to leave with: its own, 128 plus the signal that ended it, or 0 when it could
-/// not be started.
-pub fn run_shell_client(scripts: &OsStr, hook: &OsStr, payload: &[u8]) -> i32 {
+/// Runs `/bin/sh <scripts>/hook-client.sh <hook> [<outcome>]` with
+/// `AKA_NATIVE_CLIENT=0`, the payload on its stdin and this process's stdout,
+/// and returns the exit code to leave with: its own, 128 plus the signal that
+/// ended it, or 0 when it could not be started. The shell is named by its POSIX
+/// path, so the call does not depend on the PATH the host runs hooks with.
+pub fn run_shell_client(
+    scripts: &OsStr,
+    hook: &OsStr,
+    outcome: Option<&str>,
+    payload: &[u8],
+) -> i32 {
     let script: PathBuf = Path::new(scripts).join("hook-client.sh");
-    let child = Command::new("sh")
+    let child = Command::new("/bin/sh")
         .arg(script)
         .arg(hook)
+        .args(outcome)
         .env("AKA_NATIVE_CLIENT", "0")
         .stdin(Stdio::piped())
         .spawn();
@@ -210,7 +217,12 @@ mod tests {
             "[ \"$AKA_NATIVE_CLIENT\" = 0 ] || exit 9\n[ \"$1\" = pre-tool-use ] || exit 8\ncat > \"${0%/*}/seen\"\nexit 2\n",
         );
         let payload = vec![b'x'; 300 * 1024];
-        let code = run_shell_client(dir.0.as_os_str(), OsStr::new("pre-tool-use"), &payload);
+        let code = run_shell_client(
+            dir.0.as_os_str(),
+            OsStr::new("pre-tool-use"),
+            None,
+            &payload,
+        );
         assert_eq!(code, 2);
         assert_eq!(std::fs::read(dir.0.join("seen")).unwrap(), payload);
     }
@@ -219,7 +231,7 @@ mod tests {
     fn run_shell_client_reports_a_signal_as_the_shell_does() {
         let dir = scripts_with("kill -TERM $$\n");
         assert_eq!(
-            run_shell_client(dir.0.as_os_str(), OsStr::new("h"), b""),
+            run_shell_client(dir.0.as_os_str(), OsStr::new("h"), None, b""),
             128 + 15
         );
     }

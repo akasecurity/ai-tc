@@ -16,6 +16,8 @@
 // Where the hook server has linked a native client (see native-link.ts), the
 // script's first step is to exec it, so a call costs one shell parse and one
 // small process; AKA_NATIVE_CLIENT=0 keeps this script's own path.
+// A call the native client hands back carries a second argument saying how the
+// socket answered, and the script does not ask it again.
 import { PRESENCE_ONLY_ENV, VALUE_ENV } from './forwarded-env.ts';
 
 /** How long the shell client waits for an answer before it runs the node hook itself. */
@@ -82,13 +84,18 @@ export function hookClientScript(pluginVersion: string): string {
     '  exit $?',
     '}',
     '[ "$AKA_HOOK_SERVER" = 0 ] && fallback',
+    // The native client hands a call back with what it already learned from the
+    // socket, so the call is not sent twice: `declined` (the server answered
+    // FALLBACK) runs the node hook at once; `unanswered` skips the socket and
+    // keeps the server start below, so the whole call stays inside one wait.
+    '[ "$2" = declined ] && fallback',
     '[ -n "$HOME" ] || fallback',
     'command -v perl >/dev/null 2>&1 || fallback',
     "nl='",
     "'",
     'run=$HOME/.aka/run',
     `sock=$run/hook-${pluginVersion}.sock`,
-    'if [ -S "$sock" ]; then',
+    'if [ "$2" != unanswered ] && [ -S "$sock" ]; then',
     '  request="AKA-HOOK 1 $hook$nl"',
     '  case $PWD in \'\'|*"$nl"*) ;; *) request="${request}C $PWD$nl" ;; esac',
     `  for name in ${words(VALUE_ENV)}; do`,

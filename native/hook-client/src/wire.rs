@@ -57,6 +57,16 @@ pub fn ok_body(reply: &[u8]) -> Option<&[u8]> {
     reply.strip_prefix(b"OK\n")
 }
 
+/// What the shell client is told about a reply that is not `OK`: `declined`
+/// when the server answered `FALLBACK` (it saw the call and will not run it),
+/// `unanswered` for any other reply or none.
+pub fn outcome(reply: Option<&[u8]>) -> &'static str {
+    match reply {
+        Some(reply) if reply.starts_with(b"FALLBACK") => "declined",
+        _ => "unanswered",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

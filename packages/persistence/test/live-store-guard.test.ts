@@ -1,7 +1,8 @@
 // A development build of AKA opens the store under the account's real home only
 // when asked to. The account home is read from `os.userInfo()`, which the suite
-// stubs at that boundary so the "real" home is a throwaway directory; HOME is
-// not consulted, so a temp HOME is a different store.
+// stubs at that boundary so the "real" home is a throwaway directory. HOME is
+// consulted only when the platform has no user-database entry for the account,
+// so a temp HOME is a different store.
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import type * as os from 'node:os';
 import { join, sep } from 'node:path';
@@ -14,8 +15,9 @@ import { useTempStore } from './helpers/temp-store.ts';
 
 // `inDatabase` false models a platform with no user-database entry for the
 // account, where `userInfo()` throws; `homedir()` then answers from the
-// environment, as it does on such a platform.
-const account = vi.hoisted(() => ({ home: '', inDatabase: true, envHome: '' }));
+// environment, as it does on such a platform. `envThrows` models a platform
+// where `homedir()` cannot answer either.
+const account = vi.hoisted(() => ({ home: '', inDatabase: true, envHome: '', envThrows: false }));
 
 vi.mock('node:os', async (importOriginal) => {
   const real = await importOriginal<typeof os>();
@@ -23,7 +25,10 @@ vi.mock('node:os', async (importOriginal) => {
     if (!account.inDatabase) throw new Error('ENOENT: no such user');
     return { ...real.userInfo(...args), homedir: account.home };
   }) as typeof real.userInfo;
-  const homedir = (): string => account.envHome;
+  const homedir = (): string => {
+    if (account.envThrows) throw new Error('ENOENT: no home directory');
+    return account.envHome;
+  };
   return { ...real, default: { ...real, userInfo, homedir }, userInfo, homedir };
 });
 
@@ -36,6 +41,7 @@ beforeEach(() => {
   account.home = realpathSync(home);
   account.inDatabase = true;
   account.envHome = account.home;
+  account.envThrows = false;
   liveDataDir = join(account.home, '.aka', 'data');
 });
 
@@ -104,6 +110,21 @@ describe('a development build on a platform with no account entry', () => {
     account.envHome = join(store.home, 'temp-home');
     expect(liveStoreRefusal(liveDataDir)).toBeNull();
     expect(liveStoreRefusal(join(account.envHome, '.aka', 'data'))).not.toBeNull();
+  });
+
+  it('treats an empty account home as no entry and uses the environment home', () => {
+    vi.stubEnv('AKA_ALLOW_LIVE_STORE', undefined);
+    account.home = '';
+    account.envHome = join(store.home, 'temp-home');
+    expect(liveStoreRefusal(liveDataDir)).toBeNull();
+    expect(liveStoreRefusal(join(account.envHome, '.aka', 'data'))).not.toBeNull();
+  });
+
+  it('refuses nothing when no home directory can be found at all', () => {
+    vi.stubEnv('AKA_ALLOW_LIVE_STORE', undefined);
+    account.inDatabase = false;
+    account.envThrows = true;
+    expect(liveStoreRefusal(liveDataDir)).toBeNull();
   });
 });
 

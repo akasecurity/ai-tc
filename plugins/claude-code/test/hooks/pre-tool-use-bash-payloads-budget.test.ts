@@ -149,4 +149,18 @@ describe('a Bash command whose payload scan runs out of budget', () => {
       db.close();
     }
   });
+
+  it('with no deadline passed, scans the payloads in a process that has been up past the scan deadline', async () => {
+    // The process clock reads a minute of uptime and keeps running in real time,
+    // so the default deadline must be measured from this call, not from 0.
+    const realNow = performance.now.bind(performance);
+    const start = realNow();
+    vi.spyOn(performance, 'now').mockImplementation(() => 60_000 + (realNow() - start));
+    try {
+      expect(await denied(clean)).toBe(false);
+      expect(captured.kinds).toContain('code_change');
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
 });

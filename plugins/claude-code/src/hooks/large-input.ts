@@ -15,10 +15,10 @@ import {
 } from '@akasecurity/plugin-sdk';
 
 // When UserPromptSubmit and PreToolUse stop spending time on bounded scans, in
-// milliseconds since the hook process started (performance.now()'s origin) —
-// the same clock PostToolUse's RESPONSE_SCAN_DEADLINE_MS is read on. The hook
-// server outlives one call, so there it is counted from each tool call's start
-// instead. Every bounded scan in one call draws on the one deadline, so several
+// milliseconds. UserPromptSubmit counts it from the hook process's start
+// (performance.now()'s origin), the clock PostToolUse's RESPONSE_SCAN_DEADLINE_MS
+// is read on; PreToolUse counts it from each tool call's start, because its
+// callers include the hook server and other processes that outlive one call. Every bounded scan in one call draws on the one deadline, so several
 // large fields cannot add up past the host's timeout; the rest of the 10 s
 // covers the store, the decision and the reply.
 export const HOOK_SCAN_DEADLINE_MS = 6_000;

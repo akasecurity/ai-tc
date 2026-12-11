@@ -256,6 +256,27 @@ describeUnix('the hook server', () => {
     expect(existsSync(socketPath)).toBe(false);
   });
 
+  it('does not run a request queued behind a handler that outlived its deadline', async () => {
+    let calls = 0;
+    const { socketPath, exits } = await start(
+      {
+        'pre-tool-use': () => {
+          calls += 1;
+          return new Promise<string>(() => undefined);
+        },
+      },
+      { handlerTimeoutMs: 50 },
+    );
+    const first = sendFrame(socketPath, request('pre-tool-use', '{}'));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const second = sendFrame(socketPath, request('pre-tool-use', '{}'));
+    expect(await first).toBe('OK\n');
+    expect(await second).toBe('FALLBACK\n');
+    expect(calls).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(exits).toEqual(['handler-timeout']);
+  });
+
   it('exits when it has been idle', async () => {
     const { socketPath, exits } = await start(
       { 'pre-tool-use': () => Promise.resolve('') },

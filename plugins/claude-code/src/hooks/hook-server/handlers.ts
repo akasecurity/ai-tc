@@ -157,10 +157,15 @@ export function messageDisplayHandler(log: (line: string) => void): HookHandler 
 
 /**
  * Whether the server answers FALLBACK to a request as soon as it arrives, so the
- * client runs the node hook with the host's whole timeout. A prompt that may reach
- * the bounded large-input scan is refused when that scan cannot finish, and only
- * a node hook started at once is sure to have the time to finish it or say so.
- * The payload's length is at least the prompt's, so no such prompt is let through.
+ * client runs the node hook at once. A prompt that may reach the bounded
+ * large-input scan is refused when that scan cannot finish; a node hook started
+ * at once has the host's whole timeout to finish the scan or reach that refusal,
+ * which a request that first waited in the queue does not. The payload's length
+ * is at least the prompt's, so no such prompt is let through.
+ *
+ * This covers the refusal only. Any other prompt the server starts just before
+ * the client gives up can still be handled twice, once here and once by the node
+ * hook the client falls back to; the cost is a duplicate prompt record.
  */
 export function declinedOnArrival(request: HookRequest): boolean {
   return (

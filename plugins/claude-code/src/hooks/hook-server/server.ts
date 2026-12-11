@@ -215,8 +215,11 @@ export async function startHookServer(options: HookServerOptions): Promise<Runni
       const receivedAt = Date.now();
       chain = chain.then(async () => {
         try {
-          // A client that has waited this long has run the hook itself.
-          if (Date.now() - receivedAt > (options.clientGiveUpMs ?? CLIENT_GIVE_UP_MS)) {
+          // A server that has begun exiting runs nothing more, and a client that
+          // has waited this long has run the hook itself. A request started just
+          // inside the give-up time can still outlive it: the client then runs the
+          // node hook as well, so the call is handled twice.
+          if (stopping || Date.now() - receivedAt > (options.clientGiveUpMs ?? CLIENT_GIVE_UP_MS)) {
             answer(socket, FALLBACK_RESPONSE);
             return;
           }

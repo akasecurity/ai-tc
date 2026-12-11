@@ -564,9 +564,12 @@ describeUnix.each(SHELLS)('the hook client under %s with a native client linked'
 
   it('hands the native client the caller locale unchanged', async () => {
     const home = homeWithLink('none');
+    // The stand-in reads its whole input first, as the native client does; one
+    // that exits without reading it can close the pipe while the payload is
+    // still being written.
     writeFileSync(
       join(home, '.aka', 'run', `hook-client-${VERSION}`),
-      '#!/bin/sh\nprintf \'LC_ALL=%s\' "${LC_ALL-unset}"\n',
+      '#!/bin/sh\ncat >/dev/null\nprintf \'LC_ALL=%s\' "${LC_ALL-unset}"\n',
       { mode: 0o755 },
     );
     const set = await runClient({ shell, home, payload: '{}', env: { LC_ALL: 'en_US.UTF-8' } });

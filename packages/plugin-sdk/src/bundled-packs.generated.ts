@@ -10,7 +10,7 @@
 // Regenerate after adding/removing a rule or pack under rules/:
 //   pnpm --filter @akasecurity/plugin-sdk gen:bundled-packs
 //
-// 10 packs / 131 rules.
+// 10 packs / 132 rules.
 /* eslint-disable simple-import-sort/imports */
 import type { BuiltinPolicyId } from '@akasecurity/schema';
 import agentEgressAgentProbeHost from '../../../rules/agent-egress/agent-probe-host.json';
@@ -20,6 +20,7 @@ import agentEgressObjectStorageFileUpload from '../../../rules/agent-egress/obje
 import agentEgressUnshareUserNamespace from '../../../rules/agent-egress/unshare-user-namespace.json';
 import agentHarnessTamperAgentApprovalBypass from '../../../rules/agent-harness-tamper/agent-approval-bypass.json';
 import agentHarnessTamperAgentEndpointRedirect from '../../../rules/agent-harness-tamper/agent-endpoint-redirect.json';
+import agentHarnessTamperHarnessConfigWrite from '../../../rules/agent-harness-tamper/harness-config-write.json';
 import agentHarnessTamperKnownMaliciousNpmPackage from '../../../rules/agent-harness-tamper/known-malicious-npm-package.json';
 import agentHarnessTamperLaunchctlSubmit from '../../../rules/agent-harness-tamper/launchctl-submit.json';
 import agentHarnessTamperMcpServerLauncher from '../../../rules/agent-harness-tamper/mcp-server-launcher.json';
@@ -187,6 +188,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       agentHarnessTamperLaunchctlSubmit,
       agentHarnessTamperKnownMaliciousNpmPackage,
       agentHarnessTamperToolOutputOutboundCall,
+      agentHarnessTamperHarnessConfigWrite,
     ],
     shortNames: {
       'agent-harness-tamper/mcp-server-launcher': 'MCP server launcher',
@@ -195,6 +197,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'agent-harness-tamper/launchctl-submit': 'launchctl submit',
       'agent-harness-tamper/known-malicious-npm-package': 'Malicious npm package',
       'agent-harness-tamper/tool-output-outbound-call': 'Outbound call after MCP output',
+      'agent-harness-tamper/harness-config-write': 'Harness config write',
     },
   },
   {

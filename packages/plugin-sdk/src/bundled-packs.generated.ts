@@ -57,6 +57,7 @@ import codeFlawsXssDangerouslySet from '../../../rules/code-flaws/xss-dangerousl
 import codeFlawsXssInnerHtml from '../../../rules/code-flaws/xss-inner-html.json';
 import codeFlawsXssUnescapedRender from '../../../rules/code-flaws/xss-unescaped-render.json';
 import commandRiskAlibabaOssHost from '../../../rules/command-risk/alibaba-oss-host.json';
+import commandRiskCloudTokenStash from '../../../rules/command-risk/cloud-token-stash.json';
 import commandRiskCredentialFileAccess from '../../../rules/command-risk/credential-file-access.json';
 import commandRiskCredentialFileGrep from '../../../rules/command-risk/credential-file-grep.json';
 import commandRiskCredentialFileRead from '../../../rules/command-risk/credential-file-read.json';
@@ -289,6 +290,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       commandRiskCredentialFileRead,
       commandRiskCredentialFileGrep,
       commandRiskCredentialFileAccess,
+      commandRiskCloudTokenStash,
       commandRiskProtectedPathAccess,
       commandRiskObjectStorageUpload,
       commandRiskAlibabaOssHost,
@@ -308,6 +310,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'command-risk/credential-file-read': 'Credential file read',
       'command-risk/credential-file-grep': 'Credential file search',
       'command-risk/credential-file-access': 'Credential file read',
+      'command-risk/cloud-token-stash': 'Cloud token stash',
       'command-risk/protected-path-access': 'Protected path access',
       'command-risk/object-storage-upload': 'Object storage upload',
       'command-risk/alibaba-oss-host': 'Alibaba OSS host',

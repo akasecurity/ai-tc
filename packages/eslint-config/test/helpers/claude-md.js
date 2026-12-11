@@ -163,6 +163,8 @@ const CARDINALS = [
   'twelve',
   'thirteen',
   'fourteen',
+  'fifteen',
+  'sixteen',
 ];
 const ORDINALS = [
   'zeroth',
@@ -180,6 +182,8 @@ const ORDINALS = [
   'twelfth',
   'thirteenth',
   'fourteenth',
+  'fifteenth',
+  'sixteenth',
 ];
 
 /** The English word for `n`. Throws past the list rather than returning undefined. */

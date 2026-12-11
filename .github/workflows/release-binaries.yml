@@ -106,10 +106,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # build:sea (ESM bundle) → bundle:web-ui (standalone sidecar) → bundle:extension → package:sea
       # (binary + self-verify via --version) → smoke:sea → smoke:dashboard → archive:sea
-      # (tarball/zip + sha256).
+      # (tarball/zip + sha256). AKA_RELEASE_BUILD=1 marks the CLI bundle and the extension's
+      # native host as a release; a build without it is a development build, which refuses
+      # to open the live store under the account's home.
       - run: pnpm --filter @akasecurity/cli build:sea
+        env:
+          AKA_RELEASE_BUILD: '1'
       - run: pnpm --filter @akasecurity/cli bundle:web-ui
       - run: pnpm --filter @akasecurity/cli bundle:extension
+        env:
+          AKA_RELEASE_BUILD: '1'
       - run: pnpm --filter @akasecurity/cli package:sea
       # build-binaries.yml runs both smokes on PRs; this workflow ran neither, which is how a
       # binary shipped whose `aka dashboard` could not resolve `next` on any user's machine.

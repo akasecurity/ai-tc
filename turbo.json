@@ -54,8 +54,12 @@
     // stale copy is on disk — which bundle-extension.mjs would then ship into
     // the npm tarball and the SEA binary. Declared for the same reason
     // `scripts/**` is (plugins/claude-code's generated hooks).
+    // AKA_RELEASE_BUILD is set by the release workflows and baked into every
+    // bundle that includes @akasecurity/persistence (see release-build-define.ts),
+    // so a release build and a development build must not share a cache entry.
     "build": {
       "dependsOn": ["^build", "^typecheck"],
+      "env": ["AKA_RELEASE_BUILD"],
       "outputs": [
         "dist/**",
         "public/**",

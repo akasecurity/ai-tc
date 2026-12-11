@@ -34,10 +34,13 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
-# The one spelling of the manifest path in this file. It was written out at every
-# site that needed the package name or the version, so moving the plugin was as
-# many edits as there were copies and a missed one failed at release time only.
 env:
+  # Marks every bundle this workflow builds as a release. A build without it is a
+  # development build, which refuses to open the live store under the account's home.
+  AKA_RELEASE_BUILD: '1'
+  # The one spelling of the manifest path in this file. It was written out at every
+  # site that needed the package name or the version, so moving the plugin was as
+  # many edits as there were copies and a missed one failed at release time only.
   PLUGIN_MANIFEST: plugins/claude-code/package.json
 
 jobs:

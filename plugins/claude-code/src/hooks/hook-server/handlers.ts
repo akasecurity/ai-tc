@@ -1,5 +1,6 @@
 // The hooks the server runs, each as the same pipeline its node entry runs with
 // the same fail-open handling: an error leaves stdout empty and is counted.
+// Each name is also the script the client falls back to (scripts/<name>.js).
 import { chdir } from 'node:process';
 
 import { loadConfig } from '@akasecurity/plugin-sdk';
@@ -10,11 +11,14 @@ import {
 } from '../../credentials/tool-use.ts';
 import type { TranscriptSweeper } from '../../credentials/transcript-restore.ts';
 import { forgetAccountChecks } from '../account-stamp.ts';
+import { runMessageDisplay } from '../message-display-run.ts';
 import { callScanDeadline, runPostToolUse } from '../post-tool-use-run.ts';
 import { runPreToolUse } from '../pre-tool-use-run.ts';
 import type { HookOutput } from '../shared.ts';
 import { countFailOpen, parseJson } from '../shared.ts';
+import { runStop } from '../stop-run.ts';
 import { closingGateways, dropHeldGateway } from '../store-health.ts';
+import { runUserPromptSubmit } from '../user-prompt-submit-run.ts';
 import { applyRequestEnv } from './request-env.ts';
 import type { HookHandler } from './server.ts';
 import { hookServerTakesToolCalls } from './serves.ts';
@@ -132,4 +136,30 @@ export function postToolUseHandler(
       ),
     log,
   );
+}
+
+export function userPromptSubmitHandler(log: (line: string) => void): HookHandler {
+  return handlerFor(runUserPromptSubmit, log);
+}
+
+export function stopHandler(log: (line: string) => void): HookHandler {
+  return handlerFor(runStop, log);
+}
+
+export function messageDisplayHandler(log: (line: string) => void): HookHandler {
+  return handlerFor(runMessageDisplay, log);
+}
+
+/** Every hook the server runs, by the name the client sends. */
+export function hookServerHandlers(
+  log: (line: string) => void,
+  sweeper?: TranscriptSweeper,
+): Map<string, HookHandler> {
+  return new Map<string, HookHandler>([
+    ['pre-tool-use', preToolUseHandler(log, sweeper)],
+    ['post-tool-use', postToolUseHandler(log, sweeper)],
+    ['user-prompt-submit', userPromptSubmitHandler(log)],
+    ['stop', stopHandler(log)],
+    ['message-display', messageDisplayHandler(log)],
+  ]);
 }

@@ -16,38 +16,15 @@
  * host-version notices, and, on a scoped attachment whose identity record holds
  * and whose Claude gate is open (work subscriptions on, or a Claude account
  * enrolled by hand), reading the login and appending the session's login view to
- * the session's account log. Fully fail-open: any error → no output, exit 0.
+ * the session's account log. The pipeline is stop-run.ts, which the hook server
+ * shares. Fully fail-open: any error → no output, exit 0.
  */
-import { loadConfig } from '@akasecurity/plugin-sdk';
-
-import { triggerReconcile } from '../history/reconcile-trigger.ts';
-import { recordStopObservation } from './account-stamp.ts';
-import { warnIfHostBelowFloor } from './host-floor-notice.ts';
-import { countFailOpen, getString, parseJson, readStdin } from './shared.ts';
-import { parseStopPayload } from './stop-payload.ts';
-import { warnIfStoreRedirected } from './store-health.ts';
+import { countFailOpen, parseJson, readStdin } from './shared.ts';
+import { runStop } from './stop-run.ts';
 
 async function main(): Promise<void> {
   const payload = parseJson(await readStdin());
-  const trigger = parseStopPayload(payload);
-  if (trigger === undefined) return; // nothing to reconcile
-  const config = loadConfig();
-  // A symlinked store path redirects the corpus without failing anything;
-  // say so once per session (stderr, so the stdout contract is untouched).
-  warnIfStoreRedirected(config, trigger.sessionId);
-  // This host may be too old for hook events AKA's manifest registers, which
-  // the host drops individually and silently. Stop is one of the two events
-  // where the transcript's newest record is guaranteed to be this run's.
-  warnIfHostBelowFloor(config, trigger.sessionId, trigger.transcriptPath);
-  // The login view is appended before the reconcile is spawned, so the spawn
-  // finds the session's log already holding it.
-  recordStopObservation(
-    config,
-    trigger.sessionId,
-    payload === null ? undefined : getString(payload, 'cwd'),
-  );
-  // Throttled, detached spawn — the hook never waits on the reconcile.
-  triggerReconcile(config.dataDir, trigger.sessionId, trigger.transcriptPath);
+  if (payload) await runStop(payload);
 }
 
 try {

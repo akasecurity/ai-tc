@@ -100,10 +100,11 @@ The plugin works standalone, and governs what a session carries: rule packs, fin
 
 Claude Code starts a new `node` process for every hook call, and for a Bash command that start, the
 load of the hook bundle and the store open cost several hundred milliseconds of CPU, on a busy
-machine many times the work of the scan itself. The PreToolUse and PostToolUse hooks therefore run
-through a small shell client (`scripts/hook-client.sh`) that hands the call to a hook server: one
-long-lived `node` process, started by the first call, that keeps the bundle loaded, the store open
-and the scanner built, and answers over a unix-domain socket at `~/.aka/run/hook-<version>.sock`.
+machine many times the work of the scan itself. The PreToolUse, PostToolUse, UserPromptSubmit, Stop
+and MessageDisplay hooks therefore run through a small shell client (`scripts/hook-client.sh`) that
+hands the call to a hook server: one long-lived `node` process, started by the first call, that
+keeps the bundle loaded, the store open and the scanner built, and answers over a unix-domain socket
+at `~/.aka/run/hook-<version>.sock`.
 The socket's directory is owner-only, the server listens on no port, and it runs one call at a time
 with the same detection, policy and fail-open behavior as the `node` hook.
 

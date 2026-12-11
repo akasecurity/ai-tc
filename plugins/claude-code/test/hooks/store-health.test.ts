@@ -68,7 +68,7 @@ describe('the store-health seam', () => {
 describe('the event each hook names on a locked store', () => {
   it.each([
     ['pre-tool-use-run.ts', 'tool call', 'opened.error'],
-    ['user-prompt-submit.ts', 'prompt', 'opened.error'],
+    ['user-prompt-submit-run.ts', 'prompt', 'opened.error'],
   ])('%s names a %s', (file: string, subject: string, errorArg: string) => {
     const source = readFileSync(new URL(`../../src/hooks/${file}`, import.meta.url), 'utf8');
     expect(source).toContain(`storeDegradedMessage(config.dbPath, ${errorArg}, '${subject}')`);

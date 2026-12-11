@@ -204,7 +204,7 @@ export async function importCoworkSession(
         {
           kind: message.kind,
           sourceTool: SOURCE_TOOL.ClaudeDesktop,
-          text: message.text,
+          text: redactCoworkText(message.text, deps.coworkRoot, sessionDirOf(files)),
           occurredAt: message.occurredAt,
           metadata: { sessionId },
           ...(scopeKey !== undefined ? { scopeKey } : {}),
@@ -587,15 +587,42 @@ function withCoworkTarget(tc: ToolCallRecord, root: string, sessionDir: string):
 // a separator), or undefined when what remains still names `root` or one of
 // the directories between it and `sessionDir`.
 function redactCoworkPaths(text: string, root: string, sessionDir: string): string | undefined {
+  const rewritten = relativiseSessionDir(text, sessionDir);
+  const lower = rewritten.toLowerCase();
+  const named = coworkNames(root, sessionDir).map((part) => part.toLowerCase());
+  return named.some((part) => lower.includes(part)) ? undefined : rewritten;
+}
+
+// What a captured message names in place of a Cowork root, org or user directory.
+const COWORK_PATH_PLACEHOLDER = '<cowork>';
+
+// A captured message's text with no Cowork location in it: each spelling of
+// the session's own directory becomes `.` as in a target, and every remaining
+// occurrence of the Cowork root or of an account directory between it and the
+// session becomes COWORK_PATH_PLACEHOLDER. Unlike a target, the message is
+// always kept, since its text is what a finding on it is about.
+function redactCoworkText(text: string, root: string, sessionDir: string): string {
+  let rewritten = relativiseSessionDir(text, sessionDir);
+  for (const part of coworkNames(root, sessionDir)) {
+    rewritten = rewritten.replace(new RegExp(escapeRegExp(part), 'gi'), COWORK_PATH_PLACEHOLDER);
+  }
+  return rewritten;
+}
+
+// `text` with every occurrence of `sessionDir` rewritten to `.` (`./` before a
+// separator), matched without regard to case.
+function relativiseSessionDir(text: string, sessionDir: string): string {
   const dir = resolve(sessionDir);
   const own = new RegExp(`${escapeRegExp(dir)}(?:[\\\\/]|(?![\\w.-]))`, 'gi');
-  const rewritten = text.replace(own, (match) => (match.length > dir.length ? './' : '.'));
-  const lower = rewritten.toLowerCase();
-  const account = relative(resolve(root), dirname(dir))
+  return text.replace(own, (match) => (match.length > dir.length ? './' : '.'));
+}
+
+// The Cowork root, then each account directory between it and `sessionDir`.
+function coworkNames(root: string, sessionDir: string): string[] {
+  const account = relative(resolve(root), dirname(resolve(sessionDir)))
     .split(/[\\/]/)
     .filter((segment) => segment !== '' && segment !== '..');
-  const named = [resolve(root), ...account].map((part) => part.toLowerCase());
-  return named.some((part) => lower.includes(part)) ? undefined : rewritten;
+  return [resolve(root), ...account];
 }
 
 function escapeRegExp(text: string): string {

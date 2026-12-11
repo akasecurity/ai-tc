@@ -350,9 +350,13 @@ describe('importCoworkSession', () => {
   it.skipIf(process.platform === 'win32')(
     'stores no Cowork transcript path on a captured message or a tool-call target',
     async () => {
-      const files = writeSession('local_nopath', `use this token ${GH_TOKEN} for the push`);
       const userDir = join(root, 'org-1', 'user-1');
       const sessionDir = join(userDir, 'local_nopath');
+      const files = writeSession(
+        'local_nopath',
+        `use this token ${GH_TOKEN} for the push; it is in ` +
+          `${join(sessionDir, 'outputs', 'a.md')} and ${join(userDir, 'notes.txt')}`,
+      );
       const ts = (n: number, s: number) =>
         `2026-12-01T10:${String(n).padStart(2, '0')}:${String(s)}0.000Z`;
       const call = (n: number, name: string, input: Record<string, unknown>) =>
@@ -385,7 +389,17 @@ describe('importCoworkSession', () => {
       expect(target(12)).toBeUndefined();
       const raw = db();
       try {
-        const dump = JSON.stringify(raw.prepare('SELECT * FROM audit_events').all()).toLowerCase();
+        const prompts = raw
+          .prepare("SELECT content FROM audit_events WHERE event_type = 'prompt'")
+          .all() as { content: string | null }[];
+        expect(prompts).toHaveLength(1);
+        expect(prompts[0]?.content).toContain('./outputs/a.md');
+        expect(prompts[0]?.content).toContain('<cowork>/<cowork>/<cowork>/notes.txt');
+        const dump = JSON.stringify([
+          raw.prepare('SELECT * FROM audit_events').all(),
+          raw.prepare('SELECT * FROM inspection_findings').all(),
+        ]).toLowerCase();
+        expect(dump).not.toContain(root.toLowerCase());
         expect(dump).not.toContain('org-1');
         expect(dump).not.toContain('user-1');
         expect(dump).not.toContain('local_other');

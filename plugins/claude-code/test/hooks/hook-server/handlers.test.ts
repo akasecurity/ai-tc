@@ -199,6 +199,40 @@ describe('the pre-tool-use hook server handler', () => {
     expect(out).toContain('secrets/aws-access-key');
   });
 
+  it('refuses a large tool input once the call has spent its own scan deadline', async () => {
+    const content = 'a long generated file line\n'.repeat(
+      Math.ceil(LARGE_INPUT_THRESHOLD_CHARS / 20),
+    );
+    expect(content.length).toBeGreaterThanOrEqual(LARGE_INPUT_THRESHOLD_CHARS);
+    // The server has long been up; the first reading is the call's start, and
+    // every later one is past that start plus the deadline.
+    const callStart = HOOK_SCAN_DEADLINE_MS * 100;
+    let readings = 0;
+    const clock = vi
+      .spyOn(performance, 'now')
+      .mockImplementation(() =>
+        readings++ === 0 ? callStart : callStart + HOOK_SCAN_DEADLINE_MS + 1,
+      );
+    let out: string;
+    try {
+      out = await handle(
+        JSON.stringify({
+          tool_name: 'Write',
+          tool_input: { file_path: join(proj, 'big.txt'), content },
+          session_id: 'hs-test',
+          cwd: proj,
+          hook_event_name: 'PreToolUse',
+        }),
+      );
+    } finally {
+      clock.mockRestore();
+    }
+    expect(JSON.parse(out)).toMatchObject({
+      hookSpecificOutput: { permissionDecision: 'deny' },
+    });
+    expect(out).toContain('too large');
+  });
+
   it('reads the response from tool_output when tool_response holds nothing scannable', async () => {
     const out = await postToolUseHandler(() => undefined)({
       hook: 'post-tool-use',

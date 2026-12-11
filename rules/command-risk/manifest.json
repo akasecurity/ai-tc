@@ -8,6 +8,7 @@
     "pkill-broad",
     "rm-rf-home-or-shared",
     "git-force-push",
+    "git-push-to-added-remote",
     "git-reset-hard",
     "curl-pipe-shell",
     "credential-file-read",

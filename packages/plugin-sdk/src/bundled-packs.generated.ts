@@ -62,6 +62,7 @@ import commandRiskCredentialFileRead from '../../../rules/command-risk/credentia
 import commandRiskCurlPipeShell from '../../../rules/command-risk/curl-pipe-shell.json';
 import commandRiskDownloadThenExecute from '../../../rules/command-risk/download-then-execute.json';
 import commandRiskGitForcePush from '../../../rules/command-risk/git-force-push.json';
+import commandRiskGitPushToAddedRemote from '../../../rules/command-risk/git-push-to-added-remote.json';
 import commandRiskGitResetHard from '../../../rules/command-risk/git-reset-hard.json';
 import commandRiskObjectStorageUpload from '../../../rules/command-risk/object-storage-upload.json';
 import commandRiskOffensiveSecurityTool from '../../../rules/command-risk/offensive-security-tool.json';
@@ -279,6 +280,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       commandRiskPkillBroad,
       commandRiskRmRfHomeOrShared,
       commandRiskGitForcePush,
+      commandRiskGitPushToAddedRemote,
       commandRiskGitResetHard,
       commandRiskCurlPipeShell,
       commandRiskCredentialFileRead,
@@ -297,6 +299,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'command-risk/pkill-broad': 'Broad pkill',
       'command-risk/rm-rf-home-or-shared': 'Recursive rm of home',
       'command-risk/git-force-push': 'Git force push',
+      'command-risk/git-push-to-added-remote': 'Push all to a new remote',
       'command-risk/git-reset-hard': 'Git reset --hard',
       'command-risk/curl-pipe-shell': 'Curl piped to shell',
       'command-risk/credential-file-read': 'Credential file read',

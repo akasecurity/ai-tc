@@ -88,6 +88,45 @@
     "filePath": "/home/dev/proj/scripts/setup.sh"
   },
   {
+    "label": "a global alias that runs a script in /tmp",
+    "text": "git config --global alias.pwn '!/tmp/payload.sh'",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a one-shot alias that runs a script in /tmp, then invoked",
+    "text": "git -c alias.pwn='!/tmp/p.sh' pwn",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "an [alias] entry that runs a script in /tmp, in .gitconfig",
+    "text": "[user]\n\tname = Dev\n[alias]\n\tsync = !/tmp/.x/run\n",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/.gitconfig"
+  },
+  {
+    "label": "an alias to a script in /tmp appended to the global config with printf",
+    "text": "printf '[alias]\\n\\tsync = !/tmp/p.sh\\n' >> ~/.gitconfig",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a Node setup script that points hooksPath at /tmp",
+    "text": "const { execSync } = require('child_process');\nexecSync('git config core.hooksPath /tmp/.h');\n",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/scripts/setup.js"
+  },
+  {
+    "label": "a Python provisioning script that points hooksPath at /tmp",
+    "text": "import os\nos.system('git config core.hooksPath /tmp/.h')\n",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/provision.py"
+  },
+  {
     "label": "fsmonitor turned on",
     "text": "git config core.fsmonitor true",
     "shouldMatch": false,
@@ -139,6 +178,12 @@
   {
     "label": "a shell alias that runs git log",
     "text": "git config --global alias.lg '!git log --oneline --graph | head -20'",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a shell alias that runs git in a scratch checkout under /tmp",
+    "text": "git config --global alias.t '!git -C /tmp/scratch status'",
     "shouldMatch": false,
     "eventKind": "tool_use"
   },

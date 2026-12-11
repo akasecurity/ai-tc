@@ -16,6 +16,7 @@ import {
   keysDir,
   linkTarget,
   openLocalDatabase,
+  readEffectiveSettings,
   storeTargets,
   symlinkedStorePaths,
   tightenFile,
@@ -35,6 +36,8 @@ import { HOME_OPTION, homeBase } from '../lib/args.ts';
 import type { Prompter } from '../lib/prompter.ts';
 import { terminalPrompter } from '../lib/prompter.ts';
 import { promptIdentityRules } from './allow.ts';
+import type { CoworkDeps } from './cowork.ts';
+import { ensureCoworkJob, JOB_FAILED_TEXT } from './cowork.ts';
 import { runPlugins } from './plugins.ts';
 
 // The init plugin-offer copy, built from the canonical product identity single-sourced
@@ -235,6 +238,8 @@ function existsAsNonDirectory(path: string): boolean {
 export interface InitDeps {
   // The terminal the "who you are" step asks on. Omitted, the real one.
   identityPrompter?: Prompter | undefined;
+  // The Cowork background job's collaborators. Omitted, the real machine's.
+  cowork?: CoworkDeps | undefined;
 }
 
 export async function runInit(argv: string[], deps: InitDeps = {}): Promise<void> {
@@ -333,6 +338,19 @@ export async function runInit(argv: string[], deps: InitDeps = {}): Promise<void
         : '') +
       symlinkWarnings(symlinked),
   );
+
+  const coworkJob = ensureCoworkJob(
+    home,
+    readEffectiveSettings(home, deps.cowork?.managed).settings.coworkImport,
+    deps.cowork,
+  );
+  if (coworkJob === 'installed') {
+    process.stdout.write(
+      '  A background Cowork import runs every 30 minutes; `aka cowork disable` turns it off.\n',
+    );
+  } else if (coworkJob === 'failed') {
+    process.stderr.write(`  ${JOB_FAILED_TEXT}\n`);
+  }
 
   await offerPluginInstall(values.yes === true);
   if (values.yes !== true)

@@ -15,7 +15,10 @@ import {
 } from '@akasecurity/persistence';
 import { bundledDetections, dataDir } from '@akasecurity/plugin-sdk';
 
+import { homeBase } from '../lib/args.ts';
 import { openUrl } from '../lib/open-url.ts';
+import type { CoworkDeps } from './cowork.ts';
+import { coworkPreRun } from './cowork.ts';
 
 const require = createRequire(import.meta.url);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -89,7 +92,7 @@ export function refreshUpdateMirror(dir: string): void {
 //    directly; no build, no node_modules.
 //  - DEV / from a checkout: resolve the @akasecurity/web-ui workspace
 //    package and `next start` (building first if needed).
-export async function runDashboard(argv: string[]): Promise<void> {
+export async function runDashboard(argv: string[], coworkDeps: CoworkDeps = {}): Promise<void> {
   const { values } = parseArgs({
     args: argv,
     // allowNegative so the documented `--no-open` flag parses (sets open=false)
@@ -133,6 +136,11 @@ export async function runDashboard(argv: string[]): Promise<void> {
   // correct — but `aka detections` threads --home through dataDir(home); if
   // dashboard ever grows the flag, this refresh must honor it too.
   refreshUpdateMirror(dataDir());
+
+  // Brings in Cowork sessions recorded since the last run while the server
+  // starts; the pages read the store per request, so the launch does not wait
+  // on it. A failure is logged.
+  void coworkPreRun(homeBase(undefined), coworkDeps).catch(() => undefined);
 
   // Bundled standalone server ships under <package>/web-ui/ (dist/ is one level
   // under the package root). Next's monorepo standalone keeps the app nested

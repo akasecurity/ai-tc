@@ -15,6 +15,7 @@ import { WidgetEmpty, WidgetError } from '../shared/widget-state.tsx';
 import { SessionStatusBadge } from './atoms.tsx';
 import type { BuildActivityLinkHref } from './AuditTimelineView.tsx';
 import { CompactSessionDetail, type SessionTranscript } from './CompactSessionDetail.tsx';
+import { CoworkGrantsSummary } from './CoworkGrantsSummary.tsx';
 import { HARNESS_KIND } from './meta.ts';
 import {
   CostByModel,
@@ -44,7 +45,7 @@ function AuditRecord(props: RecordProps) {
         </div>
         <RecordedEvents raw={rawOpen} {...props} />
       </div>
-      <Footer>
+      <Footer harness={props.session.harness}>
         <Button
           variant="link"
           tone="primary"
@@ -135,6 +136,10 @@ function DetailBody({
           locale={locale}
         />
       </div>
+
+      {session.coworkGrants && (
+        <CoworkGrantsSummary grants={session.coworkGrants} locale={locale} />
+      )}
 
       <TokenBand session={session} tokenReport={tokenReport} toolHref={toolHref} locale={locale} />
       <CostByModel tokenReport={tokenReport} />

@@ -1,5 +1,5 @@
 'use client';
-import type { ActivitySession, SessionTokenReport } from '@akasecurity/schema';
+import { type ActivitySession, HARNESS, type SessionTokenReport } from '@akasecurity/schema';
 import { Button, cn } from '@akasecurity/ui-kit';
 import type { ReactNode } from 'react';
 
@@ -313,11 +313,21 @@ export function RecordedEvents({ raw, session, locale, linkHref }: RecordProps &
   );
 }
 
-export function Footer({ children }: { children?: ReactNode }) {
+export function Footer({
+  harness,
+  children,
+}: {
+  harness: ActivitySession['harness'];
+  children?: ReactNode;
+}) {
   return (
     <div className="flex shrink-0 items-center gap-2 border-t border-border px-5 py-2.5 text-xs text-text-3">
       <TerminalIcon aria-hidden focusable={false} className="size-3.5" />
-      <span className="font-mono">Source: ~/.claude/audit.log</span>
+      <span className="font-mono">
+        {harness === HARNESS.ClaudeDesktop
+          ? "Imported from Claude Desktop's session files"
+          : 'Source: ~/.claude/audit.log'}
+      </span>
       {children}
     </div>
   );

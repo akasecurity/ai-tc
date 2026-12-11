@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -329,7 +330,8 @@ describe('installBackgroundSync under a per-shell node symlink', () => {
   // directory of symlinks into the real install, and that directory is
   // deleted when the shell exits.
   function fnmLayout() {
-    dir = mkdtempSync(join(tmpdir(), 'aka-bg-sync-'));
+    // Resolved, so a temp dir under a symlink (macOS /var) is not resolved again below.
+    dir = realpathSync(mkdtempSync(join(tmpdir(), 'aka-bg-sync-')));
     const realBin = join(dir, 'fnm', 'node-versions', 'v24.0.0', 'installation', 'bin');
     const realCli = join(dir, 'lib', 'aka', 'dist');
     const multishell = join(dir, 'fnm_multishells', '12345_1700000000', 'bin');

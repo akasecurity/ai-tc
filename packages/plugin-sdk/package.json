@@ -12,7 +12,8 @@
     "./bare-command": "./src/bare-command.ts",
     "./vault-glue": "./src/vault-glue.ts",
     "./browser": "./src/mask.ts",
-    "./account": "./src/account/index.ts"
+    "./account": "./src/account/index.ts",
+    "./claude-transcript": "./src/history/claude-transcript.ts"
   },
   "scripts": {
     "gen:bundled-packs": "node scripts/gen-bundled-packs.mjs",

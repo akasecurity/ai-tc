@@ -26,6 +26,7 @@ function config(dataDir: string): PluginConfig {
       vaultInlineReveal: 'masked',
       redactFallback: 'warn',
       bodyRetention: { enabled: false, retainDays: 30 },
+      coworkImport: 'on',
     },
     dataDir,
     dbPath: join(dataDir, 'aka.db'),
@@ -39,7 +40,7 @@ function transcript(
   cwd: string,
   command: string,
   turn = 1,
-  opts: { issued?: string; done?: string; isError?: boolean } = {},
+  opts: { issued?: string; done?: string; isError?: boolean; tool?: string } = {},
 ): string {
   const n = String(turn);
   const usage = { input_tokens: 100, output_tokens: 50 };
@@ -61,7 +62,9 @@ function transcript(
         id: `msg_${n}`,
         model: 'claude-sonnet-4-5-20250929',
         usage,
-        content: [{ type: 'tool_use', id: `toolu_${n}`, name: 'Bash', input: { command } }],
+        content: [
+          { type: 'tool_use', id: `toolu_${n}`, name: opts.tool ?? 'Bash', input: { command } },
+        ],
       },
     },
     {
@@ -85,6 +88,18 @@ function transcript(
     .map((line) => JSON.stringify({ ...base, ...line }))
     .join('\n')
     .concat('\n');
+}
+
+function toolCallTargets(dataDir: string): unknown[] {
+  const db = new DatabaseSync(join(dataDir, 'aka.db'), { readOnly: true });
+  try {
+    const rows = db
+      .prepare("SELECT attributes FROM audit_events WHERE event_type = 'tool_call' ORDER BY id")
+      .all() as { attributes: string }[];
+    return rows.map((r) => (JSON.parse(r.attributes) as { target?: unknown }).target);
+  } finally {
+    db.close();
+  }
 }
 
 function commitRows(dataDir: string): { parent_id: string; attributes: string }[] {
@@ -153,6 +168,15 @@ describe('reconcileSessionTail — the commits a session made', () => {
     writeFileSync(path, transcript(workDir, 'git commit -m x', 1, { isError: true }));
     await reconcileSessionTail(config(dataDir), SESSION, path);
     expect(commitRows(dataDir)).toEqual([]);
+  });
+
+  it('treats a workspace bash call as an ordinary tool: no commit, its whole input as target', async () => {
+    const path = join(workDir, 'transcript.jsonl');
+    const command = 'git commit -m "add retries"';
+    writeFileSync(path, transcript(workDir, command, 1, { tool: 'mcp__workspace__bash' }));
+    await reconcileSessionTail(config(dataDir), SESSION, path);
+    expect(commitRows(dataDir)).toEqual([]);
+    expect(toolCallTargets(dataDir)).toEqual([JSON.stringify({ command })]);
   });
 
   it('records nothing for a git command that makes no commit', async () => {

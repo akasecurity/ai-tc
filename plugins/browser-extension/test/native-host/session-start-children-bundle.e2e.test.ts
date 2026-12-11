@@ -37,6 +37,7 @@ import { managedSettingsPaths, readManagedSettings } from '@akasecurity/persiste
 import * as pluginRuntime from '@akasecurity/plugin-runtime';
 import {
   CONTENT_RETENTION_SCRIPT_NAME,
+  COWORK_IMPORT_SCRIPT_NAME,
   HISTORY_SYNC_SCRIPT_NAME,
   SYNC_SCRIPT_NAME,
 } from '@akasecurity/plugin-runtime';
@@ -56,10 +57,21 @@ const HOST_DIR = join(PACKAGE_ROOT, 'native-host');
 // package's 20s testTimeout so a real failure stays readable.
 const RUN_TIMEOUT_MS = 10_000;
 
-/** Every filename plugin-runtime exports under a `*_SCRIPT_NAME` name, sorted. */
+/**
+ * Claude Code's own children, which this plugin neither spawns nor ships:
+ * `cowork-import.js` is started by the Claude Code hooks, not by the shared
+ * runtime.
+ */
+const CLAUDE_CODE_ONLY: readonly string[] = [COWORK_IMPORT_SCRIPT_NAME];
+
+/**
+ * Every filename plugin-runtime exports under a `*_SCRIPT_NAME` name, less
+ * Claude Code's own, sorted.
+ */
 const CHILD_SCRIPTS: readonly string[] = Object.entries(pluginRuntime)
   .filter(([name, value]) => name.endsWith('_SCRIPT_NAME') && typeof value === 'string')
   .map(([, value]) => value as string)
+  .filter((value) => !CLAUDE_CODE_ONLY.includes(value))
   .sort();
 
 /** The tsup entry key that emits `name`: tsup names each output after its key. */

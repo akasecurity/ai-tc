@@ -66,6 +66,7 @@ async function wholeSession(org: string): Promise<Transcript> {
       claudeConfigDir: undefined,
       handleSessionStart,
       triggerReconcile: () => undefined,
+      triggerCoworkImport: () => undefined,
       emit: () => Promise.resolve(),
       now: () => ms(0),
     },

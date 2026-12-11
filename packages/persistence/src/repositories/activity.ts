@@ -21,6 +21,8 @@ import {
   ACTIVITY_SPARKLINE_MAX_SESSIONS,
   ActivityLink,
   buildTokenReports,
+  COWORK_GRANTS_ATTRIBUTE,
+  CoworkGrants,
   defaultCostModel,
   epochMillisToIso,
   eventSeverity,
@@ -160,6 +162,14 @@ function safeParseStringArray(raw: string | null): string[] {
   return Array.isArray(parsed) ? (parsed as string[]) : [];
 }
 
+// A session root's stored Cowork grants, or undefined when absent or not a
+// valid CoworkGrants (a malformed attribute never fails the read).
+function parseCoworkGrants(raw: string | null): CoworkGrants | undefined {
+  if (!raw) return undefined;
+  const parsed = CoworkGrants.safeParse(safeJson<unknown>(raw, null));
+  return parsed.success ? parsed.data : undefined;
+}
+
 // What a session root with no stored `harness` attribute reads as. Named once
 // because three places spell it — this validator and the two SQL coalesces
 // below — and a disagreement is silent: the filter would match rows the view
@@ -228,6 +238,13 @@ function resolveLifecycle(
   }
   return { status: 'completed', endedAtMs: lastActivityMs };
 }
+
+// A session root's stored title: its `content`, else the title of the Cowork
+// session it was imported from, which stays in the grants and is never copied
+// onto the root's own attributes.
+const SESSION_TITLE = `coalesce(nullif(content, ''),
+  CASE WHEN json_type(attributes, '$.${COWORK_GRANTS_ATTRIBUTE}.title') = 'text'
+       THEN json_extract(attributes, '$.${COWORK_GRANTS_ATTRIBUTE}.title') END)`;
 
 // A never-blank session title: the stored `content`, else the project, else the
 // repo, else a short session-id stub — so a session root written without a title
@@ -729,7 +746,7 @@ export class SqliteActivityRepository implements ActivityReadPort {
       this.db.prepare(
         `SELECT id,
                 json_extract(attributes, '$.harness') AS harness,
-                content AS title,
+                ${SESSION_TITLE} AS title,
                 json_extract(attributes, '$.project') AS project,
                 json_extract(attributes, '$.repo') AS repo,
                 json_extract(attributes, '$.branches') AS branches,
@@ -772,12 +789,13 @@ export class SqliteActivityRepository implements ActivityReadPort {
         models: string | null;
         version: string | null;
         files: string | null;
+        cowork_grants: string | null;
       }
     >(
       this.db.prepare(
         `SELECT id,
                 json_extract(attributes, '$.harness') AS harness,
-                content AS title,
+                ${SESSION_TITLE} AS title,
                 json_extract(attributes, '$.project') AS project,
                 json_extract(attributes, '$.repo') AS repo,
                 json_extract(attributes, '$.branches') AS branches,
@@ -787,6 +805,7 @@ export class SqliteActivityRepository implements ActivityReadPort {
                 json_extract(attributes, '$.models') AS models,
                 json_extract(attributes, '$.version') AS version,
                 json_extract(attributes, '$.files') AS files,
+                json_extract(attributes, '$.${COWORK_GRANTS_ATTRIBUTE}') AS cowork_grants,
                 started_at,
                 ended_at
          FROM audit_events
@@ -909,6 +928,7 @@ export class SqliteActivityRepository implements ActivityReadPort {
       costBasis: null,
     };
 
+    const coworkGrants = parseCoworkGrants(rootRow.cowork_grants);
     const session: ActivitySession = {
       ...toSummary(rootRow, rollup, this.now()),
       host: rootRow.host ?? '',
@@ -920,6 +940,7 @@ export class SqliteActivityRepository implements ActivityReadPort {
       files: safeParseStringArray(rootRow.files),
       commits,
       events,
+      ...(coworkGrants ? { coworkGrants } : {}),
     };
 
     return Promise.resolve(session);

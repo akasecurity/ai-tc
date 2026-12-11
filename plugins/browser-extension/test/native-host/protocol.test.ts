@@ -258,6 +258,7 @@ function config(tool: WebSourceTool | undefined): PluginConfig {
       vaultInlineReveal: 'masked',
       redactFallback: 'warn',
       bodyRetention: { enabled: false, retainDays: 30 },
+      coworkImport: 'on',
     },
     dataDir: dir,
     dbPath: join(dir, 'aka.db'),

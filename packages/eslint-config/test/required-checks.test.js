@@ -1224,6 +1224,27 @@ describe('the installer trust chain is wired into CI', () => {
     expect(testTask).toMatch(/"env": *\[[^\]]*"AKA_INSTALLER_ALLOW_USER_PATH"/);
   });
 
+  // The claude-code suite compares the native hook client with the shell client
+  // only where the binary is built; AKA_NATIVE_CLIENT_TEST=1 is what turns a
+  // missing binary into a failure there rather than a skipped comparison.
+  it('requires the native hook client comparison on every leg that builds the client', () => {
+    // release-plugin-claude.yml's verify job is pinned in release-plugin-claude-gates.test.js.
+    for (const [name, job] of [
+      ['ci.yml lint', jobBlock(ci, 'ci')],
+      ['ci.yml macos', jobBlock(ci, 'macos')],
+    ]) {
+      expect(job, `${name} does not build the native hook client`).toMatch(
+        /cargo build --locked --release --manifest-path native\/hook-client\/Cargo\.toml/,
+      );
+      expect(job, `${name} does not require the comparison`).toMatch(
+        /AKA_NATIVE_CLIENT_TEST: *'1'/,
+      );
+    }
+    const turbo = readFileSync(join(REPO_ROOT, 'turbo.json'), 'utf8');
+    const testTask = /^ {4}"test": \{$([\s\S]*?)^ {4}\},$/m.exec(turbo)?.[1] ?? '';
+    expect(testTask).toMatch(/"env": *\[[^\]]*"AKA_NATIVE_CLIENT_TEST"/);
+  });
+
   // The host variables the Windows installer cases need, which turbo's `strict`
   // env mode does NOT pass by default. These are `passThroughEnv` rather than
   // `env` on purpose: they describe the RUNNER, so hashing one would fork the

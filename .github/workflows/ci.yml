@@ -245,11 +245,14 @@ jobs:
       # TASK's command (`vitest run --concurrency=2`), not to turbo — the same
       # trap the no-network job documents for `--force`.
       # The claude-code suite compares the native hook client with the shell
-      # client it stands in for; without this binary those cases skip.
+      # client it stands in for. AKA_NATIVE_CLIENT_TEST=1 makes a missing binary
+      # fail that suite instead of skipping the comparison.
       - name: Build the native hook client
         run: cargo build --locked --release --manifest-path native/hook-client/Cargo.toml
 
       - name: Test
+        env:
+          AKA_NATIVE_CLIENT_TEST: '1'
         run: pnpm turbo run test --concurrency=2
 
       # Coverage is written by the step above, not by this one: every package's
@@ -577,7 +580,7 @@ jobs:
             turbo-${{ runner.os }}-
 
       # The claude-code suite compares the native hook client with the shell
-      # client it stands in for; without this binary those cases skip.
+      # client it stands in for; see the same step in the lint job.
       - name: Build the native hook client
         run: cargo build --locked --release --manifest-path native/hook-client/Cargo.toml
 
@@ -585,6 +588,8 @@ jobs:
         # --concurrency: see the Test step in the lint job. This leg runs the
         # whole workspace fan-out on a hosted macOS runner and was one of the two
         # that failed on rotating unrelated files.
+        env:
+          AKA_NATIVE_CLIENT_TEST: '1'
         run: pnpm turbo run test --continue --concurrency=2
 
       - name: Save Turbo cache

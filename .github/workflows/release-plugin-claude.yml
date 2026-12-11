@@ -71,11 +71,19 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      # The claude-code suite compares the native hook client this release ships
+      # with the shell client; AKA_NATIVE_CLIENT_TEST=1 fails it if the binary
+      # is missing rather than skipping the comparison.
+      - name: Build the native hook client
+        run: cargo build --locked --release --manifest-path native/hook-client/Cargo.toml
+
       # --concurrency: see the Test step in ci.yml's lint job. Bounded here for
       # the same reason, and spelled on the turbo call rather than through
       # `pnpm test` — `pnpm test -- --concurrency=2` would forward the flag to
       # each TASK's own command (`vitest run --concurrency=2`), not to turbo.
       - name: Test
+        env:
+          AKA_NATIVE_CLIENT_TEST: '1'
         run: pnpm turbo run test --concurrency=2
 
   # The native hook client, one binary per platform the plugin ships it for. Each

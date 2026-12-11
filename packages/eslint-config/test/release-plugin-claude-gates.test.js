@@ -207,3 +207,20 @@ describe('the release reads no credential but its own token', () => {
     }
   });
 });
+
+describe('the release verifies the native hook client it ships', () => {
+  // Without the binary the claude-code suite's comparison of the native client
+  // with the shell client would skip; AKA_NATIVE_CLIENT_TEST=1 turns that into
+  // a failure, so the build has to come before the suite.
+  it('builds the client before the suite and requires the comparison', () => {
+    const job = jobBlock(readWorkflow(), 'verify');
+    const build = job.indexOf(
+      'cargo build --locked --release --manifest-path native/hook-client/Cargo.toml',
+    );
+    const test = job.indexOf('pnpm turbo run test');
+    expect(build, 'verify does not build the native hook client').toBeGreaterThanOrEqual(0);
+    expect(test, 'verify does not run the suite').toBeGreaterThanOrEqual(0);
+    expect(build).toBeLessThan(test);
+    expect(job).toMatch(/AKA_NATIVE_CLIENT_TEST: *'1'/);
+  });
+});

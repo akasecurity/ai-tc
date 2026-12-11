@@ -82,6 +82,9 @@
     // env it is told about, so without this line a run WITH the variable set
     // hash-matches a cached run without it and replays a green in which those
     // cases skipped. Undeclared, the variable would silently buy nothing.
+    // AKA_NATIVE_CLIENT_TEST is the same kind of switch: set by the legs that
+    // build native/hook-client first, it makes the claude-code suite fail when
+    // the binary is missing instead of skipping the comparison with it.
     // `passThroughEnv` reaches the task WITHOUT entering the hash, which is the
     // right side of that line for an ambient platform fact: every name below
     // describes the RUNNER, so hashing one would fork the cache per machine
@@ -114,7 +117,7 @@
     //                           AKA_INSTALL_DIR is unset.
     "test": {
       "dependsOn": ["build", "^build", "^typecheck"],
-      "env": ["AKA_INSTALLER_ALLOW_USER_PATH"],
+      "env": ["AKA_INSTALLER_ALLOW_USER_PATH", "AKA_NATIVE_CLIENT_TEST"],
       "passThroughEnv": [
         "TEMP",
         "TMP",

@@ -49,6 +49,11 @@ describe('the native client forwarded variables', () => {
   });
 });
 
+// Set by the CI legs that build the crate before this suite, so that a missing
+// binary fails there instead of skipping the comparison.
+// eslint-disable-next-line n/no-process-env -- whether this run is required to compare the built client
+const NATIVE_REQUIRED = process.env.AKA_NATIVE_CLIENT_TEST === '1';
+
 const PERL_USABLE =
   process.platform !== 'win32' &&
   spawnSync('sh', ['-c', 'command -v perl >/dev/null 2>&1 && perl -e "use Socket"']).status === 0;
@@ -66,6 +71,12 @@ interface Outcome {
 }
 
 type Mode = 'native' | 'shell';
+
+describe('the native client build', () => {
+  it.runIf(NATIVE_REQUIRED)('is there when the run is required to compare it', () => {
+    expect(existsSync(BINARY), `${BINARY} is not built`).toBe(true);
+  });
+});
 
 /**
  * A stand-in server on `socketPath`, in a process of its own: it counts the

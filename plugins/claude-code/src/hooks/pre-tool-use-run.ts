@@ -40,7 +40,7 @@ import {
   MCP_OUTPUT_SESSION_MARKER,
   mcpOutputSessionField,
 } from './decoded-content.ts';
-import { callScanBudgetSpent, HOOK_SCAN_DEADLINE_MS, largeInputBound } from './large-input.ts';
+import { HOOK_SCAN_DEADLINE_MS, largeInputBound } from './large-input.ts';
 import { handleSubagentSpawn } from './model-guard.ts';
 import { replaceAtPath, stringAtPath } from './paths.ts';
 import type { PointerDenyField, PointerField } from './pointer-substitution.ts';
@@ -96,7 +96,10 @@ export interface PreToolUseRunOptions {
    * detections it let through in a note). Never throws into the run.
    */
   onScanned?: (scanned: readonly ScannedField[], vaulted: PointersByText) => void;
-  /** The large-input scan deadline; measured from the process's start when omitted. */
+  /**
+   * The call's one scan deadline: the large-input bound and the Bash payload
+   * loop both stop on it. Measured from the process's start when omitted.
+   */
   scanDeadline?: ScanDeadline;
 }
 
@@ -110,7 +113,10 @@ export async function runPreToolUse(
   emit: (output: HookOutput) => Promise<void>,
   options: PreToolUseRunOptions,
 ): Promise<PreToolUseRun> {
-  const callStartedAt = performance.now();
+  const scanDeadline = options.scanDeadline ?? {
+    at: HOOK_SCAN_DEADLINE_MS,
+    now: () => performance.now(),
+  };
   const toolName = getString(input, 'tool_name') ?? '';
   const sessionId = getString(input, 'session_id');
 
@@ -332,9 +338,7 @@ export async function runPreToolUse(
   const remote = isRemoteControlSession();
   const runtime = createPluginRuntime(gateway, config.settings, {
     dataDir: config.dataDir,
-    largeInput: options.scanDeadline
-      ? largeInputBound(options.scanDeadline.at, options.scanDeadline.now)
-      : largeInputBound(HOOK_SCAN_DEADLINE_MS),
+    largeInput: largeInputBound(scanDeadline.at, scanDeadline.now),
     blockRules: remote ? new Set([PROTECTED_PATH_RULE_ID]) : undefined,
   });
 
@@ -387,7 +391,7 @@ export async function runPreToolUse(
     // rules, and a payload scan that did not finish refuses the call.
     let regionsOk = bashPayloads.length > 0;
     for (const payload of bashPayloads) {
-      if (callScanBudgetSpent(callStartedAt)) {
+      if (scanDeadline.now() > scanDeadline.at) {
         regionsOk = false;
         break;
       }

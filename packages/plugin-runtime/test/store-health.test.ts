@@ -17,11 +17,12 @@ import { DatabaseSync } from 'node:sqlite';
 
 import {
   dataDir as dataDirOf,
+  LiveStoreRefusedError,
   StoreAheadOfBuildError,
   writeControlPlaneCredential,
 } from '@akasecurity/persistence';
 import type { PluginConfig } from '@akasecurity/plugin-sdk';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { removeTree } from '../../../test/helpers/remove-tree.ts';
 import { governanceApplies } from '../src/governance-scope.ts';
@@ -686,6 +687,17 @@ describe('claimStoreDegradedWarning', () => {
     const corrupt = new Error('file is not a database');
     expect(claimStoreDegradedWarning(claimDir, 'sess-1', corrupt)).toBe(true);
     expect(claimStoreDegradedWarning(claimDir, 'sess-1', corrupt)).toBe(false);
+  });
+
+  it('keeps a live-store refusal off stdout: stderr only, and no claim spent', () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const refused = new LiveStoreRefusedError('This is a development build of AKA');
+    expect(claimStoreDegradedWarning(claimDir, 'sess-3', refused)).toBe(false);
+    expect(stderr.mock.calls.map((c) => String(c[0])).join('')).toBe(
+      'aka: This is a development build of AKA\n',
+    );
+    stderr.mockRestore();
+    expect(claimStoreDegradedWarning(claimDir, 'sess-3', new Error('corrupt'))).toBe(true);
   });
 
   it('spends the claim once for a store written by a newer build', () => {

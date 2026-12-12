@@ -19,7 +19,7 @@ import { reuseScanners } from '@akasecurity/plugin-sdk';
 import { version as PLUGIN_VERSION } from '../package.json';
 import { hasPendingCalls } from './credentials/session-credentials.ts';
 import { createTranscriptSweeper } from './credentials/transcript-restore.ts';
-import { postToolUseHandler, preToolUseHandler } from './hooks/hook-server/handlers.ts';
+import { declinedOnArrival, hookServerHandlers } from './hooks/hook-server/handlers.ts';
 import { linkNativeClient, removeNativeClientLink } from './hooks/hook-server/native-link.ts';
 import {
   logPath,
@@ -30,7 +30,6 @@ import {
   startLockPath,
 } from './hooks/hook-server/paths.ts';
 import { scrubPresenceOnlyEnv } from './hooks/hook-server/request-env.ts';
-import type { HookHandler } from './hooks/hook-server/server.ts';
 import { startHookServer } from './hooks/hook-server/server.ts';
 import { countFailOpen } from './hooks/shared.ts';
 import { dropHeldGateway, reuseGateways } from './hooks/store-health.ts';
@@ -107,13 +106,11 @@ try {
   // Rewrites credential values this process injected back to their handles in
   // the session transcripts, while the values are still in memory.
   const sweeper = createTranscriptSweeper();
-  const handlers = new Map<string, HookHandler>([
-    ['pre-tool-use', preToolUseHandler(log, sweeper)],
-    ['post-tool-use', postToolUseHandler(log, sweeper)],
-  ]);
+  const handlers = hookServerHandlers(log, sweeper);
   const running = await startHookServer({
     socketPath: socketPath(home, PLUGIN_VERSION),
     handlers,
+    declinesOnArrival: declinedOnArrival,
     idleMs: IDLE_MS,
     holdOpen: hasPendingCalls,
     maxAgeMs: MAX_AGE_MS,

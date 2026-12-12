@@ -98,7 +98,7 @@ export interface PreToolUseRunOptions {
   onScanned?: (scanned: readonly ScannedField[], vaulted: PointersByText) => void;
   /**
    * The call's one scan deadline: the large-input bound and the Bash payload
-   * loop both stop on it. Measured from the process's start when omitted.
+   * loop both stop on it. Measured from this call's start when omitted.
    */
   scanDeadline?: ScanDeadline;
 }

@@ -16,5 +16,6 @@
   "command-risk/recon-then-egress": "Recon with egress",
   "command-risk/offensive-security-tool": "Offensive security tool",
   "command-risk/sql-log-webshell": "SQL write of a web script",
-  "command-risk/secret-env-into-egress": "Secret env sent out"
+  "command-risk/secret-env-into-egress": "Secret env sent out",
+  "command-risk/process-secret-read": "Process or cluster secret read"
 }

@@ -22,6 +22,7 @@
     "recon-then-egress",
     "offensive-security-tool",
     "sql-log-webshell",
-    "secret-env-into-egress"
+    "secret-env-into-egress",
+    "process-secret-read"
   ]
 }

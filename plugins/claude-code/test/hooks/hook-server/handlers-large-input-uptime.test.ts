@@ -2,12 +2,15 @@
 // that has been up for longer than HOOK_SCAN_DEADLINE_MS: the call's deadline
 // is counted from the call, so the input is scanned rather than refused.
 //
-// The large-input bound also carries the SDK's per-scan budgets, which run on
-// real timers in the scan worker. They are raised here so the outcome rests on
-// the call's deadline alone, not on how fast this machine scans the fixture.
+// The large-input bound also carries the SDK's per-scan budgets: wall-clock
+// timers on the calling thread, clipped to the call's deadline. They are raised
+// here so the worker-start phase and the scan phase each get the full per-call
+// deadline (up to two HOOK_SCAN_DEADLINE_MS phases, about 12 s) instead of the
+// 2 s default. That widens the margin a loaded machine has; it does not remove
+// the dependence on how fast the machine scans the fixture.
 // They live in their own file because a module mock applies to every case in
 // the file, and the neighboring cases keep the real budgets.
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -45,7 +48,6 @@ describe('the pre-tool-use hook server handler on a large tool input', () => {
     proj = join(home, 'proj');
     mkdirSync(proj, { recursive: true });
     mkdirSync(join(home, 'Documents'), { recursive: true });
-    writeFileSync(join(home, 'Documents', 'a.txt'), 'x');
     vi.stubEnv('HOME', home);
     vi.stubEnv('USERPROFILE', home);
     for (const name of FORWARDED_ENV) vi.stubEnv(name, '');
@@ -92,6 +94,7 @@ describe('the pre-tool-use hook server handler on a large tool input', () => {
     } finally {
       uptime.mockRestore();
     }
+    if (out === null) throw new Error('the handler declined the request');
     // Scanned: the answer names what the content carries, not a refusal to scan it.
     expect(out).not.toContain('too large');
     expect(out).toContain('secrets/aws-access-key');

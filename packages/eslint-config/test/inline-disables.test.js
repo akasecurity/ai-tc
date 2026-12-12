@@ -113,6 +113,9 @@ const EXPECTED_INLINE_DISABLES = {
   'plugins/claude-code/test/e2e/scan-worker-bundle.e2e.test.ts': [ENV_RULE],
   'plugins/claude-code/test/helpers/run-hook.ts': [ENV_RULE],
   'plugins/claude-code/test/journey/harness.ts': [ENV_RULE],
+  // Reads AKA_NATIVE_CLIENT_TEST, which the CI legs that build the native hook
+  // client set so that a missing binary fails the comparison instead of skipping it.
+  'plugins/claude-code/test/hooks/hook-server/native-client.test.ts': [ENV_RULE],
   'plugins/claude-code/test/provenance.test.ts': [ENV_RULE],
   'plugins/claude-code/test/remediation/entry-posture-close-fault.test.ts': [ENV_RULE],
   'plugins/codex/test/e2e/scan-worker-bundle.e2e.test.ts': [ENV_RULE],

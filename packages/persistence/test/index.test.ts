@@ -6,6 +6,7 @@ import * as barrel from '../src/index.ts';
 // change during internal restructuring. Type-only exports are invisible at
 // runtime; this snapshot pins the value exports.
 const PUBLIC_VALUE_EXPORTS = [
+  'ALLOW_LIVE_STORE_ENV',
   'ATTACHED_CAPTURE_SETTINGS_FILENAME',
   'ATTACHED_CONFIG_INVENTORY_FILENAME',
   'ATTACHED_CONFIG_INVENTORY_STATE_FILENAME',
@@ -41,6 +42,7 @@ const PUBLIC_VALUE_EXPORTS = [
   'HOME_DATA_DIRS',
   'KeyUnclaimableError',
   'KeychainKeyProvider',
+  'LiveStoreRefusedError',
   'MAX_EGRESS_CALL_SITES_PER_PROJECT',
   'MOD_POLICY_SNAPSHOT_FILENAME',
   'ManagedFieldError',
@@ -147,12 +149,14 @@ const PUBLIC_VALUE_EXPORTS = [
   'isForwardPaused',
   'isHistorySyncLeaseLive',
   'isParseableBinaryVersion',
+  'isReleaseBuild',
   'isSafeEndpoint',
   'isScopedAttachment',
   'keyStateOf',
   'keyedCaptureWireId',
   'keysDir',
   'linkTarget',
+  'liveStoreRefusal',
   'llmCallId',
   'loadOrCreateCaptureIdKey',
   'loadOrCreateFingerprintKey',

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { releaseBuildDefine } from '@akasecurity/persistence/release-build-define';
 import { defineConfig } from 'tsup';
 
 // Same fix as plugins/codex/tsup.config.ts and plugins/claude-code/tsup.config.ts:
@@ -61,6 +62,9 @@ export default defineConfig({
   splitting: false,
   // The native host ships as a self-contained script — the OS invokes it
   // directly with no node_modules alongside it, same story as the hook scripts.
+  // A release workflow builds with AKA_RELEASE_BUILD=1, which marks the bundle
+  // as a release; any other build refuses to open the live store.
+  define: releaseBuildDefine(),
   noExternal: [/^@akasecurity\//, 'zod'],
   onSuccess: async () => {
     normalizeSqliteSpecifier('native-host');

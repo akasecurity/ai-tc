@@ -7,7 +7,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { cliRecordedBy, isSea, reinvokeArgv } from '@akasecurity/local-ops';
-import { openLocalDatabase } from '@akasecurity/persistence';
+import {
+  ALLOW_LIVE_STORE_ENV,
+  isReleaseBuild,
+  liveStoreRefusal,
+  openLocalDatabase,
+} from '@akasecurity/persistence';
 import { bundledDetections, dataDir } from '@akasecurity/plugin-sdk';
 
 import { homeBase } from '../lib/args.ts';
@@ -95,6 +100,14 @@ export async function runDashboard(argv: string[], coworkDeps: CoworkDeps = {}):
     options: { port: { type: 'string' }, open: { type: 'boolean' } },
     allowNegative: true,
   });
+  // A development build serves only a store outside the account's real home;
+  // stop here rather than launch a server whose every page would be refused.
+  const refusal = liveStoreRefusal(dataDir());
+  if (refusal !== null) {
+    process.stderr.write(`aka dashboard: ${refusal}\n`);
+    process.exitCode = 1;
+    return;
+  }
   const port = values.port ?? '4319';
   const shouldOpen = values.open !== false;
   // The browser URL is a dial name, not a bind address, so it deliberately does
@@ -180,6 +193,19 @@ export async function runDashboard(argv: string[], coworkDeps: CoworkDeps = {}):
   });
 }
 
+// The variables the standalone server is started with: PORT/HOSTNAME tell Next's
+// standalone server where to bind (its only port input). The bundled web-ui is
+// built by Next rather than this CLI's bundler, so it carries no release marker
+// of its own; a release CLI passes AKA_ALLOW_LIVE_STORE=1 so the server it
+// launches opens the same store this CLI may open.
+export function dashboardServerEnv(port: string): Record<string, string> {
+  return {
+    PORT: port,
+    HOSTNAME: BIND_HOST,
+    ...(isReleaseBuild() ? { [ALLOW_LIVE_STORE_ENV]: '1' } : {}),
+  };
+}
+
 // Run the prebuilt Next standalone server (a plain Node server that reads PORT
 // from the environment). A SEA binary cannot spawn `server.js` as a script — it
 // would re-run the embedded CLI main — so route through the hidden
@@ -196,10 +222,9 @@ function launchStandalone(serverJs: string, port: string, shouldOpen: boolean, u
   const child = spawn(reinvoke.command, reinvoke.args, {
     cwd: dirname(serverJs),
     stdio: ['inherit', 'pipe', 'inherit'],
-    // Inherit the parent env so the child server sees PATH etc.; PORT/HOSTNAME tell
-    // Next's standalone server where to bind (its only port input).
+    // Inherit the parent env so the child server sees PATH etc.
     // eslint-disable-next-line n/no-process-env
-    env: { ...process.env, PORT: port, HOSTNAME: BIND_HOST },
+    env: { ...process.env, ...dashboardServerEnv(port) },
   });
   onReadyOpen(child, shouldOpen, url, `Starting the AKA dashboard at ${url}\n`);
 }

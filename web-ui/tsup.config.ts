@@ -1,3 +1,4 @@
+import { releaseBuildDefine } from '@akasecurity/persistence/release-build-define';
 import { defineConfig } from 'tsup';
 
 // The dashboard's ReDoS-bounding scan worker, built as one self-contained file.
@@ -27,5 +28,8 @@ export default defineConfig({
   outDir: 'dist',
   splitting: false,
   clean: true,
+  // A release workflow builds with AKA_RELEASE_BUILD=1, which marks the bundle
+  // as a release; any other build refuses to open the live store.
+  define: releaseBuildDefine(),
   noExternal: [/^@akasecurity\//, 'zod'],
 });

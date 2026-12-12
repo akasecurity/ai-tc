@@ -16,6 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { LARGE_INPUT_THRESHOLD_CHARS } from '@akasecurity/plugin-sdk';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { removeTree } from '../../../../../test/helpers/remove-tree.ts';
@@ -99,6 +100,9 @@ function runClient(options: {
   env?: Record<string, string | undefined>;
   path?: string;
   cwd?: string;
+  hook?: string;
+  /** Arguments after the hook name, as the native client passes when it hands a call back. */
+  args?: string[];
 }): Promise<Outcome> {
   return new Promise((resolve, reject) => {
     const env: Record<string, string> = {
@@ -109,7 +113,12 @@ function runClient(options: {
     for (const [key, value] of Object.entries(options.env ?? {})) {
       if (value !== undefined) env[key] = value;
     }
-    const child = spawn(options.shell, [join(scripts, 'hook-client.sh'), 'pre-tool-use'], {
+    const argv = [
+      join(scripts, 'hook-client.sh'),
+      options.hook ?? 'pre-tool-use',
+      ...(options.args ?? []),
+    ];
+    const child = spawn(options.shell, argv, {
       env,
       cwd: options.cwd ?? tmpdir(),
       stdio: ['pipe', 'pipe', 'ignore'],
@@ -382,14 +391,14 @@ describeServer.each(SHELLS)('the hook client under %s with a server', (shell) =>
     for (const home of homes.splice(0)) removeTree(home);
   });
 
-  async function serve(handler: HookHandler): Promise<string> {
+  async function serve(handler: HookHandler, hook = 'pre-tool-use'): Promise<string> {
     const home = mkdtempSync(join(tmpdir(), 'aka-hc-srv-'));
     homes.push(home);
     const dir = join(home, '.aka', 'run');
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const running = await startHookServer({
       socketPath: join(dir, `hook-${VERSION}.sock`),
-      handlers: new Map([['pre-tool-use', handler]]),
+      handlers: new Map([[hook, handler]]),
       idleMs: 60_000,
       maxAgeMs: 60_000,
       handlerTimeoutMs: 5_000,
@@ -477,6 +486,49 @@ describeServer.each(SHELLS)('the hook client under %s with a server', (shell) =>
     expect(readNodeLog()).not.toContain('--daemonize');
   });
 
+  it('runs the node hook for a prompt payload at the large-input threshold, without asking the server', async () => {
+    resetNodeLog();
+    const seen: number[] = [];
+    const home = await serve((request) => {
+      seen.push(request.payload.length);
+      return Promise.resolve('served');
+    }, 'user-prompt-submit');
+    // Padded to an exact byte count; the payload's own length can only be at
+    // least the prompt's, so every prompt the bounded scan would take is here.
+    const sized = (bytes: number): string => {
+      const head = '{"prompt":"';
+      return `${head}${'p'.repeat(bytes - head.length - 2)}"}`;
+    };
+    const large = sized(LARGE_INPUT_THRESHOLD_CHARS);
+    const out = await runClient({ shell, home, payload: large, hook: 'user-prompt-submit' });
+    expect(out.stdout).toBe(`NODE:${large}`);
+    expect(seen).toEqual([]);
+    const under = sized(LARGE_INPUT_THRESHOLD_CHARS - 1);
+    const served = await runClient({ shell, home, payload: under, hook: 'user-prompt-submit' });
+    expect(served.stdout).toBe('served');
+    expect(seen).toEqual([LARGE_INPUT_THRESHOLD_CHARS - 1]);
+    // A tool call of the same size still goes to the server, which supplies credentials.
+    const tool = await serve(() => Promise.resolve('tool served'));
+    expect((await runClient({ shell, home: tool, payload: large })).stdout).toBe('tool served');
+  });
+  it.each(['declined', 'unanswered'])(
+    'does not send a call the native client hands back as %s to the server again',
+    async (outcome) => {
+      resetNodeLog();
+      let calls = 0;
+      const home = await serve(() => {
+        calls += 1;
+        return Promise.resolve('{"unused":true}');
+      });
+      const out = await runClient({ shell, home, payload: '{"a":1}', args: [outcome] });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(out).toEqual({ stdout: 'NODE:{"a":1}', code: 0 });
+      expect(calls).toBe(0);
+      // The server answers the start-up probe, so none is started beside it.
+      expect(readNodeLog()).not.toContain('--daemonize');
+    },
+  );
+
   it('runs the node hook and tries to start a server when the socket is dead', async () => {
     resetNodeLog();
     const home = mkdtempSync(join(tmpdir(), 'aka-hc-dead-'));
@@ -508,13 +560,89 @@ describeServer.each(SHELLS)('the hook client under %s with a server', (shell) =>
   });
 });
 
+describeUnix.each(SHELLS)('the hook client under %s with a native client linked', (shell) => {
+  const homes: string[] = [];
+  afterEach(() => {
+    for (const home of homes.splice(0)) removeTree(home);
+  });
+  // A stand-in native client that prints the arguments it was given, then its stdin.
+  const homeWithLink = (link: 'executable' | 'not-executable' | 'dangling' | 'none'): string => {
+    const home = mkdtempSync(join(tmpdir(), 'aka-hc-nat-'));
+    homes.push(home);
+    const run = join(home, '.aka', 'run');
+    mkdirSync(run, { recursive: true, mode: 0o700 });
+    const path = join(run, `hook-client-${VERSION}`);
+    if (link === 'dangling') {
+      symlinkSync(join(home, 'gone', 'hook-client'), path);
+    } else if (link !== 'none') {
+      writeFileSync(path, '#!/bin/sh\nprintf \'NATIVE:%s|%s|%s|\' "$1" "$2" "$3"\ncat\n', {
+        mode: link === 'executable' ? 0o755 : 0o644,
+      });
+    }
+    return home;
+  };
+
+  it('hands the call to the native client with the hook, the script folder and the socket', async () => {
+    resetNodeLog();
+    const home = homeWithLink('executable');
+    const out = await runClient({ shell, home, payload: '{"a":1}\n' });
+    expect(out).toEqual({
+      stdout: `NATIVE:pre-tool-use|${scripts}|${join(home, '.aka', 'run', `hook-${VERSION}.sock`)}|{"a":1}\n`,
+      code: 0,
+    });
+    expect(readNodeLog()).toBe('');
+  });
+
+  it('hands the native client the caller locale unchanged', async () => {
+    const home = homeWithLink('none');
+    // The stand-in reads its whole input first, as the native client does; one
+    // that exits without reading it can close the pipe while the payload is
+    // still being written.
+    writeFileSync(
+      join(home, '.aka', 'run', `hook-client-${VERSION}`),
+      '#!/bin/sh\ncat >/dev/null\nprintf \'LC_ALL=%s\' "${LC_ALL-unset}"\n',
+      { mode: 0o755 },
+    );
+    const set = await runClient({ shell, home, payload: '{}', env: { LC_ALL: 'en_US.UTF-8' } });
+    expect(set.stdout).toBe('LC_ALL=en_US.UTF-8');
+    const unset = await runClient({ shell, home, payload: '{}' });
+    expect(unset.stdout).toBe('LC_ALL=unset');
+  });
+
+  it('skips the native client when AKA_NATIVE_CLIENT=0', async () => {
+    resetNodeLog();
+    const home = homeWithLink('executable');
+    const out = await runClient({ shell, home, payload: '{}', env: { AKA_NATIVE_CLIENT: '0' } });
+    expect(out.stdout).toBe('NODE:{}');
+  });
+
+  it('skips the native client when AKA_HOOK_SERVER=0', async () => {
+    resetNodeLog();
+    const home = homeWithLink('executable');
+    const out = await runClient({ shell, home, payload: '{}', env: { AKA_HOOK_SERVER: '0' } });
+    expect(out.stdout).toBe('NODE:{}');
+    expect(readNodeLog()).not.toContain('--daemonize');
+  });
+
+  it.each(['none', 'dangling', 'not-executable'] as const)(
+    'runs as before when the link is %s',
+    async (link) => {
+      resetNodeLog();
+      const home = homeWithLink(link);
+      const out = await runClient({ shell, home, payload: '{}' });
+      expect(out).toEqual({ stdout: 'NODE:{}', code: 0 });
+    },
+  );
+});
+
 describe('the generated script', () => {
   it('refuses a plugin version that could change the script', () => {
     expect(() => hookClientScript('1.0.0"; rm -rf ~; "')).toThrow('unusable plugin version');
     expect(() => hookClientScript('')).toThrow('unusable plugin version');
   });
 
-  it('names the socket for the version it was built for', () => {
+  it('names the socket and the native client link for the version it was built for', () => {
+    expect(hookClientScript('1.2.3')).toContain('$HOME/.aka/run/hook-client-1.2.3;');
     expect(hookClientScript('1.2.3')).toContain('hook-1.2.3.sock');
     expect(hookClientScript('1.2.3')).toContain('hook-1.2.3.starting');
   });

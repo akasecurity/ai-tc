@@ -91,7 +91,16 @@ export function locateSessionTranscript(
 
 // One check per gateway and session: a hook that asks twice (a turn's refusal,
 // then its capture) records one login view.
-const checked = new WeakMap<object, Map<string, HookAccount>>();
+let checked = new WeakMap<object, Map<string, HookAccount>>();
+
+/**
+ * Forgets every session checked so far. The hook server keeps one gateway open
+ * across calls, so it starts each call with this to check the session again, as
+ * a one-shot hook does.
+ */
+export function forgetAccountChecks(): void {
+  checked = new WeakMap();
+}
 
 /**
  * The account the events of this hook are stamped for, on `gateway`.

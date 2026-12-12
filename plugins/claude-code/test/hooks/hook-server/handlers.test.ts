@@ -1,19 +1,44 @@
-// The pre-tool-use handler the hook server runs, driven in-process on a real
-// store in a temp home: what it returns is what the node hook would have
-// written to stdout, and it leaves the process as it found it.
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+// The handlers the hook server runs, driven in-process on a real store in a
+// temp home: what each returns is what the node hook would have written to
+// stdout, and it leaves the process as it found it.
+import { execFileSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { applyOnboarding, openLocalDatabase } from '@akasecurity/persistence';
-import { bundledDetections, loadConfig, shippedRegexMatchers } from '@akasecurity/plugin-sdk';
+import {
+  bundledDetections,
+  LARGE_INPUT_THRESHOLD_CHARS,
+  loadConfig,
+  shippedRegexMatchers,
+} from '@akasecurity/plugin-sdk';
 import { VAULT_CONSENT_VERSION } from '@akasecurity/schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ISSUED_TWILIO_SID } from '../../../../../test/helpers/issued-secret.ts';
 import { removeTree } from '../../../../../test/helpers/remove-tree.ts';
 import { FORWARDED_ENV, REMOTE_CONTROL_ENV } from '../../../src/hooks/hook-server/forwarded-env.ts';
-import { postToolUseHandler, preToolUseHandler } from '../../../src/hooks/hook-server/handlers.ts';
+import {
+  declinedOnArrival,
+  messageDisplayHandler,
+  postToolUseHandler,
+  preToolUseHandler,
+  stopHandler,
+  userPromptSubmitHandler,
+} from '../../../src/hooks/hook-server/handlers.ts';
 import { currentValue } from '../../../src/hooks/hook-server/request-env.ts';
+import { HOOK_SCAN_DEADLINE_MS } from '../../../src/hooks/large-input.ts';
+import { ONBOARDING_NUDGE } from '../../../src/hooks/onboarding-nudge.ts';
 import { RESPONSE_SCAN_DEADLINE_MS } from '../../../src/hooks/scan-response.ts';
 import {
   closingGateways,
@@ -168,6 +193,65 @@ describe('the pre-tool-use hook server handler', () => {
     }
   });
 
+  it('scans a large tool input once the server has been up past the scan deadline', async () => {
+    const content =
+      'a long generated file line\n'.repeat(Math.ceil(LARGE_INPUT_THRESHOLD_CHARS / 20)) +
+      'AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE\n';
+    expect(content.length).toBeGreaterThanOrEqual(LARGE_INPUT_THRESHOLD_CHARS);
+    const uptime = vi.spyOn(performance, 'now').mockReturnValue(HOOK_SCAN_DEADLINE_MS * 100);
+    let out: string;
+    try {
+      out = await handle(
+        JSON.stringify({
+          tool_name: 'Write',
+          tool_input: { file_path: join(proj, 'big.env'), content },
+          session_id: 'hs-test',
+          cwd: proj,
+          hook_event_name: 'PreToolUse',
+        }),
+      );
+    } finally {
+      uptime.mockRestore();
+    }
+    // Scanned: the answer names what the content carries, not a refusal to scan it.
+    expect(out).not.toContain('too large');
+    expect(out).toContain('secrets/aws-access-key');
+  });
+
+  it('refuses a large tool input once the call has spent its own scan deadline', async () => {
+    const content = 'a long generated file line\n'.repeat(
+      Math.ceil(LARGE_INPUT_THRESHOLD_CHARS / 20),
+    );
+    expect(content.length).toBeGreaterThanOrEqual(LARGE_INPUT_THRESHOLD_CHARS);
+    // The server has long been up; the first reading is the call's start, and
+    // every later one is past that start plus the deadline.
+    const callStart = HOOK_SCAN_DEADLINE_MS * 100;
+    let readings = 0;
+    const clock = vi
+      .spyOn(performance, 'now')
+      .mockImplementation(() =>
+        readings++ === 0 ? callStart : callStart + HOOK_SCAN_DEADLINE_MS + 1,
+      );
+    let out: string;
+    try {
+      out = await handle(
+        JSON.stringify({
+          tool_name: 'Write',
+          tool_input: { file_path: join(proj, 'big.txt'), content },
+          session_id: 'hs-test',
+          cwd: proj,
+          hook_event_name: 'PreToolUse',
+        }),
+      );
+    } finally {
+      clock.mockRestore();
+    }
+    expect(JSON.parse(out)).toMatchObject({
+      hookSpecificOutput: { permissionDecision: 'deny' },
+    });
+    expect(out).toContain('too large');
+  });
+
   it('reads the response from tool_output when tool_response holds nothing scannable', async () => {
     const out = await postToolUseHandler(() => undefined)({
       hook: 'post-tool-use',
@@ -217,6 +301,168 @@ describe('the pre-tool-use hook server handler', () => {
       payload: protectedRead(),
     });
     expect(write.mock.calls.filter(([chunk]) => String(chunk).startsWith('[aka]'))).toEqual([]);
+  });
+});
+
+// The built node entries the suite's global setup compiles; each handler must
+// answer exactly what its entry prints for the same payload.
+const SCRIPTS = join(fileURLToPath(new URL('../../../', import.meta.url)), 'scripts');
+
+describe('the per-turn hook server handlers', () => {
+  let home: string;
+  let proj: string;
+
+  beforeEach(() => {
+    home = realpathSync(mkdtempSync(join(tmpdir(), 'aka-hs-turn-')));
+    proj = join(home, 'proj');
+    mkdirSync(proj, { recursive: true });
+    vi.stubEnv('HOME', home);
+    vi.stubEnv('USERPROFILE', home);
+    for (const name of FORWARDED_ENV) vi.stubEnv(name, '');
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    removeTree(home);
+  });
+
+  /** What the built node entry prints for `payload`, run as the host runs it. */
+  const nodeHook = (script: string, payload: Record<string, unknown>): string =>
+    execFileSync(process.execPath, [join(SCRIPTS, `${script}.js`)], {
+      env: { HOME: home, USERPROFILE: home },
+      input: JSON.stringify(payload),
+      encoding: 'utf8',
+    });
+
+  const prompt = (text: string, sessionId: string): Record<string, unknown> => ({
+    prompt: text,
+    session_id: sessionId,
+    cwd: proj,
+    hook_event_name: 'UserPromptSubmit',
+  });
+
+  const submit = (payload: Record<string, unknown>): Promise<string | null> =>
+    userPromptSubmitHandler(() => undefined)({
+      hook: 'user-prompt-submit',
+      cwd: proj,
+      env: {},
+      payload: JSON.stringify(payload),
+    });
+
+  it('answers a clean prompt on an uncalibrated machine with the same bytes as the node hook', async () => {
+    const served = await submit(prompt('what does this function do?', 'turn-a'));
+    expect(served).toBe(
+      nodeHook('user-prompt-submit', prompt('what does this function do?', 'turn-b')),
+    );
+    expect((JSON.parse(served ?? '') as { systemMessage: string }).systemMessage).toBe(
+      ONBOARDING_NUDGE,
+    );
+  });
+
+  it('keys the once-per-session nudge by the session the payload names, across calls', async () => {
+    expect(await submit(prompt('first', 'turn-a'))).not.toBe('');
+    expect(await submit(prompt('second', 'turn-a'))).toBe('');
+    expect(await submit(prompt('another session', 'turn-c'))).toContain('systemMessage');
+  });
+
+  it('scans a large prompt once the server has been up past the scan deadline', async () => {
+    const text = 'a long pasted log line\n'.repeat(Math.ceil(LARGE_INPUT_THRESHOLD_CHARS / 20));
+    const uptime = vi.spyOn(performance, 'now').mockReturnValue(HOOK_SCAN_DEADLINE_MS * 100);
+    let served: string | null;
+    try {
+      served = await submit(prompt(text, 'turn-large'));
+    } finally {
+      uptime.mockRestore();
+    }
+    // Scanned and clean: the answer is the once-per-session nudge, not a refusal.
+    expect((JSON.parse(served ?? '') as { systemMessage?: string }).systemMessage).toBe(
+      ONBOARDING_NUDGE,
+    );
+  });
+
+  it('blocks a prompt carrying a secret with the same bytes as the node hook', async () => {
+    const pack = bundledDetections().find((p) =>
+      p.rules.some((r) => r.id === 'secrets/twilio-key'),
+    );
+    if (pack === undefined) throw new Error('the bundled twilio rule is missing');
+    const db = openLocalDatabase(join(home, '.aka', 'data'));
+    try {
+      db.installedPacks.recordInventory(bundledDetections());
+      db.installedPacks.setPolicy(pack.namespace, pack.packId, 'block');
+    } finally {
+      db.close();
+    }
+    const text = `please deploy to this account: ${ISSUED_TWILIO_SID}`;
+    const printed = nodeHook('user-prompt-submit', prompt(text, 'turn-node'));
+    const served = await submit(prompt(text, 'turn-served'));
+    // Each capture mints its own exception reference; everything else is the same text.
+    const reference = /aka exception approve ([0-9a-f]{6}) /;
+    expect(served).toMatch(reference);
+    expect(printed).toMatch(reference);
+    const unreferenced = (out: string | null): string =>
+      (out ?? '').replace(reference, 'aka exception approve <ref> ');
+    expect(unreferenced(served)).toBe(unreferenced(printed));
+    expect(JSON.parse(served ?? '')).toMatchObject({ decision: 'block' });
+  });
+
+  it('runs Stop: prints what the node hook prints and arms the session reconcile', async () => {
+    const stop = (sessionId: string): Record<string, unknown> => ({
+      session_id: sessionId,
+      transcript_path: join(home, `${sessionId}.jsonl`),
+      cwd: proj,
+      hook_event_name: 'Stop',
+      stop_hook_active: false,
+    });
+    const served = await stopHandler(() => undefined)({
+      hook: 'stop',
+      cwd: proj,
+      env: {},
+      payload: JSON.stringify(stop('stop-served')),
+    });
+    expect(served).toBe(nodeHook('stop', stop('stop-node')));
+    expect(existsSync(join(home, '.aka', 'data', 'reconcile-last-attempt-stop-served'))).toBe(true);
+  });
+
+  it('runs MessageDisplay while the vault is off, and declines it while the vault is on', async () => {
+    const delta = {
+      session_id: 'md',
+      message_id: 'm1',
+      index: 0,
+      final: true,
+      delta: 'see [the docs](x) and `code`',
+      hook_event_name: 'MessageDisplay',
+    };
+    const display = (): Promise<string | null> =>
+      messageDisplayHandler(() => undefined)({
+        hook: 'message-display',
+        cwd: proj,
+        env: {},
+        payload: JSON.stringify(delta),
+      });
+    expect(await display()).toBe(nodeHook('message-display', delta));
+    applyOnboarding(
+      {
+        vaultConsent: { acknowledgedAt: new Date().toISOString(), version: VAULT_CONSENT_VERSION },
+      },
+      join(home, '.aka'),
+    );
+    expect(await display()).toBeNull();
+  });
+});
+
+describe('declinedOnArrival', () => {
+  const request = (hook: string, payload: string) => ({ hook, cwd: undefined, env: {}, payload });
+  const atThreshold = 'p'.repeat(LARGE_INPUT_THRESHOLD_CHARS);
+
+  it('declines a prompt payload at the large-input threshold, and takes one just under it', () => {
+    expect(declinedOnArrival(request('user-prompt-submit', atThreshold))).toBe(true);
+    expect(declinedOnArrival(request('user-prompt-submit', atThreshold.slice(1)))).toBe(false);
+  });
+
+  it('takes a tool call of any size the server accepts', () => {
+    expect(declinedOnArrival(request('pre-tool-use', atThreshold))).toBe(false);
+    expect(declinedOnArrival(request('post-tool-use', atThreshold))).toBe(false);
   });
 });
 

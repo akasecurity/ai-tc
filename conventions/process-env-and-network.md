@@ -1,6 +1,6 @@
 ### 3. `process.env` is off by default
 
-ESLint (`n/no-process-env`) forbids reading `process.env` across the workspace — a violation is a CI failure, not a warning. Thirteen places in shipped source genuinely need the host environment and opt out. Three kinds of file are out of this table's scope and carry inline disables of their own: test harnesses that spawn the real hooks, the real installer scripts, and `tools/` — repo tooling that is never shipped, where a CI gate reads the runner's own output channels. All three are inventoried by `packages/eslint-config/test/inline-disables.test.js` instead, which reads the whole tracked tree rather than only what this table calls shipped:
+ESLint (`n/no-process-env`) forbids reading `process.env` across the workspace — a violation is a CI failure, not a warning. Fifteen places in shipped source genuinely need the host environment and opt out. Three kinds of file are out of this table's scope and carry inline disables of their own: test harnesses that spawn the real hooks, the real installer scripts, and `tools/` — repo tooling that is never shipped, where a CI gate reads the runner's own output channels. All three are inventoried by `packages/eslint-config/test/inline-disables.test.js` instead, which reads the whole tracked tree rather than only what this table calls shipped:
 
 | Site                                                       | Mechanism                         | Why                                                                                     |
 | ---------------------------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------------- |
@@ -17,6 +17,8 @@ ESLint (`n/no-process-env`) forbids reading `process.env` across the workspace �
 | `plugins/claude-code/src/hooks/remote-session.ts`          | file-scoped ESLint config         | whether the host marks a Remote Control session                                         |
 | `plugins/claude-code/src/hooks/hook-server/request-env.ts` | file-scoped ESLint config         | the variables the account and session checks read, set for one request                  |
 | `packages/plugin-sdk/src/account/account-env.ts`           | file-scoped ESLint config         | Claude Code and Codex login env, compared in memory only                                |
+| `packages/persistence/src/live-store-guard.ts`             | file-scoped ESLint config         | the opt-in that lets a development build open the live store                            |
+| `packages/persistence/src/release-build-define.ts`         | file-scoped ESLint config         | the release marker a bundler bakes in at build time                                     |
 
 Prefer a file-scoped config opt-out over an inline disable — an inline disable is invisible to anyone auditing the ESLint configs. Adding another site means updating this table.
 

@@ -65,7 +65,18 @@ describe('mod engine parity', () => {
     const node = getLoadedRules();
     const built = mod.getLoadedRules();
     expect(built.length).toBe(bundledDetections().reduce((n, p) => n + p.rules.length, 0));
-    expect(built).toEqual(node);
+    // The built bundle deliberately drops the doc-only rule fields
+    // (build/engine.mjs inlines only what the runtime reads), so compare the
+    // behavioural projection of both sides: strip exactly examples and
+    // specVersion from the Node rules before comparing.
+    const stripDocOnlyFields = (rule: Record<string, unknown>) =>
+      Object.fromEntries(
+        Object.entries(rule).filter(([field]) => field !== 'examples' && field !== 'specVersion'),
+      );
+    expect(built).toEqual(node.map(stripDocOnlyFields));
+    // Also pin the exact rule id list so a rule dropped from the bundle cannot
+    // hide behind the field projection above.
+    expect(built.map((r) => r.id).sort()).toEqual(node.map((r) => r.id).sort());
   });
 
   it('agrees with the Node engine on every rule fixture', async () => {
@@ -103,6 +114,17 @@ describe('mod engine parity', () => {
     const src = readFileSync(ENGINE_PATH, 'utf8');
     expect(src).not.toMatch(/ZodError|\$ZodType|safeParse/);
     expect(statSizeKb(src)).toBeLessThan(120);
+  });
+
+  it('ships only the rule fields the mod runtime reads', () => {
+    const src = readFileSync(ENGINE_PATH, 'utf8');
+    // A rule's examples are documentation: the scanner never reads them, so
+    // inlining every rule's examples (~9 KB) into a zero-install bundle only
+    // spends the budget asserted above, with no behaviour to show for it.
+    expect(src).not.toMatch(/\bexamples\s*:\s*\[/);
+    // The fields the scanner and the finding view DO read stay in the payload.
+    expect(src).toMatch(/\bmatcher\s*:\s*\{/);
+    expect(src).toMatch(/\bseverity\s*:\s*"/);
   });
 });
 

@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 
+import { releaseBuildDefine } from '@akasecurity/persistence/release-build-define';
 import { defineConfig } from 'tsup';
 
 import { normalizeSqliteSpecifier } from './scripts/normalize-sqlite.mjs';
@@ -33,6 +34,9 @@ export default defineConfig({
   outDir: 'dist-sea',
   splitting: false,
   clean: true,
+  // A release workflow builds with AKA_RELEASE_BUILD=1, which marks the bundle
+  // as a release; any other build refuses to open the live store.
+  define: releaseBuildDefine(),
   noExternal: [/^@akasecurity\//, 'zod', 'ink', 'react'],
   // @akasecurity/web-ui + next: the separately-spawned dashboard stack (sidecar / dev-only).
   external: ['@akasecurity/web-ui', '@akasecurity/plugin-browser-extension', 'next'],

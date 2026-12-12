@@ -43,7 +43,7 @@ const PUBLISH_RELEASE = 'Publish GitHub Release';
 // Listed rather than derived, on purpose: a new job in a release workflow runs
 // with the release's permissions, and the diff that adds one should have to
 // say here how it is gated.
-const EXPECTED_JOBS = ['verify', 'release', 'github-packages'];
+const EXPECTED_JOBS = ['verify', 'native-hook-client', 'release', 'github-packages'];
 
 /**
  * Every job id the workflow declares, in file order. Scoped to the `jobs:`
@@ -184,6 +184,17 @@ describe('the release reads no credential but its own token', () => {
     ).toEqual([]);
   });
 
+  it('builds the native hook clients with a read-only token and publishes nothing from that job', () => {
+    const job = jobBlock(readWorkflow(), 'native-hook-client');
+    const permissions = /^ {4}permissions:[^\S\n]*\n((?: {6}\S.*\n)+)/m.exec(job);
+    expect(permissions?.[1].trim(), 'the native build job does not pin a read-only token').toBe(
+      'contents: read',
+    );
+    expect(job, 'the native build job publishes').not.toMatch(/\bpublish\b/i);
+    expect(job, 'the native build job asks for an OIDC token').not.toMatch(/id-token/);
+    expect(secretNames(job), 'the native build job reads a secret').toEqual([]);
+  });
+
   it('runs exactly the jobs it lists, each on a runner of its own', () => {
     const source = readWorkflow();
     expect(jobIds(source)).toEqual(EXPECTED_JOBS);
@@ -194,5 +205,22 @@ describe('the release reads no credential but its own token', () => {
         /^ {4}uses: /m,
       );
     }
+  });
+});
+
+describe('the release verifies the native hook client it ships', () => {
+  // Without the binary the claude-code suite's comparison of the native client
+  // with the shell client would skip; AKA_NATIVE_CLIENT_TEST=1 turns that into
+  // a failure, so the build has to come before the suite.
+  it('builds the client before the suite and requires the comparison', () => {
+    const job = jobBlock(readWorkflow(), 'verify');
+    const build = job.indexOf(
+      'cargo build --locked --release --manifest-path native/hook-client/Cargo.toml',
+    );
+    const test = job.indexOf('pnpm turbo run test');
+    expect(build, 'verify does not build the native hook client').toBeGreaterThanOrEqual(0);
+    expect(test, 'verify does not run the suite').toBeGreaterThanOrEqual(0);
+    expect(build).toBeLessThan(test);
+    expect(job).toMatch(/AKA_NATIVE_CLIENT_TEST: *'1'/);
   });
 });

@@ -293,8 +293,9 @@ being required while nothing in any diff says so.
 ### Checks that gate `dev`
 
 A pull request into `dev` without the `full-ci` label runs the quick tier: every `ci.yml` job but
-`Lint · Typecheck · Test · Build` is skipped by its own condition and reports as passing, so that is
-the `ci.yml` check worth requiring here. The label runs the other jobs as well (see "Branches"
+`Lint · Typecheck · Test · Build` and the `Native hook client` legs is skipped by its own condition
+and reports as passing. `Lint · Typecheck · Test · Build` is the `ci.yml` check worth requiring
+here. The label runs the other jobs as well (see "Branches"
 below), but only on the pull requests that carry it. On the rest those jobs skip, which counts as
 passing, so requiring one of them on `dev` would gate labelled pull requests only.
 `Dependency audit` also runs on every pull request, whatever its base. The same daily `Required

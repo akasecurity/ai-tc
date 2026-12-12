@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   logPath,
+  nativeClientLinkPath,
   RUN_DIR_MODE,
   runDir,
   socketPath,
@@ -24,5 +25,9 @@ describe('the hook server paths', () => {
     expect(socketPath(home, '1.2.3')).toBe(join(runDir(home), 'hook-1.2.3.sock'));
     expect(socketPath(home, '1.2.4')).not.toBe(socketPath(home, '1.2.3'));
     expect(startLockPath(home, '1.2.3')).toBe(join(runDir(home), 'hook-1.2.3.starting'));
+  });
+
+  it('gives each plugin version its own native client link', () => {
+    expect(nativeClientLinkPath(home, '1.2.3')).toBe(join(runDir(home), 'hook-client-1.2.3'));
   });
 });

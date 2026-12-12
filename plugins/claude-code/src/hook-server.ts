@@ -11,6 +11,7 @@
 import { spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { reuseScanners } from '@akasecurity/plugin-sdk';
@@ -18,16 +19,17 @@ import { reuseScanners } from '@akasecurity/plugin-sdk';
 import { version as PLUGIN_VERSION } from '../package.json';
 import { hasPendingCalls } from './credentials/session-credentials.ts';
 import { createTranscriptSweeper } from './credentials/transcript-restore.ts';
-import { postToolUseHandler, preToolUseHandler } from './hooks/hook-server/handlers.ts';
+import { declinedOnArrival, hookServerHandlers } from './hooks/hook-server/handlers.ts';
+import { linkNativeClient, removeNativeClientLink } from './hooks/hook-server/native-link.ts';
 import {
   logPath,
+  nativeClientLinkPath,
   RUN_DIR_MODE,
   runDir,
   socketPath,
   startLockPath,
 } from './hooks/hook-server/paths.ts';
 import { scrubPresenceOnlyEnv } from './hooks/hook-server/request-env.ts';
-import type { HookHandler } from './hooks/hook-server/server.ts';
 import { startHookServer } from './hooks/hook-server/server.ts';
 import { countFailOpen } from './hooks/shared.ts';
 import { dropHeldGateway, reuseGateways } from './hooks/store-health.ts';
@@ -104,13 +106,11 @@ try {
   // Rewrites credential values this process injected back to their handles in
   // the session transcripts, while the values are still in memory.
   const sweeper = createTranscriptSweeper();
-  const handlers = new Map<string, HookHandler>([
-    ['pre-tool-use', preToolUseHandler(log, sweeper)],
-    ['post-tool-use', postToolUseHandler(log, sweeper)],
-  ]);
+  const handlers = hookServerHandlers(log, sweeper);
   const running = await startHookServer({
     socketPath: socketPath(home, PLUGIN_VERSION),
     handlers,
+    declinesOnArrival: declinedOnArrival,
     idleMs: IDLE_MS,
     holdOpen: hasPendingCalls,
     maxAgeMs: MAX_AGE_MS,
@@ -119,6 +119,11 @@ try {
     onFailOpen: countFailOpen,
     readTimeoutMs: READ_TIMEOUT_MS,
     isStale,
+    // A dead server's native client link goes with its socket; this server
+    // links again below once it is listening.
+    onStaleSocket: () => {
+      removeNativeClientLink(nativeClientLinkPath(home, PLUGIN_VERSION));
+    },
     dirMode: RUN_DIR_MODE,
     onExit: (reason) => {
       log(`exit: ${reason}`);
@@ -137,6 +142,15 @@ try {
     log,
   });
   releaseStartLock();
+  // The native hook client for this platform, when the build ships one: the
+  // hook client script execs it through this link.
+  const native = linkNativeClient({
+    link: nativeClientLinkPath(home, PLUGIN_VERSION),
+    scriptsDir: dirname(ownFile),
+    platform: process.platform,
+    arch: process.arch,
+  });
+  log(`native client: ${native}`);
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
     process.on(signal, () => {
       void running.stop(signal);

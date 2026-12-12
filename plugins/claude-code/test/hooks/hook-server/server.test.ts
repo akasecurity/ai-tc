@@ -206,6 +206,31 @@ describeUnix('the hook server', () => {
     expect(await first).toBe('OK\ndone');
   });
 
+  it('answers FALLBACK at once, without queueing, for a request it declines on arrival', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const ran: string[] = [];
+    const { socketPath } = await start(
+      {
+        'pre-tool-use': async (req) => {
+          ran.push(req.payload);
+          await gate;
+          return 'done';
+        },
+      },
+      { declinesOnArrival: (req) => req.payload === 'large' },
+    );
+    // The first request holds the queue; the declined one is answered while it does.
+    const first = sendFrame(socketPath, request('pre-tool-use', 'small'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await sendFrame(socketPath, request('pre-tool-use', 'large'))).toBe('FALLBACK\n');
+    release();
+    expect(await first).toBe('OK\ndone');
+    expect(ran).toEqual(['small']);
+  });
+
   it('turns a handler that throws into an empty answer and keeps serving', async () => {
     let calls = 0;
     const { socketPath, logs } = await start({
@@ -229,6 +254,27 @@ describeUnix('the hook server', () => {
     expect(exits).toEqual(['handler-timeout']);
     expect(failOpens).toHaveLength(1);
     expect(existsSync(socketPath)).toBe(false);
+  });
+
+  it('does not run a request queued behind a handler that outlived its deadline', async () => {
+    let calls = 0;
+    const { socketPath, exits } = await start(
+      {
+        'pre-tool-use': () => {
+          calls += 1;
+          return new Promise<string>(() => undefined);
+        },
+      },
+      { handlerTimeoutMs: 50 },
+    );
+    const first = sendFrame(socketPath, request('pre-tool-use', '{}'));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const second = sendFrame(socketPath, request('pre-tool-use', '{}'));
+    expect(await first).toBe('OK\n');
+    expect(await second).toBe('FALLBACK\n');
+    expect(calls).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(exits).toEqual(['handler-timeout']);
   });
 
   it('exits when it has been idle', async () => {
@@ -296,7 +342,11 @@ describeUnix('the hook server', () => {
     mkdirSync(dir, { mode: 0o700 });
     const socketPath = join(dir, 's.sock');
     writeFileSync(socketPath, 'left behind');
+    let staleRemovals = 0;
     const running = await startHookServer({
+      onStaleSocket: () => {
+        staleRemovals += 1;
+      },
       socketPath,
       handlers: new Map([['pre-tool-use', () => Promise.resolve('up')]]),
       idleMs: 60_000,
@@ -312,6 +362,20 @@ describeUnix('the hook server', () => {
     });
     stops.push(() => running.stop('test'));
     expect(await sendFrame(socketPath, request('pre-tool-use', '{}'))).toBe('OK\nup');
+    expect(staleRemovals).toBe(1);
+  });
+
+  it('reports no stale socket when there was none to remove', async () => {
+    let staleRemovals = 0;
+    await start(
+      { 'pre-tool-use': () => Promise.resolve('') },
+      {
+        onStaleSocket: () => {
+          staleRemovals += 1;
+        },
+      },
+    );
+    expect(staleRemovals).toBe(0);
   });
 
   it('refuses a directory other users could enter', async () => {

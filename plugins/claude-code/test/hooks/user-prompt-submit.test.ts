@@ -21,7 +21,7 @@ const STALE_INSTALL_NUDGE = 'choose your installation type';
 const HERE = dirname(fileURLToPath(import.meta.url));
 // test/hooks -> plugins/claude-code
 const PLUGIN_ROOT = join(HERE, '..', '..');
-const HOOK_SOURCE = join(PLUGIN_ROOT, 'src', 'hooks', 'user-prompt-submit.ts');
+const HOOK_SOURCE = join(PLUGIN_ROOT, 'src', 'hooks', 'user-prompt-submit-run.ts');
 // The built entry the suite's global setup compiles (test/journey/global-setup.ts).
 // Driving it proves the emit SITE, not just the exported constant.
 const HOOK_SCRIPT = join(PLUGIN_ROOT, 'scripts', 'user-prompt-submit.js');

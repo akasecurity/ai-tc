@@ -16,10 +16,11 @@ import {
 
 // When UserPromptSubmit and PreToolUse stop spending time on bounded scans, in
 // milliseconds since the hook process started (performance.now()'s origin) —
-// the same clock PostToolUse's RESPONSE_SCAN_DEADLINE_MS is read on. Every
-// bounded scan in the process draws on it, so several large fields cannot add
-// up past the host's timeout; the rest of the 10 s covers the store, the
-// decision and the reply.
+// the same clock PostToolUse's RESPONSE_SCAN_DEADLINE_MS is read on. The hook
+// server outlives one call, so there it is counted from each tool call's start
+// instead. Every bounded scan in one call draws on the one deadline, so several
+// large fields cannot add up past the host's timeout; the rest of the 10 s
+// covers the store, the decision and the reply.
 export const HOOK_SCAN_DEADLINE_MS = 6_000;
 
 /**
@@ -38,16 +39,4 @@ export function largeInputBound(
     startBudgetMs: LARGE_INPUT_START_BUDGET_MS,
     remainingMs: () => deadlineAt - now(),
   };
-}
-
-/**
- * Whether a call that started at `startedAt` has used up HOOK_SCAN_DEADLINE_MS.
- * Measured from the call's own start, not the process's: the hook server is
- * long-lived, so `performance.now()` alone passes the deadline 6 s after boot.
- */
-export function callScanBudgetSpent(
-  startedAt: number,
-  now: () => number = () => performance.now(),
-): boolean {
-  return now() - startedAt > HOOK_SCAN_DEADLINE_MS;
 }

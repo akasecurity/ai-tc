@@ -38,6 +38,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
+# Marks every bundle this workflow builds as a release. A build without it is a
+# development build, which refuses to open the live store under the account's home.
+env:
+  AKA_RELEASE_BUILD: '1'
+
 jobs:
   # Tag pushes get no run of the main CI workflow (it triggers only on main
   # pushes/PRs), so the release re-verifies the tagged commit itself — nothing

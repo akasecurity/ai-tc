@@ -151,10 +151,34 @@ No server, no Docker, no database engine — just Node and the local SQLite stor
 pnpm setup        # install dependencies + git hooks (pnpm install && lefthook install)
 pnpm dev          # run the workspace dev tasks via Turbo
 
-# Or exercise the CLI directly against your ~/.aka home:
-pnpm --filter @akasecurity/cli dev -- init
-pnpm --filter @akasecurity/cli dev -- dashboard   # launches the Next.js web-ui over ~/.aka/data
+# Or exercise the CLI directly, against a throwaway home:
+dev_home=$(mktemp -d)
+HOME=$dev_home pnpm --filter @akasecurity/cli dev -- init
+HOME=$dev_home pnpm --filter @akasecurity/cli dev -- dashboard   # the Next.js web-ui over $dev_home/.aka/data
+
+# Against your real ~/.aka, on purpose:
+AKA_ALLOW_LIVE_STORE=1 pnpm --filter @akasecurity/cli dev -- dashboard
 ```
+
+A development build — anything not built by a release workflow, including the plugin
+bundles a local `pnpm build` writes — refuses to open the live store, the
+`~/.aka/data/aka.db` under the account's real home directory (read from the user
+database, not `$HOME`). Run it with a temporary `HOME`, as above, or set
+`AKA_ALLOW_LIVE_STORE=1` to use the live store. Where the platform has no user-database
+entry for the account, the home directory `$HOME` names stands in for it. The CLI exits
+non-zero with that message; a hook stays fail-open and writes it to stderr only, on every
+hook event, since spending the once-per-session claim would write a marker into the live
+home. The guard sits in `openLocalDatabase`, so it covers the store and nothing else under
+`~/.aka`: a development build can still write `settings/`, the control-plane credential
+and `keys/vault.key`. Readers that open `aka.db` directly instead of through the
+opener are unguarded and open it read-only; there are three, and a new one belongs in
+this list: the attached posture reader
+(`packages/plugin-runtime/src/attached/posture-snapshot.ts`), `readLocalHistoryPreview`
+(`packages/persistence/src/history-preview.ts`) and the fingerprint key-version floor
+(`packages/persistence/src/fingerprint.ts`). Release workflows build
+with `AKA_RELEASE_BUILD=1`, which `releaseBuildDefine()` in
+`packages/persistence/src/release-build-define.ts` bakes into every bundle that
+includes the store, so published builds are unaffected.
 
 Everything AKA owns lives under `~/.aka` — `settings/settings.json` (preferences) and
 `data/aka.db` (the SQLite store: events, findings, policies). To start over, remove `~/.aka`

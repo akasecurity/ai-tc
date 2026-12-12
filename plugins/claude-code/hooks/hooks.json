@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/user-prompt-submit.js\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook-client.sh\" user-prompt-submit",
             "timeout": 10
           }
         ]
@@ -62,7 +62,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/message-display.js\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook-client.sh\" message-display",
             "timeout": 10
           }
         ]
@@ -73,7 +73,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/stop.js\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook-client.sh\" stop",
             "timeout": 10
           }
         ]

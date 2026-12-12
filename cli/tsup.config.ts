@@ -1,3 +1,4 @@
+import { releaseBuildDefine } from '@akasecurity/persistence/release-build-define';
 import { defineConfig } from 'tsup';
 
 import { normalizeSqliteSpecifier } from './scripts/normalize-sqlite.mjs';
@@ -18,6 +19,9 @@ export default defineConfig({
   splitting: false,
   clean: true,
   // The entry's `#!/usr/bin/env node` shebang is preserved by esbuild.
+  // A release workflow builds with AKA_RELEASE_BUILD=1, which marks the bundle
+  // as a release; any other build refuses to open the live store.
+  define: releaseBuildDefine(),
   noExternal: [/^@akasecurity\//, 'zod'],
   // @akasecurity/web-ui is a separate runtime (`aka dashboard` spawns its Next server);
   // it's resolved at runtime, never bundled into the CLI.

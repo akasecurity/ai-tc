@@ -15,7 +15,11 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import type { SymlinkedStorePath } from '@akasecurity/persistence';
-import { StoreAheadOfBuildError, symlinkedStorePaths } from '@akasecurity/persistence';
+import {
+  LiveStoreRefusedError,
+  StoreAheadOfBuildError,
+  symlinkedStorePaths,
+} from '@akasecurity/persistence';
 import type { DataGateway, PluginConfig } from '@akasecurity/plugin-sdk';
 import { DATA_DIR_MODE, DATA_FILE_MODE } from '@akasecurity/plugin-sdk';
 
@@ -108,6 +112,15 @@ export function claimStoreDegradedWarning(
   sessionId: string | undefined,
   error: unknown,
 ): boolean {
+  // A development build pointed at the live store: say so on stderr only, so
+  // the hook's stdout stays empty, and leave the session claim unspent. The
+  // claim is a marker file written in the refused data directory or its
+  // parent, so spending it would write into the live home this build refuses;
+  // the line repeats on each hook event instead.
+  if (error instanceof LiveStoreRefusedError) {
+    process.stderr.write(`aka: ${error.message}\n`);
+    return false;
+  }
   if (!(error instanceof StoreAheadOfBuildError) && storeOpenCause(error)?.lock !== undefined) {
     return true;
   }

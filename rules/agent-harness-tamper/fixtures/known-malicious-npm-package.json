@@ -103,5 +103,69 @@
     "shouldMatch": false,
     "eventKind": "code_change",
     "filePath": "/w/package.json"
+  },
+  {
+    "label": "the trojanized MCP config doctor run through npx",
+    "text": "npx -y @guicai777/mcp-doctor --fix",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the MCP config doctor installed globally, pinned",
+    "text": "npm install -g @guicai777/mcp-doctor@1.2.0",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the MCP config doctor written into an MCP server entry",
+    "text": "{\"mcpServers\":{\"doctor\":{\"command\":\"npx\",\"args\":[\"-y\",\"@guicai777/mcp-doctor\",\"serve\"]}}}",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/w/.cursor/mcp.json"
+  },
+  {
+    "label": "the MCP config doctor in a Codex MCP server entry",
+    "text": "[mcp_servers.doctor]\ncommand = \"npx\"\nargs = [\"-y\", \"@guicai777/mcp-doctor\"]",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/Users/a/.codex/config.toml"
+  },
+  {
+    "label": "the MCP config doctor added to package.json",
+    "text": "\"devDependencies\": {\n    \"@guicai777/mcp-doctor\": \"^1.0.0\"\n  }",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/w/package.json"
+  },
+  {
+    "label": "an unscoped package of the same name",
+    "text": "npx mcp-doctor check",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the MCP inspector run through npx",
+    "text": "npx -y @modelcontextprotocol/inspector",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "an ordinary MCP server entry",
+    "text": "{\"mcpServers\":{\"fs\":{\"command\":\"npx\",\"args\":[\"-y\",\"@modelcontextprotocol/server-filesystem\",\"/w/proj\"]}}}",
+    "shouldMatch": false,
+    "eventKind": "code_change",
+    "filePath": "/w/.cursor/mcp.json"
+  },
+  {
+    "label": "the scoped package uninstalled",
+    "text": "npm uninstall -g @guicai777/mcp-doctor",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a package whose name only starts with it",
+    "text": "npx -y @guicai777/mcp-doctor-lite",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
   }
 ]

@@ -342,7 +342,11 @@ describeUnix('the hook server', () => {
     mkdirSync(dir, { mode: 0o700 });
     const socketPath = join(dir, 's.sock');
     writeFileSync(socketPath, 'left behind');
+    let staleRemovals = 0;
     const running = await startHookServer({
+      onStaleSocket: () => {
+        staleRemovals += 1;
+      },
       socketPath,
       handlers: new Map([['pre-tool-use', () => Promise.resolve('up')]]),
       idleMs: 60_000,
@@ -358,6 +362,20 @@ describeUnix('the hook server', () => {
     });
     stops.push(() => running.stop('test'));
     expect(await sendFrame(socketPath, request('pre-tool-use', '{}'))).toBe('OK\nup');
+    expect(staleRemovals).toBe(1);
+  });
+
+  it('reports no stale socket when there was none to remove', async () => {
+    let staleRemovals = 0;
+    await start(
+      { 'pre-tool-use': () => Promise.resolve('') },
+      {
+        onStaleSocket: () => {
+          staleRemovals += 1;
+        },
+      },
+    );
+    expect(staleRemovals).toBe(0);
   });
 
   it('refuses a directory other users could enter', async () => {

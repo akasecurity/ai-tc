@@ -549,11 +549,13 @@ export function installBackgroundSync(base: string, deps: BackgroundScheduleDeps
 }
 
 /**
- * Write a LaunchAgent plist and (re)load it. Shared by every scheduled job, so
- * each gets the same idempotency and reload behaviour. Returns false when
- * launchd refused the bootstrap, and true when it loaded the job or the plist
- * was already current. `reload` loads a current plist again rather than
- * skipping it.
+ * Write a LaunchAgent plist and (re)load it, for the Cowork import job; it
+ * follows `installBackgroundSync`'s idempotency and reload behaviour. Returns
+ * false when launchd refused the bootstrap and holds no job for the label, and
+ * true when it loaded the job, when the plist was already current, or when
+ * launchd still holds an earlier copy of the job that a bootout could not
+ * remove (the plist is kept, and loads at next login). `reload` loads a
+ * current plist again rather than skipping it.
  */
 function loadLaunchAgent(
   label: string,
@@ -587,21 +589,30 @@ function loadLaunchAgent(
 
   const domain = guiDomain();
   const launchctl = deps.runLaunchctl ?? defaultRunLaunchctl;
-  // Unconditional bootout before bootstrap, ignoring its result: the first
-  // install has nothing loaded (a harmless no-op refusal), and a refresh
-  // must replace an already-loaded job rather than leave it running under
-  // its old argv.
-  launchctl(['bootout', `${domain}/${label}`]);
-  // bootstrap's result IS reported, unlike bootout's: by this point the
-  // previously-working job has already been booted out, so a bootstrap
-  // failure (a malformed plist, launchd's own "Bootstrap failed: 5:
-  // Input/output error") leaves the machine with no scheduler and this is
-  // the only signal available to say so.
-  if (!launchctl(['bootstrap', domain, path])) {
-    process.stderr.write(`[aka] ${jobName}: launchctl bootstrap failed for ${label}\n`);
-    return false;
+  const target = `${domain}/${label}`;
+  // Unconditional bootout before bootstrap: the first install has nothing
+  // loaded (a harmless no-op refusal), and a refresh must replace an
+  // already-loaded job rather than leave it running under its old argv. Its
+  // result is read only when the bootstrap below is refused.
+  const bootedOut = launchctl(['bootout', target]);
+  if (launchctl(['bootstrap', domain, path])) return true;
+
+  // A bootout that failed while launchd still holds the label makes the
+  // bootstrap refuse as "already loaded". The earlier job keeps running, and
+  // the plist just written is kept so the next login loads it.
+  if (!bootedOut && launchctl(['print', target])) {
+    process.stderr.write(
+      `[aka] ${jobName}: launchd still holds an earlier ${label}; the new job ` +
+        `loads at next login, or run \`launchctl bootout ${target}\` and then ` +
+        `\`launchctl bootstrap ${domain} ${path}\`\n`,
+    );
+    return true;
   }
-  return true;
+
+  // launchd refused the plist (a malformed plist, "Bootstrap failed: 5:
+  // Input/output error") and holds no job for the label.
+  process.stderr.write(`[aka] ${jobName}: launchctl bootstrap failed for ${label}\n`);
+  return false;
 }
 
 function removeFileAt(path: string, deps: BackgroundScheduleDeps): void {

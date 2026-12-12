@@ -470,6 +470,44 @@ describe('installCoworkImport', () => {
     expect(launchctlCalls.map((call) => call[0])).toContain('bootstrap');
   });
 
+  it('keeps the plist and records no refusal when launchd still holds an earlier job', () => {
+    const { deps, files, launchctlCalls } = harness({
+      runLaunchctl: (args) => {
+        launchctlCalls.push(args);
+        return args[0] === 'print';
+      },
+    });
+    const written: string[] = [];
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      written.push(String(chunk));
+      return true;
+    });
+    try {
+      expect(installCoworkImport(BASE, deps)).toBe(true);
+    } finally {
+      stderr.mockRestore();
+    }
+    expect(launchctlCalls.map((call) => call[0])).toEqual(['bootout', 'bootstrap', 'print']);
+    expect(files.has(PLIST_PATH)).toBe(true);
+    expect(coworkImportRefused(BASE, deps)).toBe(false);
+    expect(coworkImportInstalled(BASE, deps)).toBe(true);
+    expect(written.join('')).toContain(
+      `[aka] cowork-import: launchd still holds an earlier ${LABEL}`,
+    );
+  });
+
+  it('treats a refused bootstrap as refused when the bootout succeeded', () => {
+    const { deps, files, launchctlCalls } = harness({
+      runLaunchctl: (args) => {
+        launchctlCalls.push(args);
+        return args[0] !== 'bootstrap';
+      },
+    });
+    expect(installCoworkImport(BASE, deps)).toBe(false);
+    expect(launchctlCalls.map((call) => call[0])).toEqual(['bootout', 'bootstrap']);
+    expect(files.has(PLIST_PATH)).toBe(false);
+  });
+
   it('records no refusal for an install launchd accepted', () => {
     const { deps, files } = harness();
     expect(installCoworkImport(BASE, deps)).toBe(true);

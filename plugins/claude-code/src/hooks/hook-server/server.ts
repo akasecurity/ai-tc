@@ -45,6 +45,8 @@ export interface HookServerOptions {
   readonly holdOpen?: () => boolean;
   /** True once the code this server runs has been replaced on disk. */
   readonly isStale: () => boolean;
+  /** Called after a socket file a dead server left behind has been removed. */
+  readonly onStaleSocket?: () => void;
   /** Directory mode for the socket's directory. */
   readonly dirMode: number;
   readonly onExit: (reason: string) => void;
@@ -92,6 +94,7 @@ export async function startHookServer(options: HookServerOptions): Promise<Runni
     // A live server already owns it; a dead one left the file behind.
     if (await isLive(options.socketPath)) throw new Error('a hook server is already running');
     unlinkSync(options.socketPath);
+    options.onStaleSocket?.();
   }
 
   const startedAt = Date.now();

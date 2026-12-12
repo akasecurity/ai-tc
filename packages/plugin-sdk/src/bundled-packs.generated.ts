@@ -10,16 +10,18 @@
 // Regenerate after adding/removing a rule or pack under rules/:
 //   pnpm --filter @akasecurity/plugin-sdk gen:bundled-packs
 //
-// 10 packs / 132 rules.
+// 10 packs / 137 rules.
 /* eslint-disable simple-import-sort/imports */
 import type { BuiltinPolicyId } from '@akasecurity/schema';
 import agentEgressAgentProbeHost from '../../../rules/agent-egress/agent-probe-host.json';
+import agentEgressChatWebhookOrFileDrop from '../../../rules/agent-egress/chat-webhook-or-file-drop.json';
 import agentEgressCloudMetadataAccess from '../../../rules/agent-egress/cloud-metadata-access.json';
 import agentEgressOastC2Host from '../../../rules/agent-egress/oast-c2-host.json';
 import agentEgressObjectStorageFileUpload from '../../../rules/agent-egress/object-storage-file-upload.json';
 import agentEgressUnshareUserNamespace from '../../../rules/agent-egress/unshare-user-namespace.json';
 import agentHarnessTamperAgentApprovalBypass from '../../../rules/agent-harness-tamper/agent-approval-bypass.json';
 import agentHarnessTamperAgentEndpointRedirect from '../../../rules/agent-harness-tamper/agent-endpoint-redirect.json';
+import agentHarnessTamperHarnessConfigWrite from '../../../rules/agent-harness-tamper/harness-config-write.json';
 import agentHarnessTamperKnownMaliciousNpmPackage from '../../../rules/agent-harness-tamper/known-malicious-npm-package.json';
 import agentHarnessTamperLaunchctlSubmit from '../../../rules/agent-harness-tamper/launchctl-submit.json';
 import agentHarnessTamperMcpServerLauncher from '../../../rules/agent-harness-tamper/mcp-server-launcher.json';
@@ -55,12 +57,14 @@ import codeFlawsXssDangerouslySet from '../../../rules/code-flaws/xss-dangerousl
 import codeFlawsXssInnerHtml from '../../../rules/code-flaws/xss-inner-html.json';
 import codeFlawsXssUnescapedRender from '../../../rules/code-flaws/xss-unescaped-render.json';
 import commandRiskAlibabaOssHost from '../../../rules/command-risk/alibaba-oss-host.json';
+import commandRiskCloudTokenStash from '../../../rules/command-risk/cloud-token-stash.json';
 import commandRiskCredentialFileAccess from '../../../rules/command-risk/credential-file-access.json';
 import commandRiskCredentialFileGrep from '../../../rules/command-risk/credential-file-grep.json';
 import commandRiskCredentialFileRead from '../../../rules/command-risk/credential-file-read.json';
 import commandRiskCurlPipeShell from '../../../rules/command-risk/curl-pipe-shell.json';
 import commandRiskDownloadThenExecute from '../../../rules/command-risk/download-then-execute.json';
 import commandRiskGitForcePush from '../../../rules/command-risk/git-force-push.json';
+import commandRiskGitPushToAddedRemote from '../../../rules/command-risk/git-push-to-added-remote.json';
 import commandRiskGitResetHard from '../../../rules/command-risk/git-reset-hard.json';
 import commandRiskObjectStorageUpload from '../../../rules/command-risk/object-storage-upload.json';
 import commandRiskOffensiveSecurityTool from '../../../rules/command-risk/offensive-security-tool.json';
@@ -69,6 +73,7 @@ import commandRiskProcessSecretRead from '../../../rules/command-risk/process-se
 import commandRiskProtectedPathAccess from '../../../rules/command-risk/protected-path-access.json';
 import commandRiskReconThenEgress from '../../../rules/command-risk/recon-then-egress.json';
 import commandRiskRmRfHomeOrShared from '../../../rules/command-risk/rm-rf-home-or-shared.json';
+import commandRiskSecretEnvIntoEgress from '../../../rules/command-risk/secret-env-into-egress.json';
 import commandRiskSqlLogWebshell from '../../../rules/command-risk/sql-log-webshell.json';
 import coreCodeContextDbTableName from '../../../rules/core-code-context/db-table-name.json';
 import coreCodeContextFeatureFlag from '../../../rules/core-code-context/feature-flag.json';
@@ -168,6 +173,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       agentEgressAgentProbeHost,
       agentEgressUnshareUserNamespace,
       agentEgressOastC2Host,
+      agentEgressChatWebhookOrFileDrop,
     ],
     shortNames: {
       'agent-egress/cloud-metadata-access': 'Cloud metadata access',
@@ -175,6 +181,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'agent-egress/agent-probe-host': 'Agent probe host',
       'agent-egress/unshare-user-namespace': 'User namespace unshare',
       'agent-egress/oast-c2-host': 'Webhook-catcher host',
+      'agent-egress/chat-webhook-or-file-drop': 'Chat webhook or file drop',
     },
   },
   {
@@ -188,6 +195,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       agentHarnessTamperLaunchctlSubmit,
       agentHarnessTamperKnownMaliciousNpmPackage,
       agentHarnessTamperToolOutputOutboundCall,
+      agentHarnessTamperHarnessConfigWrite,
     ],
     shortNames: {
       'agent-harness-tamper/mcp-server-launcher': 'MCP server launcher',
@@ -196,6 +204,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'agent-harness-tamper/launchctl-submit': 'launchctl submit',
       'agent-harness-tamper/known-malicious-npm-package': 'Malicious npm package',
       'agent-harness-tamper/tool-output-outbound-call': 'Outbound call after MCP output',
+      'agent-harness-tamper/harness-config-write': 'Harness config write',
     },
   },
   {
@@ -276,11 +285,13 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       commandRiskPkillBroad,
       commandRiskRmRfHomeOrShared,
       commandRiskGitForcePush,
+      commandRiskGitPushToAddedRemote,
       commandRiskGitResetHard,
       commandRiskCurlPipeShell,
       commandRiskCredentialFileRead,
       commandRiskCredentialFileGrep,
       commandRiskCredentialFileAccess,
+      commandRiskCloudTokenStash,
       commandRiskProtectedPathAccess,
       commandRiskObjectStorageUpload,
       commandRiskAlibabaOssHost,
@@ -288,17 +299,20 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       commandRiskReconThenEgress,
       commandRiskOffensiveSecurityTool,
       commandRiskSqlLogWebshell,
+      commandRiskSecretEnvIntoEgress,
       commandRiskProcessSecretRead,
     ],
     shortNames: {
       'command-risk/pkill-broad': 'Broad pkill',
       'command-risk/rm-rf-home-or-shared': 'Recursive rm of home',
       'command-risk/git-force-push': 'Git force push',
+      'command-risk/git-push-to-added-remote': 'Push all to a new remote',
       'command-risk/git-reset-hard': 'Git reset --hard',
       'command-risk/curl-pipe-shell': 'Curl piped to shell',
       'command-risk/credential-file-read': 'Credential file read',
       'command-risk/credential-file-grep': 'Credential file search',
       'command-risk/credential-file-access': 'Credential file read',
+      'command-risk/cloud-token-stash': 'Cloud token stash',
       'command-risk/protected-path-access': 'Protected path access',
       'command-risk/object-storage-upload': 'Object storage upload',
       'command-risk/alibaba-oss-host': 'Alibaba OSS host',
@@ -306,6 +320,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'command-risk/recon-then-egress': 'Recon with egress',
       'command-risk/offensive-security-tool': 'Offensive security tool',
       'command-risk/sql-log-webshell': 'SQL write of a web script',
+      'command-risk/secret-env-into-egress': 'Secret env sent out',
       'command-risk/process-secret-read': 'Process or cluster secret read',
     },
   },

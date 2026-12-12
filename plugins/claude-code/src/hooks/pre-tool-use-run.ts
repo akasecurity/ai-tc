@@ -40,7 +40,7 @@ import {
   MCP_OUTPUT_SESSION_MARKER,
   mcpOutputSessionField,
 } from './decoded-content.ts';
-import { callScanBudgetSpent, HOOK_SCAN_DEADLINE_MS, largeInputBound } from './large-input.ts';
+import { HOOK_SCAN_DEADLINE_MS, largeInputBound } from './large-input.ts';
 import { handleSubagentSpawn } from './model-guard.ts';
 import { replaceAtPath, stringAtPath } from './paths.ts';
 import type { PointerDenyField, PointerField } from './pointer-substitution.ts';
@@ -66,6 +66,7 @@ import {
   protectedPathFields,
 } from './protected-path-fields.ts';
 import { isRemoteControlSession } from './remote-session.ts';
+import type { ScanDeadline } from './scan-response.ts';
 import type { HookOutput } from './shared.ts';
 import { baseMetadata, captureScopeKey, getString } from './shared.ts';
 import { captureStamped } from './stamped-capture.ts';
@@ -95,6 +96,16 @@ export interface PreToolUseRunOptions {
    * detections it let through in a note). Never throws into the run.
    */
   onScanned?: (scanned: readonly ScannedField[], vaulted: PointersByText) => void;
+  /**
+   * The call's one scan deadline: the large-input bound and the Bash payload
+   * loop both stop on it. Measured from the process's start when omitted.
+   */
+  scanDeadline?: ScanDeadline;
+}
+
+/** A large-input scan deadline measured from now, for a process that outlives one call. */
+export function toolCallScanDeadline(now: () => number = () => performance.now()): ScanDeadline {
+  return { at: now() + HOOK_SCAN_DEADLINE_MS, now };
 }
 
 export async function runPreToolUse(
@@ -102,7 +113,12 @@ export async function runPreToolUse(
   emit: (output: HookOutput) => Promise<void>,
   options: PreToolUseRunOptions,
 ): Promise<PreToolUseRun> {
-  const callStartedAt = performance.now();
+  // Measured from THIS call, never from the process clock: an absolute
+  // HOOK_SCAN_DEADLINE_MS is already spent in any caller that has been up for
+  // longer than that, which turns every Bash payload scan into a silent no-op
+  // there (regionsOk false, no code_change row). toolCallScanDeadline() exists
+  // for exactly this default.
+  const scanDeadline = options.scanDeadline ?? toolCallScanDeadline();
   const toolName = getString(input, 'tool_name') ?? '';
   const sessionId = getString(input, 'session_id');
 
@@ -324,7 +340,7 @@ export async function runPreToolUse(
   const remote = isRemoteControlSession();
   const runtime = createPluginRuntime(gateway, config.settings, {
     dataDir: config.dataDir,
-    largeInput: largeInputBound(HOOK_SCAN_DEADLINE_MS),
+    largeInput: largeInputBound(scanDeadline.at, scanDeadline.now),
     blockRules: remote ? new Set([PROTECTED_PATH_RULE_ID]) : undefined,
   });
 
@@ -377,7 +393,7 @@ export async function runPreToolUse(
     // rules, and a payload scan that did not finish refuses the call.
     let regionsOk = bashPayloads.length > 0;
     for (const payload of bashPayloads) {
-      if (callScanBudgetSpent(callStartedAt)) {
+      if (scanDeadline.now() > scanDeadline.at) {
         regionsOk = false;
         break;
       }

@@ -47,6 +47,7 @@ import { registerSqlFunctions } from './internal/sql-functions.ts';
 import { escapeLikePattern } from './internal/sql-text.ts';
 import { failOpenTransaction, withTransaction } from './internal/transactions.ts';
 import { akaWarn } from './internal/warn.ts';
+import { assertStoreOpenAllowed } from './live-store-guard.ts';
 import { applyMigrations, isForeignSqliteLineage } from './migrations.ts';
 import type { ModPolicySources } from './mod-policy-snapshot.ts';
 import { refreshModPolicySnapshot } from './mod-policy-snapshot.ts';
@@ -625,6 +626,7 @@ export function openLocalDatabase(
   dir: string,
   options: OpenLocalDatabaseOptions = {},
 ): LocalDatabase {
+  assertStoreOpenAllowed(dir);
   ensureDataDirSync(dir);
   const file = join(dir, DB_FILENAME);
   // A snapshot killed part-way leaves a staging directory holding a full copy of

@@ -1,6 +1,7 @@
 import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { releaseBuildDefine } from '@akasecurity/persistence/release-build-define';
 import { defineConfig } from 'tsup';
 
 // esbuild (on releases predating node:sqlite in its builtin list) externalizes
@@ -89,6 +90,9 @@ export default defineConfig({
   outDir: 'scripts',
   splitting: false,
   // Hook scripts must be self-contained: the user's machine has no node_modules
+  // A release workflow builds with AKA_RELEASE_BUILD=1, which marks the bundle
+  // as a release; any other build refuses to open the live store.
+  define: releaseBuildDefine(),
   noExternal: [/^@akasecurity\//, 'zod'],
   onSuccess: async () => {
     normalizeSqliteSpecifier('scripts');

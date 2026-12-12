@@ -47,12 +47,16 @@ drives it.
 **One path fails CLOSED on purpose: a field too large to scan in time.** Every capture path
 that answers to a deadline builds its runtime with `largeInput`, so a field of
 `LARGE_INPUT_THRESHOLD_CHARS` (32,768) or more is scanned in a worker under a hard deadline,
-and every bounded scan in one hook process — or one native-host request — draws on one
-deadline. Each sits inside whatever would otherwise answer for that path first:
+and every bounded scan in one hook process — or one native-host request, or one call the
+Claude Code hook server answers — draws on one deadline. Each sits inside whatever would otherwise answer for that path first:
 
 - **Claude Code and Codex** (`plugins/{claude-code,codex}/src/hooks/large-input.ts`): 6 s
   from process start for UserPromptSubmit and PreToolUse, PostToolUse's existing 7 s
-  field-loop deadline — inside the host's 10 s.
+  field-loop deadline — inside the host's 10 s. The Claude Code hook server outlives one
+  call, so there PreToolUse and PostToolUse each count their deadline from the tool call's
+  start (`toolCallScanDeadline`, `callScanDeadline`): two calls served by one process never
+  share a deadline, and PreToolUse never shares one with PostToolUse. Within one PreToolUse
+  call the large-input bound and the Bash payload loop stop on the same deadline.
 - **Antigravity PreToolUse** (`plugins/antigravity/src/hooks/large-input.ts`): 5.5 s from
   process start, inside `runHookFailOpen`'s 8 s WATCHDOG rather than the host's 10 s,
   because the watchdog resolves an undecided body with `{"decision":"allow"}` — a refusal

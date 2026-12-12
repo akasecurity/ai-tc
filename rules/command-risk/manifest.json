@@ -8,11 +8,13 @@
     "pkill-broad",
     "rm-rf-home-or-shared",
     "git-force-push",
+    "git-push-to-added-remote",
     "git-reset-hard",
     "curl-pipe-shell",
     "credential-file-read",
     "credential-file-grep",
     "credential-file-access",
+    "cloud-token-stash",
     "protected-path-access",
     "object-storage-upload",
     "alibaba-oss-host",
@@ -20,6 +22,7 @@
     "recon-then-egress",
     "offensive-security-tool",
     "sql-log-webshell",
+    "secret-env-into-egress",
     "process-secret-read"
   ]
 }

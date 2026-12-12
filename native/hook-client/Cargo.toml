@@ -1,0 +1,16 @@
+[package]
+name = "hook-client"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Hook client for the ai-tc hook server: sends a hook call over a unix socket, or hands it to the shell client"
+publish = false
+
+[dependencies]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

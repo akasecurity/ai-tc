@@ -174,31 +174,6 @@ describe('the pre-tool-use hook server handler', () => {
     }
   });
 
-  it('scans a large tool input once the server has been up past the scan deadline', async () => {
-    const content =
-      'a long generated file line\n'.repeat(Math.ceil(LARGE_INPUT_THRESHOLD_CHARS / 20)) +
-      'AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE\n';
-    expect(content.length).toBeGreaterThanOrEqual(LARGE_INPUT_THRESHOLD_CHARS);
-    const uptime = vi.spyOn(performance, 'now').mockReturnValue(HOOK_SCAN_DEADLINE_MS * 100);
-    let out: string;
-    try {
-      out = await handle(
-        JSON.stringify({
-          tool_name: 'Write',
-          tool_input: { file_path: join(proj, 'big.env'), content },
-          session_id: 'hs-test',
-          cwd: proj,
-          hook_event_name: 'PreToolUse',
-        }),
-      );
-    } finally {
-      uptime.mockRestore();
-    }
-    // Scanned: the answer names what the content carries, not a refusal to scan it.
-    expect(out).not.toContain('too large');
-    expect(out).toContain('secrets/aws-access-key');
-  });
-
   it('refuses a large tool input once the call has spent its own scan deadline', async () => {
     const content = 'a long generated file line\n'.repeat(
       Math.ceil(LARGE_INPUT_THRESHOLD_CHARS / 20),

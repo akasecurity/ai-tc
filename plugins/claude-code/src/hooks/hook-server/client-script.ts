@@ -23,6 +23,13 @@ import { PRESENCE_ONLY_ENV, VALUE_ENV } from './forwarded-env.ts';
 /** How long the shell client waits for an answer before it runs the node hook itself. */
 export const CLIENT_GIVE_UP_MS = 9000;
 
+// A prompt payload at least this many bytes long goes straight to the node hook:
+// it may reach the bounded large-input scan, whose refusal must land inside the
+// host's timeout, and a node hook started at once has that whole timeout. The
+// same value as the SDK's LARGE_INPUT_THRESHOLD_CHARS (the client tests hold
+// them equal); a payload has at least as many bytes as its prompt has characters.
+const PROMPT_NODE_HOOK_BYTES = 32_768;
+
 // Connects to the unix socket named by the first argument, sends its standard
 // input, closes its sending side, and prints what comes back. Gives up after 9
 // seconds, inside the host's 10-second hook budget. A complete answer ends with
@@ -91,6 +98,7 @@ export function hookClientScript(pluginVersion: string): string {
     '[ "$2" = declined ] && fallback',
     '[ -n "$HOME" ] || fallback',
     'command -v perl >/dev/null 2>&1 || fallback',
+    `[ "$hook" = user-prompt-submit ] && [ \${#input} -ge ${String(PROMPT_NODE_HOOK_BYTES)} ] && fallback`,
     "nl='",
     "'",
     'run=$HOME/.aka/run',

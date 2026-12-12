@@ -16,6 +16,7 @@ import { isParseableBinaryVersion } from '@akasecurity/persistence';
 import { BASELINE_HOOK_EVENTS, HOST_FLOORS } from '@akasecurity/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 
+import { hookServerHandlers } from '../../src/hooks/hook-server/handlers.ts';
 import { scannableInputFields, SCANNED_TOOL_NAMES } from '../../src/hooks/pre-tool-use-fields.ts';
 import { PROTECTED_PATH_TOOLS } from '../../src/hooks/protected-path-fields.ts';
 import { SUBAGENT_TOOLS } from '../../src/hooks/subagent-tools.ts';
@@ -305,5 +306,40 @@ describe('every registered hook event has a decided host floor', () => {
     // The positive control: an empty table satisfies all three partitions above.
     expect(gated.length).toBeGreaterThan(0);
     expect(registered.length).toBeGreaterThan(BASELINE_HOOK_EVENTS.length);
+  });
+});
+
+describe('hooks the hook server runs', () => {
+  // The client sends the name it is given and falls back to scripts/<name>.js, so
+  // the name must be both a script and a handler the server registers.
+  const served = (): Set<string> => new Set(hookServerHandlers(() => undefined).keys());
+  const clientHook = (event: string): string | undefined => {
+    const commands = (manifest.hooks[event] ?? []).flatMap((entry) =>
+      (entry.hooks ?? []).map((hook) => hook.command ?? ''),
+    );
+    expect(commands, `${event} has one command`).toHaveLength(1);
+    return /^sh "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/hook-client\.sh" ([\w-]+)$/.exec(
+      commands[0] ?? '',
+    )?.[1];
+  };
+
+  it.each([
+    ['UserPromptSubmit', 'user-prompt-submit'],
+    ['Stop', 'stop'],
+    ['MessageDisplay', 'message-display'],
+  ])('runs %s through the hook client as %s, a hook the server serves', (event, name) => {
+    expect(clientHook(event)).toBe(name);
+    expect(served().has(name)).toBe(true);
+  });
+
+  it('serves every hook the manifest sends to the hook client, and the tool hooks among them', () => {
+    const named = Object.values(manifest.hooks)
+      .flat()
+      .flatMap((entry) => entry.hooks ?? [])
+      .flatMap(({ command }) => [...(command ?? '').matchAll(/hook-client\.sh" ([\w-]+)/g)])
+      .map((m) => m[1]);
+    expect(named).toEqual(expect.arrayContaining(['pre-tool-use', 'post-tool-use']));
+    const known = served();
+    expect(named.filter((name) => name === undefined || !known.has(name))).toEqual([]);
   });
 });

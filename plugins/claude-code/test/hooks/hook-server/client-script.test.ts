@@ -16,6 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { LARGE_INPUT_THRESHOLD_CHARS } from '@akasecurity/plugin-sdk';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { removeTree } from '../../../../../test/helpers/remove-tree.ts';
@@ -99,6 +100,7 @@ function runClient(options: {
   env?: Record<string, string | undefined>;
   path?: string;
   cwd?: string;
+  hook?: string;
   /** Arguments after the hook name, as the native client passes when it hands a call back. */
   args?: string[];
 }): Promise<Outcome> {
@@ -111,7 +113,11 @@ function runClient(options: {
     for (const [key, value] of Object.entries(options.env ?? {})) {
       if (value !== undefined) env[key] = value;
     }
-    const argv = [join(scripts, 'hook-client.sh'), 'pre-tool-use', ...(options.args ?? [])];
+    const argv = [
+      join(scripts, 'hook-client.sh'),
+      options.hook ?? 'pre-tool-use',
+      ...(options.args ?? []),
+    ];
     const child = spawn(options.shell, argv, {
       env,
       cwd: options.cwd ?? tmpdir(),
@@ -385,14 +391,14 @@ describeServer.each(SHELLS)('the hook client under %s with a server', (shell) =>
     for (const home of homes.splice(0)) removeTree(home);
   });
 
-  async function serve(handler: HookHandler): Promise<string> {
+  async function serve(handler: HookHandler, hook = 'pre-tool-use'): Promise<string> {
     const home = mkdtempSync(join(tmpdir(), 'aka-hc-srv-'));
     homes.push(home);
     const dir = join(home, '.aka', 'run');
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const running = await startHookServer({
       socketPath: join(dir, `hook-${VERSION}.sock`),
-      handlers: new Map([['pre-tool-use', handler]]),
+      handlers: new Map([[hook, handler]]),
       idleMs: 60_000,
       maxAgeMs: 60_000,
       handlerTimeoutMs: 5_000,
@@ -480,6 +486,31 @@ describeServer.each(SHELLS)('the hook client under %s with a server', (shell) =>
     expect(readNodeLog()).not.toContain('--daemonize');
   });
 
+  it('runs the node hook for a prompt payload at the large-input threshold, without asking the server', async () => {
+    resetNodeLog();
+    const seen: number[] = [];
+    const home = await serve((request) => {
+      seen.push(request.payload.length);
+      return Promise.resolve('served');
+    }, 'user-prompt-submit');
+    // Padded to an exact byte count; the payload's own length can only be at
+    // least the prompt's, so every prompt the bounded scan would take is here.
+    const sized = (bytes: number): string => {
+      const head = '{"prompt":"';
+      return `${head}${'p'.repeat(bytes - head.length - 2)}"}`;
+    };
+    const large = sized(LARGE_INPUT_THRESHOLD_CHARS);
+    const out = await runClient({ shell, home, payload: large, hook: 'user-prompt-submit' });
+    expect(out.stdout).toBe(`NODE:${large}`);
+    expect(seen).toEqual([]);
+    const under = sized(LARGE_INPUT_THRESHOLD_CHARS - 1);
+    const served = await runClient({ shell, home, payload: under, hook: 'user-prompt-submit' });
+    expect(served.stdout).toBe('served');
+    expect(seen).toEqual([LARGE_INPUT_THRESHOLD_CHARS - 1]);
+    // A tool call of the same size still goes to the server, which supplies credentials.
+    const tool = await serve(() => Promise.resolve('tool served'));
+    expect((await runClient({ shell, home: tool, payload: large })).stdout).toBe('tool served');
+  });
   it.each(['declined', 'unanswered'])(
     'does not send a call the native client hands back as %s to the server again',
     async (outcome) => {

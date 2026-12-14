@@ -242,7 +242,12 @@ function changesOf(stmt: StatementSync, params: Record<string, string>): number 
 }
 
 function trimSlash(path: string): string {
-  return path.replace(/[/\\]+$/, '');
+  // A trailing-separator regex (`/[/\\]+$/`) rescans from every position when a
+  // run of separators does not END in one — quadratic, and a path length is not
+  // bounded. CodeQL js/polynomial-redos, alert #66.
+  let end = path.length;
+  while (end > 0 && (path[end - 1] === '/' || path[end - 1] === '\\')) end -= 1;
+  return path.slice(0, end);
 }
 
 function paramsOf(opts: StaleFindingsOptions): Params {

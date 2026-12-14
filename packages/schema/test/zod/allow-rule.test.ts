@@ -72,6 +72,39 @@ describe('allow rule guardrails', () => {
     );
   });
 
+  it('accepts a domain at the length limits and refuses one past them', () => {
+    const label63 = 'a'.repeat(63);
+    // 63 + 1 + 63 + 1 + 63 + 1 + 61 = 253, the longest name DNS allows.
+    const longest = [label63, label63, label63, 'c'.repeat(61)].join('.');
+    expect(longest).toHaveLength(253);
+    expect(allowRuleRefusal({ kind: 'email-domain', domain: longest }, null)).toBeNull();
+    expect(allowRuleRefusal({ kind: 'email-domain', domain: `${longest}c` }, null)).toMatch(
+      /not a domain/,
+    );
+    expect(allowRuleRefusal({ kind: 'email-domain', domain: `${label63}.com` }, null)).toBeNull();
+    expect(
+      allowRuleRefusal({ kind: 'email-domain', domain: `${'a'.repeat(64)}.com` }, null),
+    ).toMatch(/not a domain/);
+  });
+
+  it('refuses a domain with a misplaced hyphen, an empty label or a bad tld', () => {
+    for (const domain of ['a-b.com', 'a1.com', 'a.b.example.com', 'a.io']) {
+      expect(allowRuleRefusal({ kind: 'email-domain', domain }, null)).toBeNull();
+    }
+    for (const domain of [
+      '-a.com',
+      'a-.com',
+      'a..com',
+      '.com',
+      'a_b.com',
+      'a.c',
+      'a.c1',
+      'a.com-',
+    ]) {
+      expect(allowRuleRefusal({ kind: 'email-domain', domain }, null)).toMatch(/not a domain/);
+    }
+  });
+
   it('refuses a secrets path rule without a repository, and allows it with one', () => {
     const matcher: AllowRuleMatcher = { kind: 'path', glob: 'test/fixtures/', category: 'secret' };
     expect(allowRuleRefusal(matcher, null)).toMatch(/limited to one repository/);

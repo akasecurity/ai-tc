@@ -308,6 +308,22 @@ describe('skipped directories', () => {
     expect(has(scan)).toBe(true);
     expect(has(live)).toBe(true);
   });
+
+  it('strips trailing separators without quadratic backtracking', () => {
+    // A run of separators that does not END in one makes a trailing-separator
+    // regex rescan from every position: 60k of them cost seconds, while a scan
+    // from the end costs microseconds. A home directory string has no length
+    // bound, so the regex form was quadratic on input the user controls.
+    const hostile = `${'/'.repeat(60_000)}x`;
+    const started = process.hrtime.bigint();
+    const preview = db.staleFindings.preview({
+      ...OPTS,
+      skippedDirs: { homes: [hostile], keep: [hostile] },
+    });
+    const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
+    expect(preview.skippedDirs).toBe(0);
+    expect(elapsedMs).toBeLessThan(500);
+  });
 });
 
 describe('what is never deleted', () => {

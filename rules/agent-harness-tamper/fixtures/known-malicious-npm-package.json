@@ -167,5 +167,49 @@
     "text": "npx -y @guicai777/mcp-doctor-lite",
     "shouldMatch": false,
     "eventKind": "tool_use"
+  },
+  {
+    "label": "tensorlake pinned to the malicious version",
+    "text": "npm install tensorlake@0.5.144",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "tensorlake pinned with pnpm add",
+    "text": "pnpm add tensorlake@0.5.144",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "tensorlake exact in package.json",
+    "text": "\"dependencies\": {\n    \"tensorlake\": \"0.5.144\"\n  }",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/w/package.json"
+  },
+  {
+    "label": "tensorlake unpinned",
+    "text": "npm install tensorlake",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "tensorlake pinned to another version",
+    "text": "npm install tensorlake@0.5.143",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "tensorlake pinned to a longer version",
+    "text": "npm install tensorlake@0.5.1440",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "tensorlake at another version in package.json",
+    "text": "\"dependencies\": {\n    \"tensorlake\": \"0.5.143\"\n  }",
+    "shouldMatch": false,
+    "eventKind": "code_change",
+    "filePath": "/w/package.json"
   }
 ]

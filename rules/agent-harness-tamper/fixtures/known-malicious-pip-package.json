@@ -1,0 +1,164 @@
+[
+  {
+    "label": "claude-utils with pip",
+    "text": "pip install claude-utils",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "claude-utils pinned to a listed version",
+    "text": "pip3 install claude-utils==1.0.2",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "claude-utils with an underscore spelling, via uv pip",
+    "text": "uv pip install claude_utils",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "claude-utils through python -m pip",
+    "text": "python3 -m pip install --user Claude.Utils",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "claude-utils added with uv add",
+    "text": "uv add claude-utils",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "teamviewer-mcp-server at any version",
+    "text": "pip install -U teamviewer-mcp-server",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "teamviewer-mcp-server after a cd",
+    "text": "cd /tmp/w && pip install teamviewer-mcp-server>=0.1",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "pyxcp pinned to 0.31.1",
+    "text": "pip install pyxcp==0.31.1",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "pyxcp pinned to 0.31.2 with an extra",
+    "text": "pip3 install 'pyxcp[gui]==0.31.2'",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "agent-framework pinned to 1.26.1",
+    "text": "pip install agent-framework==1.26.1",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "agent-framework pinned to 1.26.2 via uv pip",
+    "text": "uv pip install agent_framework==1.26.2",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "zotero-mcp-server pinned to 0.18.1",
+    "text": "python -m pip install zotero-mcp-server==0.18.1",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "pyxcp pinned among other requirements",
+    "text": "pip install requests pyxcp==0.31.1 numpy",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "an ordinary pip install",
+    "text": "pip install requests",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "pyxcp unpinned",
+    "text": "pip install pyxcp",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "pyxcp pinned to a safe version",
+    "text": "pip install pyxcp==0.31.0",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "pyxcp pinned to a longer version",
+    "text": "pip install pyxcp==0.31.10",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "pyxcp with a lower bound only",
+    "text": "pip install 'pyxcp>=0.30'",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "agent-framework unpinned",
+    "text": "pip install agent-framework",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "agent-framework pinned to a safe version",
+    "text": "pip install agent-framework==1.26.0",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a sibling package pinned to a listed version",
+    "text": "pip install agent-framework-core==1.26.1",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "zotero-mcp-server pinned to a safe version",
+    "text": "uv pip install zotero-mcp-server==0.18.0",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a package whose name only starts with a listed one",
+    "text": "pip install claude-utils-extra",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "claude-utils uninstalled",
+    "text": "pip uninstall -y claude-utils",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "claude-utils looked up",
+    "text": "pip show claude-utils",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the install quoted in an echo",
+    "text": "echo \"pip install claude-utils\"",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "an npm install of the same name",
+    "text": "npm install claude-utils",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  }
+]

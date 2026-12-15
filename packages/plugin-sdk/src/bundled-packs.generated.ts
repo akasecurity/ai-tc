@@ -10,7 +10,7 @@
 // Regenerate after adding/removing a rule or pack under rules/:
 //   pnpm --filter @akasecurity/plugin-sdk gen:bundled-packs
 //
-// 10 packs / 138 rules.
+// 10 packs / 139 rules.
 /* eslint-disable simple-import-sort/imports */
 import type { BuiltinPolicyId } from '@akasecurity/schema';
 import agentEgressAgentProbeHost from '../../../rules/agent-egress/agent-probe-host.json';
@@ -24,6 +24,7 @@ import agentHarnessTamperAgentEndpointRedirect from '../../../rules/agent-harnes
 import agentHarnessTamperGitExecConfig from '../../../rules/agent-harness-tamper/git-exec-config.json';
 import agentHarnessTamperHarnessConfigWrite from '../../../rules/agent-harness-tamper/harness-config-write.json';
 import agentHarnessTamperKnownMaliciousNpmPackage from '../../../rules/agent-harness-tamper/known-malicious-npm-package.json';
+import agentHarnessTamperKnownMaliciousPipPackage from '../../../rules/agent-harness-tamper/known-malicious-pip-package.json';
 import agentHarnessTamperLaunchctlSubmit from '../../../rules/agent-harness-tamper/launchctl-submit.json';
 import agentHarnessTamperMcpServerLauncher from '../../../rules/agent-harness-tamper/mcp-server-launcher.json';
 import agentHarnessTamperToolOutputOutboundCall from '../../../rules/agent-harness-tamper/tool-output-outbound-call.json';
@@ -188,7 +189,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
   {
     packId: 'agent-harness-tamper',
     name: 'Agent harness tampering',
-    version: '0.2.0',
+    version: '0.3.0',
     rawRules: [
       agentHarnessTamperMcpServerLauncher,
       agentHarnessTamperAgentEndpointRedirect,
@@ -196,6 +197,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       agentHarnessTamperAgentApprovalBypass,
       agentHarnessTamperLaunchctlSubmit,
       agentHarnessTamperKnownMaliciousNpmPackage,
+      agentHarnessTamperKnownMaliciousPipPackage,
       agentHarnessTamperToolOutputOutboundCall,
       agentHarnessTamperHarnessConfigWrite,
     ],
@@ -206,6 +208,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'agent-harness-tamper/agent-approval-bypass': 'Agent approval bypass',
       'agent-harness-tamper/launchctl-submit': 'launchctl submit',
       'agent-harness-tamper/known-malicious-npm-package': 'Malicious npm package',
+      'agent-harness-tamper/known-malicious-pip-package': 'Malicious Python package',
       'agent-harness-tamper/tool-output-outbound-call': 'Outbound call after MCP output',
       'agent-harness-tamper/harness-config-write': 'Harness config write',
     },

@@ -160,5 +160,29 @@
     "text": "npm install claude-utils",
     "shouldMatch": false,
     "eventKind": "tool_use"
+  },
+  {
+    "label": "pyxcp lower bound that contains the bad release",
+    "text": "pip install 'pyxcp>=0.31.1'",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "agent-framework compatible release that contains the bad release",
+    "text": "pip install agent-framework~=1.26.1",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "zotero-mcp-server lower bound that contains the bad release",
+    "text": "pip install 'zotero-mcp-server>=0.18.1'",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "agent-framework lower bound below the bad release",
+    "text": "pip install 'agent-framework>=1.25'",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
   }
 ]

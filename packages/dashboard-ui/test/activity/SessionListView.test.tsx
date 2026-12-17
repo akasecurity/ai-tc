@@ -151,7 +151,7 @@ describe('SessionListView draws each session activity it is handed', () => {
   it('adds no text to the row', () => {
     const drawn = sparkline(render({ activity: { 'sess-1': { buckets } } }));
     expect(drawn).not.toBe('');
-    expect(drawn.replace(/<[^>]*>/g, '')).toBe('');
+    expect(drawn).toMatch(/^(?:<[^>]*>)*$/);
   });
 
   it('colours the bars with theme tokens only', () => {

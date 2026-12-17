@@ -191,6 +191,9 @@ describe('allow rule guardrails', () => {
 describe('allow rule helpers', () => {
   it('normalizes a domain and spots free-mail ones', () => {
     expect(normalizeEmailDomain(' @Example.COM. ')).toBe('example.com');
+    expect(normalizeEmailDomain('@@example.com...')).toBe('example.com');
+    expect(normalizeEmailDomain('a..b')).toBe('a..b');
+    expect(normalizeEmailDomain('...')).toBe('');
     expect(isFreeMailDomain('googlemail.com')).toBe(true);
     expect(isFreeMailDomain('example.com')).toBe(false);
   });

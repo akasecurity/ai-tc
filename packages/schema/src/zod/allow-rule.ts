@@ -211,7 +211,11 @@ function isDomainShape(domain: string): boolean {
 
 /** `domain` lowercased and without a leading `@` or trailing dot. */
 export function normalizeEmailDomain(domain: string): string {
-  return domain.trim().toLowerCase().replace(/^@+/, '').replace(/\.+$/, '');
+  const bare = domain.trim().toLowerCase().replace(/^@+/, '');
+  // A scan, not /\.+$/: that regex backtracks quadratically on a run of dots.
+  let end = bare.length;
+  while (end > 0 && bare.charCodeAt(end - 1) === 0x2e) end -= 1;
+  return bare.slice(0, end);
 }
 
 // Providers that run the same mailbox service under many country domains.

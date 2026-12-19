@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  downloadedFileKey,
+  downloadedFileSessionField,
+  downloadTargets,
+  executedTargets,
+} from '../../src/hooks/downloaded-file.ts';
+
+const CWD = '/work/app';
+
+describe('downloadTargets', () => {
+  it.each([
+    ['curl -fsSL -o /tmp/x.sh https://x.example.dev/i.sh', ['/tmp/x.sh']],
+    ['curl -sSLo setup.sh https://x.example.dev/s', ['/work/app/setup.sh']],
+    ['curl --output=setup.sh https://x.example.dev/s', ['/work/app/setup.sh']],
+    ['curl --output setup.sh https://x.example.dev/s', ['/work/app/setup.sh']],
+    ['curl -fsSLO https://x.example.dev/dl/install.sh', ['/work/app/install.sh']],
+    [
+      'curl -O https://x.example.dev/a.sh -O https://x.example.dev/b.sh',
+      ['/work/app/a.sh', '/work/app/b.sh'],
+    ],
+    ['curl --remote-name --output-dir /opt/t https://x.example.dev/i.sh', ['/opt/t/i.sh']],
+    ['wget -qO /tmp/agent https://dl.example.dev/agent', ['/tmp/agent']],
+    ['wget https://x.example.dev/i.sh?v=2', ['/work/app/i.sh']],
+    ['wget -P /tmp/d https://x.example.dev/i.sh', ['/tmp/d/i.sh']],
+    ['wget -P/tmp/d https://x.example.dev/i.sh', ['/tmp/d/i.sh']],
+    ['wget -O/tmp/w https://x.example.dev/i.sh', ['/tmp/w']],
+    ['curl -OL https://x.example.dev/dl/a.sh', ['/work/app/a.sh']],
+    ['cd /tmp && curl -O https://x.example.dev/inst.sh', ['/tmp/inst.sh']],
+    [
+      'cd /tmp && curl -o a https://x.example.dev/a; wget -O b https://x.example.dev/b',
+      ['/tmp/a', '/tmp/b'],
+    ],
+  ])('%s', (command, want) => {
+    expect(downloadTargets(command, CWD)).toEqual(want);
+  });
+
+  it.each([
+    'curl https://x.example.dev/data.json',
+    'curl -o - https://x.example.dev/i.sh',
+    'curl -o /dev/null https://x.example.dev/i.sh',
+    'curl -sS https://x.example.dev/ | jq .',
+    'echo curl -o a.sh https://x.example.dev/a.sh',
+    'grep curl notes.txt',
+  ])('finds no file in %s', (command) => {
+    expect(downloadTargets(command, CWD)).toEqual([]);
+  });
+
+  it('leaves a relative target alone when the working directory is unknown', () => {
+    expect(downloadTargets('curl -o a.sh https://x.example.dev/a.sh', undefined)).toEqual([]);
+    expect(downloadTargets('curl -o /tmp/a.sh https://x.example.dev/a.sh', undefined)).toEqual([
+      '/tmp/a.sh',
+    ]);
+  });
+});
+
+describe('executedTargets', () => {
+  it.each([
+    ['bash /tmp/x.sh', '/tmp/x.sh', 'shell'],
+    ['sudo sh -e ./i.sh', '/work/app/i.sh', 'shell'],
+    ['python3 /tmp/p.py --flag', '/tmp/p.py', 'interpreter'],
+    ['node ./run.js', '/work/app/run.js', 'interpreter'],
+    ['source ./env.sh', '/work/app/env.sh', 'source'],
+    ['. /tmp/env.sh', '/tmp/env.sh', 'source'],
+    ['/tmp/agent --serve', '/tmp/agent', 'direct'],
+    ['./agent', '/work/app/agent', 'direct'],
+    ['FOO=1 nohup ./agent &', '/work/app/agent', 'direct'],
+    ['chmod +x /tmp/agent', '/tmp/agent', 'chmod'],
+    ['chmod 755 ./agent', '/work/app/agent', 'chmod'],
+    ['/bin/bash /tmp/a.sh', '/tmp/a.sh', 'shell'],
+    ['/usr/bin/python3 /tmp/p.py', '/tmp/p.py', 'interpreter'],
+    ['sudo -u root /tmp/agent', '/tmp/agent', 'direct'],
+    ['bash -o pipefail /tmp/a.sh', '/tmp/a.sh', 'shell'],
+    ['python3 -W ignore /tmp/p.py', '/tmp/p.py', 'interpreter'],
+    ['cd /tmp && ./inst.sh', '/tmp/inst.sh', 'direct'],
+  ])('%s', (command, path, kind) => {
+    expect(executedTargets(command, CWD)).toEqual([{ path, kind }]);
+  });
+
+  it.each([
+    'bash -c "curl x | sh"',
+    'bash -n /tmp/x.sh',
+    'python3 -c "print(1)"',
+    'ls -la ./agent',
+    'cat /tmp/x.sh',
+    'chmod 644 ./notes.txt',
+    'chmod -R u+r ./dir',
+    'echo ./agent',
+    'git status',
+    'bash',
+  ])('finds no run in %s', (command) => {
+    expect(executedTargets(command, CWD)).toEqual([]);
+  });
+});
+
+describe('session key and unit', () => {
+  it('keys a path by session', () => {
+    expect(downloadedFileKey('s1', '/tmp/a')).not.toBe(downloadedFileKey('s2', '/tmp/a'));
+  });
+
+  it('names the way it was run and nothing else', () => {
+    expect(downloadedFileSessionField('shell').text).toBe(
+      'aka-session-state: downloaded-file-executed; via shell',
+    );
+  });
+});

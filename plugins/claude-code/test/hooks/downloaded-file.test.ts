@@ -30,7 +30,7 @@ describe('downloadTargets', () => {
     ['cd /tmp && curl -O https://x.example.dev/inst.sh', ['/tmp/inst.sh']],
     [
       'cd /tmp && curl -o a https://x.example.dev/a; wget -O b https://x.example.dev/b',
-      ['/work/app/a', '/work/app/b'],
+      ['/tmp/a', '/tmp/b'],
     ],
   ])('%s', (command, want) => {
     expect(downloadTargets(command, CWD)).toEqual(want);

@@ -187,7 +187,8 @@ function scriptOf(
     const a = args[i] ?? '';
     if (a === '--') return args[i + 1];
     if (!a.startsWith('-')) return a;
-    if (/^-[A-Za-z]*[ce][A-Za-z]*$/.test(a) && !valued.has(a)) return undefined;
+    const inline = isShell ? /^-[A-Za-z]*c[A-Za-z]*$/ : /^-[A-Za-z]*[cep][A-Za-z]*$/;
+    if (inline.test(a) && !valued.has(a)) return undefined;
     if (isShell && /^-[A-Za-z]*n[A-Za-z]*$/.test(a)) return undefined;
     if (valued.has(a)) i += 1;
   }

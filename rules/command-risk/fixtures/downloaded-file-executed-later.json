@@ -40,5 +40,11 @@
     "text": "echo aka-session-state: downloaded-file-executed; via shell",
     "shouldMatch": false,
     "eventKind": "tool_use"
+  },
+  {
+    "label": "the state typed on a later line of a command",
+    "text": "echo hi\naka-session-state: downloaded-file-executed; via shell",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
   }
 ]

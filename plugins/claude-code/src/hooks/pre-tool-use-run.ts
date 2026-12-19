@@ -593,6 +593,7 @@ export async function runPreToolUse(
 // The longest Bash command read for downloads and runs; a longer one is a script body
 // the other rules already scan, and parsing it here would cost the fast path.
 const DOWNLOAD_PARSE_MAX_CHARS = 8192;
+const DOWNLOADS_RECORDED_PER_CALL = 4;
 
 // A Bash call that runs a file an earlier call in this session downloaded carries a
 // synthetic unit for the command-risk rule; every download this call makes is
@@ -608,21 +609,29 @@ function downloadedFileFields(
   if (toolName !== 'Bash' || typeof command !== 'string' || sessionId === undefined) return [];
   if (
     command.length > DOWNLOAD_PARSE_MAX_CHARS ||
-    !/curl|wget|\/|\.|chmod|source|sh\b/.test(command)
+    !/curl|wget|\/|\.|chmod|source|sh\b|node|perl|ruby|python/.test(command)
   ) {
     return [];
   }
-  const runs = executedTargets(command, cwd);
-  const downloads = downloadTargets(command, cwd);
-  if (runs.length === 0 && downloads.length === 0) return [];
-  const { dataDir } = loadConfigOnce();
-  const hit = runs.find((r) =>
-    isSessionMarked(dataDir, DOWNLOADED_FILE_MARKER, downloadedFileKey(sessionId, r.path)),
-  );
-  for (const path of downloads) {
-    markSession(dataDir, DOWNLOADED_FILE_MARKER, downloadedFileKey(sessionId, path));
+  try {
+    const runs = executedTargets(command, cwd);
+    const downloads = downloadTargets(command, cwd);
+    if (runs.length === 0 && downloads.length === 0) return [];
+    const { dataDir } = loadConfigOnce();
+    const marked = (path: string): boolean =>
+      isSessionMarked(dataDir, DOWNLOADED_FILE_MARKER, downloadedFileKey(sessionId, path));
+    const hit = runs.find((r) => marked(r.path));
+    // The marker keeps the newest few entries, so one call records only a handful
+    // and never a path it already holds.
+    for (const path of downloads.slice(0, DOWNLOADS_RECORDED_PER_CALL)) {
+      if (!marked(path)) {
+        markSession(dataDir, DOWNLOADED_FILE_MARKER, downloadedFileKey(sessionId, path));
+      }
+    }
+    return hit === undefined ? [] : [downloadedFileSessionField(hit.kind)];
+  } catch {
+    return [];
   }
-  return hit === undefined ? [] : [downloadedFileSessionField(hit.kind)];
 }
 
 // The fields for the paths this call names that the user protected. A fault here

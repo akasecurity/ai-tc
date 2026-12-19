@@ -63,10 +63,14 @@ const PREFIX_PROGRAMS = new Set(['sudo', 'doas', 'env', 'command', 'exec', 'nohu
 // The statement without leading `sudo`-style wrappers, their options and VAR=value words.
 function commandWords(tokens: readonly string[]): string[] {
   let i = 0;
+  let privilege = false;
   for (;;) {
     const t = tokens[i];
     if (t === undefined) break;
-    if (PREFIX_PROGRAMS.has(t) || /^-[^\s]*$/.test(t) || /^[A-Za-z_]\w*=/.test(t)) i += 1;
+    if (t === 'sudo' || t === 'doas') privilege = true;
+    // sudo and doas options that take a user, group or directory as the next word
+    if (privilege && /^-[ughCDRrtUp]$/.test(t)) i += 2;
+    else if (PREFIX_PROGRAMS.has(t) || /^-[^\s]*$/.test(t) || /^[A-Za-z_]\w*=/.test(t)) i += 1;
     else break;
   }
   return tokens.slice(i);
@@ -106,7 +110,7 @@ function downloadTargetsOf(words: readonly string[], cwd: string | undefined): s
       else if (a === '--remote-name' || a === '--remote-name-all') remoteName = true;
       else if (/^-[A-Za-z]+$/.test(a)) {
         if (a.endsWith('o') && next !== undefined) named.push(next);
-        if (a.endsWith('O')) remoteName = true;
+        if (a.includes('O')) remoteName = true;
       } else if (/^-[A-Za-z]*o.+/.test(a) && !a.startsWith('--')) {
         named.push(a.slice(a.indexOf('o') + 1));
       }
@@ -116,6 +120,8 @@ function downloadTargetsOf(words: readonly string[], cwd: string | undefined): s
       else if (a.startsWith('--directory-prefix=')) dir = a.slice('--directory-prefix='.length);
       else if (a === '--directory-prefix' && next !== undefined) dir = next;
       else if (a === '-P' && next !== undefined) dir = next;
+      else if (a.startsWith('-P') && a.length > 2) dir = a.slice(2);
+      else if (a.startsWith('-O') && a.length > 2) named.push(a.slice(2));
       else if (/^-[A-Za-z]+$/.test(a) && a.endsWith('O') && next !== undefined) named.push(next);
     }
   }
@@ -130,13 +136,21 @@ function downloadTargetsOf(words: readonly string[], cwd: string | undefined): s
   return out;
 }
 
+// A bare `cd dir` moves the directory later statements resolve against.
+function afterCd(words: readonly string[], cwd: string | undefined): string | undefined {
+  if (words[0] !== 'cd' || words.length !== 2) return cwd;
+  return absolute(words[1] ?? '', cwd) ?? cwd;
+}
+
 /** Absolute paths the command downloads to, from curl and wget statements. */
 export function downloadTargets(command: string, cwd: string | undefined): string[] {
   const out: string[] = [];
+  let here = cwd;
   for (const tokens of statements(command)) {
     const words = commandWords(tokens);
+    here = afterCd(words, here);
     const program = baseName(words[0] ?? '');
-    if (program === 'curl' || program === 'wget') out.push(...downloadTargetsOf(words, cwd));
+    if (program === 'curl' || program === 'wget') out.push(...downloadTargetsOf(words, here));
   }
   return out;
 }
@@ -149,29 +163,59 @@ const SYMBOLIC_EXEC_MODE = /^[ugoa]{0,4}\+[rwxX]{0,3}x[rwxX]{0,3}$/;
 const isExecMode = (word: string): boolean =>
   SYMBOLIC_EXEC_MODE.test(word) || (/^[0-7]{3,4}$/.test(word) && /[1357]/.test(word.slice(-3)));
 
+// Options that take the next word as their value, so that word is not the script.
+const SHELL_OPTION_VALUES = new Set(['-o', '-O', '--rcfile', '--init-file']);
+const INTERPRETER_OPTION_VALUES = new Set([
+  '-W',
+  '-X',
+  '-r',
+  '-I',
+  '--require',
+  '--import',
+  '--eval',
+  '--print',
+]);
+
+// The script a shell or interpreter is given: the first word that is neither an
+// option nor an option's value. Inline code (-c, -e) and a syntax check (-n) name none.
+function scriptOf(
+  args: readonly string[],
+  valued: ReadonlySet<string>,
+  isShell: boolean,
+): string | undefined {
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i] ?? '';
+    if (a === '--') return args[i + 1];
+    if (!a.startsWith('-')) return a;
+    if (/^-[A-Za-z]*[ce][A-Za-z]*$/.test(a) && !valued.has(a)) return undefined;
+    if (isShell && /^-[A-Za-z]*n[A-Za-z]*$/.test(a)) return undefined;
+    if (valued.has(a)) i += 1;
+  }
+  return undefined;
+}
+
 /** The files the command runs by path, each with how; absolute where resolvable. */
 export function executedTargets(
   command: string,
   cwd: string | undefined,
 ): { path: string; kind: RunKind }[] {
   const out: { path: string; kind: RunKind }[] = [];
+  let here = cwd;
   const add = (p: string | undefined, kind: RunKind): void => {
-    const abs = p === undefined ? undefined : absolute(p, cwd);
+    const abs = p === undefined ? undefined : absolute(p, here);
     if (abs !== undefined) out.push({ path: abs, kind });
   };
   for (const tokens of statements(command)) {
     const words = commandWords(tokens);
     const first = words[0];
     if (first === undefined) continue;
+    here = afterCd(words, here);
     const program = baseName(first);
     const rest = words.slice(1);
-    const firstFile = (): string | undefined => {
-      if (rest.some((a) => /^-[A-Za-z]*c[A-Za-z]*$/.test(a))) return undefined; // inline code
-      return rest.find((a) => !a.startsWith('-'));
-    };
-    if (/^(?:\.{1,2}\/|\/|~\/)/.test(first)) add(first, 'direct');
-    else if (SHELLS.has(program)) add(firstFile(), 'shell');
-    else if (INTERPRETERS.test(program)) add(firstFile(), 'interpreter');
+    if (SHELLS.has(program)) add(scriptOf(rest, SHELL_OPTION_VALUES, true), 'shell');
+    else if (INTERPRETERS.test(program))
+      add(scriptOf(rest, INTERPRETER_OPTION_VALUES, false), 'interpreter');
+    else if (/^(?:\.{1,2}\/|\/|~\/)/.test(first)) add(first, 'direct');
     else if (program === 'source' || program === '.') add(rest[0], 'source');
     else if (program === 'chmod') {
       const mode = rest.findIndex(isExecMode);

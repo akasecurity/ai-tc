@@ -7,7 +7,7 @@
   "matcher": {
     "type": "regex",
     "pattern": "^aka-session-state: downloaded-file-executed; via (?:shell|interpreter|source|direct|chmod)$",
-    "flags": "m"
+    "flags": ""
   },
   "examples": [
     "aka-session-state: downloaded-file-executed; via shell",

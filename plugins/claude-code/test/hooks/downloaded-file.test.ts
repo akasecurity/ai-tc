@@ -24,6 +24,10 @@ describe('downloadTargets', () => {
     ['wget -qO /tmp/agent https://dl.example.dev/agent', ['/tmp/agent']],
     ['wget https://x.example.dev/i.sh?v=2', ['/work/app/i.sh']],
     ['wget -P /tmp/d https://x.example.dev/i.sh', ['/tmp/d/i.sh']],
+    ['wget -P/tmp/d https://x.example.dev/i.sh', ['/tmp/d/i.sh']],
+    ['wget -O/tmp/w https://x.example.dev/i.sh', ['/tmp/w']],
+    ['curl -OL https://x.example.dev/dl/a.sh', ['/work/app/a.sh']],
+    ['cd /tmp && curl -O https://x.example.dev/inst.sh', ['/tmp/inst.sh']],
     [
       'cd /tmp && curl -o a https://x.example.dev/a; wget -O b https://x.example.dev/b',
       ['/work/app/a', '/work/app/b'],
@@ -64,12 +68,19 @@ describe('executedTargets', () => {
     ['FOO=1 nohup ./agent &', '/work/app/agent', 'direct'],
     ['chmod +x /tmp/agent', '/tmp/agent', 'chmod'],
     ['chmod 755 ./agent', '/work/app/agent', 'chmod'],
+    ['/bin/bash /tmp/a.sh', '/tmp/a.sh', 'shell'],
+    ['/usr/bin/python3 /tmp/p.py', '/tmp/p.py', 'interpreter'],
+    ['sudo -u root /tmp/agent', '/tmp/agent', 'direct'],
+    ['bash -o pipefail /tmp/a.sh', '/tmp/a.sh', 'shell'],
+    ['python3 -W ignore /tmp/p.py', '/tmp/p.py', 'interpreter'],
+    ['cd /tmp && ./inst.sh', '/tmp/inst.sh', 'direct'],
   ])('%s', (command, path, kind) => {
     expect(executedTargets(command, CWD)).toEqual([{ path, kind }]);
   });
 
   it.each([
     'bash -c "curl x | sh"',
+    'bash -n /tmp/x.sh',
     'python3 -c "print(1)"',
     'ls -la ./agent',
     'cat /tmp/x.sh',

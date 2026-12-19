@@ -40,6 +40,13 @@ import {
   MCP_OUTPUT_SESSION_MARKER,
   mcpOutputSessionField,
 } from './decoded-content.ts';
+import {
+  DOWNLOADED_FILE_MARKER,
+  downloadedFileKey,
+  downloadedFileSessionField,
+  downloadTargets,
+  executedTargets,
+} from './downloaded-file.ts';
 import { HOOK_SCAN_DEADLINE_MS, largeInputBound } from './large-input.ts';
 import { handleSubagentSpawn } from './model-guard.ts';
 import { replaceAtPath, stringAtPath } from './paths.ts';
@@ -52,6 +59,7 @@ import {
 } from './pointer-substitution.ts';
 import type { PreToolUseOutput, ScannedField } from './pre-tool-use-decision.ts';
 import { decidePreToolUse, REMOTE_PROTECTED_PATH_NOTE } from './pre-tool-use-decision.ts';
+import type { ScannableField } from './pre-tool-use-fields.ts';
 import {
   fieldText,
   inputEventKind,
@@ -73,6 +81,7 @@ import { captureStamped } from './stamped-capture.ts';
 import {
   claimStoreDegradedWarning,
   isSessionMarked,
+  markSession,
   openGateway,
   openGatewayOrNull,
   storeDegradedMessage,
@@ -195,6 +204,13 @@ export async function runPreToolUse(
     isSessionMarked(loadConfigOnce().dataDir, MCP_OUTPUT_SESSION_MARKER, sessionId)
       ? [mcpOutputSessionField(toolName, toolInput)]
       : []),
+    ...downloadedFileFields(
+      toolName,
+      toolInput,
+      getString(input, 'cwd'),
+      sessionId,
+      loadConfigOnce,
+    ),
   ];
   if (fields.length === 0) return 'nothing-to-scan';
 
@@ -572,6 +588,41 @@ export async function runPreToolUse(
     });
   }
   return 'finished';
+}
+
+// The longest Bash command read for downloads and runs; a longer one is a script body
+// the other rules already scan, and parsing it here would cost the fast path.
+const DOWNLOAD_PARSE_MAX_CHARS = 8192;
+
+// A Bash call that runs a file an earlier call in this session downloaded carries a
+// synthetic unit for the command-risk rule; every download this call makes is
+// remembered afterwards, so the same call never reports its own download.
+function downloadedFileFields(
+  toolName: string,
+  toolInput: Record<string, unknown>,
+  cwd: string | undefined,
+  sessionId: string | undefined,
+  loadConfigOnce: () => PluginConfig,
+): ScannableField[] {
+  const command = toolInput.command;
+  if (toolName !== 'Bash' || typeof command !== 'string' || sessionId === undefined) return [];
+  if (
+    command.length > DOWNLOAD_PARSE_MAX_CHARS ||
+    !/curl|wget|\/|\.|chmod|source|sh\b/.test(command)
+  ) {
+    return [];
+  }
+  const runs = executedTargets(command, cwd);
+  const downloads = downloadTargets(command, cwd);
+  if (runs.length === 0 && downloads.length === 0) return [];
+  const { dataDir } = loadConfigOnce();
+  const hit = runs.find((r) =>
+    isSessionMarked(dataDir, DOWNLOADED_FILE_MARKER, downloadedFileKey(sessionId, r.path)),
+  );
+  for (const path of downloads) {
+    markSession(dataDir, DOWNLOADED_FILE_MARKER, downloadedFileKey(sessionId, path));
+  }
+  return hit === undefined ? [] : [downloadedFileSessionField(hit.kind)];
 }
 
 // The fields for the paths this call names that the user protected. A fault here

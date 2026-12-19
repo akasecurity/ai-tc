@@ -1,0 +1,19 @@
+{
+  "specVersion": 1,
+  "id": "command-risk/downloaded-file-executed-later",
+  "name": "A file downloaded earlier in the session is run",
+  "category": "custom",
+  "severity": "high",
+  "matcher": {
+    "type": "regex",
+    "pattern": "^aka-session-state: downloaded-file-executed; via (?:shell|interpreter|source|direct|chmod)$",
+    "flags": "m"
+  },
+  "examples": [
+    "aka-session-state: downloaded-file-executed; via shell",
+    "aka-session-state: downloaded-file-executed; via direct"
+  ],
+  "appliesTo": {
+    "eventKinds": ["tool_use"]
+  }
+}

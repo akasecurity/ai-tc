@@ -1,0 +1,44 @@
+[
+  {
+    "label": "downloaded file run through a shell",
+    "text": "aka-session-state: downloaded-file-executed; via shell",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "downloaded file run directly",
+    "text": "aka-session-state: downloaded-file-executed; via direct",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "downloaded file made executable",
+    "text": "aka-session-state: downloaded-file-executed; via chmod",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a plain script run",
+    "text": "bash ./build.sh",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the other session state",
+    "text": "aka-session-state: mcp-output-in-session; outbound tool Bash; call curl",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "an unknown way of running it",
+    "text": "aka-session-state: downloaded-file-executed; via rm",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the state named inside prose",
+    "text": "echo aka-session-state: downloaded-file-executed; via shell",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  }
+]

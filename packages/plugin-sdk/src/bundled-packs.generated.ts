@@ -189,7 +189,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
   {
     packId: 'agent-harness-tamper',
     name: 'Agent harness tampering',
-    version: '0.3.0',
+    version: '0.4.0',
     rawRules: [
       agentHarnessTamperMcpServerLauncher,
       agentHarnessTamperAgentEndpointRedirect,

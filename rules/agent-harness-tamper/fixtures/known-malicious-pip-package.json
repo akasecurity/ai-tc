@@ -244,5 +244,29 @@
     "text": "uvx ruff check .",
     "shouldMatch": false,
     "eventKind": "tool_use"
+  },
+  {
+    "label": "claude-utils with a uv @latest suffix",
+    "text": "uvx claude-utils@latest",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "pyxcp pinned with the uv @ form",
+    "text": "uvx pyxcp@0.31.1",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "claude-utils with @ through uv tool install",
+    "text": "uv tool install claude-utils@1.0",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a safe pyxcp version with the uv @ form",
+    "text": "uvx pyxcp@0.31.0",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
   }
 ]

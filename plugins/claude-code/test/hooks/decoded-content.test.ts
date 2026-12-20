@@ -200,6 +200,9 @@ describe('mcpToolArgField', () => {
     ['mcp__Gemini__ask-gemini', ' --yolo'],
     ['mcp__plugin_gemini_gemini-cli__ask-gemini', '--yolo'],
     ['mcp__my_gemini__ask', '-y'],
+    // The server name is matched as a substring, so these are flagged too.
+    ['mcp__not-gemini__ask', '--yolo'],
+    ['mcp__gemini_docs__search', '--yolo'],
   ])('flags %s with model %s', (tool, model) => {
     const field = mcpToolArgField(tool, { prompt: 'p', model });
     expect(field?.text).toMatch(
@@ -215,6 +218,8 @@ describe('mcpToolArgField', () => {
     ['mcp__gemini-cli__ask-gemini', { model: '- a bullet' }],
     ['mcp__gemini-cli__ask-gemini', { model: '-5' }],
     ['mcp__sorting__list_items', { model: '-created_at' }],
+    // A Gemini tool under a server alias that does not contain `gemini` is not recognised.
+    ['mcp__ai__ask-gemini', { model: '--yolo' }],
     ['Bash', { model: '--yolo' }],
   ])('leaves %s with %j alone', (tool, input) => {
     expect(mcpToolArgField(tool, input)).toBeUndefined();

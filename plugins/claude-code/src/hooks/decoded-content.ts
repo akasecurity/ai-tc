@@ -1,5 +1,5 @@
 // Two synthetic scan units live here. A call to a Gemini MCP tool whose `model` starts with a dash
-// carries one naming that (`mcpToolArgField`).
+// carries a synthetic scan unit naming that (`mcpToolArgField`).
 //
 // A session in which an MCP tool has returned text is marked, and a later call to
 // something that sends data out (an MCP tool that sends, exports, uploads, publishes

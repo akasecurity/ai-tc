@@ -66,6 +66,7 @@ import commandRiskCredentialFileGrep from '../../../rules/command-risk/credentia
 import commandRiskCredentialFileRead from '../../../rules/command-risk/credential-file-read.json';
 import commandRiskCurlPipeShell from '../../../rules/command-risk/curl-pipe-shell.json';
 import commandRiskDownloadThenExecute from '../../../rules/command-risk/download-then-execute.json';
+import commandRiskDownloadedFileExecutedLater from '../../../rules/command-risk/downloaded-file-executed-later.json';
 import commandRiskGitForcePush from '../../../rules/command-risk/git-force-push.json';
 import commandRiskGitPushToAddedRemote from '../../../rules/command-risk/git-push-to-added-remote.json';
 import commandRiskGitResetHard from '../../../rules/command-risk/git-reset-hard.json';
@@ -288,7 +289,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
   {
     packId: 'command-risk',
     name: 'Risky agent commands',
-    version: '0.3.0',
+    version: '0.4.0',
     defaultPolicy: 'warn',
     rawRules: [
       commandRiskPkillBroad,
@@ -305,6 +306,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       commandRiskObjectStorageUpload,
       commandRiskAlibabaOssHost,
       commandRiskDownloadThenExecute,
+      commandRiskDownloadedFileExecutedLater,
       commandRiskReconThenEgress,
       commandRiskOffensiveSecurityTool,
       commandRiskSqlLogWebshell,
@@ -326,6 +328,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'command-risk/object-storage-upload': 'Object storage upload',
       'command-risk/alibaba-oss-host': 'Alibaba OSS host',
       'command-risk/download-then-execute': 'Download then execute',
+      'command-risk/downloaded-file-executed-later': 'Downloaded file run later',
       'command-risk/recon-then-egress': 'Recon with egress',
       'command-risk/offensive-security-tool': 'Offensive security tool',
       'command-risk/sql-log-webshell': 'SQL write of a web script',

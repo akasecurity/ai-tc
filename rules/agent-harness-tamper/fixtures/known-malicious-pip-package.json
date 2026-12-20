@@ -184,5 +184,65 @@
     "text": "pip install 'agent-framework>=1.25'",
     "shouldMatch": false,
     "eventKind": "tool_use"
+  },
+  {
+    "label": "claude-utils through pipx install",
+    "text": "pipx install claude-utils",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "pyxcp pinned, through pipx inject",
+    "text": "pipx inject mytool pyxcp==0.31.1",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "teamviewer-mcp-server through pipx run",
+    "text": "pipx run teamviewer-mcp-server --help",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "teamviewer-mcp-server through uv tool install",
+    "text": "uv tool install teamviewer-mcp-server",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "claude-utils through uvx --from",
+    "text": "cd /tmp && uvx --from claude-utils claude-utils-cli",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a clean package through pipx",
+    "text": "pipx install black",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a clean package through uv tool install",
+    "text": "uv tool install ruff",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a safe pyxcp version through pipx",
+    "text": "pipx install pyxcp==0.31.0",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "pipx list only",
+    "text": "pipx list --include-injected claude-utils",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "uvx of a clean tool",
+    "text": "uvx ruff check .",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
   }
 ]

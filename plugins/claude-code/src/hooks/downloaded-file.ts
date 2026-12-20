@@ -123,6 +123,7 @@ function downloadTargetsOf(words: readonly string[], cwd: string | undefined): s
       else if (a.startsWith('-P') && a.length > 2) dir = a.slice(2);
       else if (a.startsWith('-O') && a.length > 2) named.push(a.slice(2));
       else if (/^-[A-Za-z]+$/.test(a) && a.endsWith('O') && next !== undefined) named.push(next);
+      else if (/^-[A-Za-z]+O.+$/.test(a)) named.push(a.slice(a.indexOf('O') + 1));
     }
   }
   const names =

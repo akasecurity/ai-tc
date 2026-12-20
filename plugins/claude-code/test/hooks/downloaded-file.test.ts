@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -8,6 +10,8 @@ import {
 } from '../../src/hooks/downloaded-file.ts';
 
 const CWD = '/work/app';
+// Expected paths go through the same resolve() the module uses, so the table holds on Windows too.
+const abs = (paths: readonly string[]): string[] => paths.map((p) => resolve(p));
 
 describe('downloadTargets', () => {
   it.each([
@@ -26,6 +30,7 @@ describe('downloadTargets', () => {
     ['wget -P /tmp/d https://x.example.dev/i.sh', ['/tmp/d/i.sh']],
     ['wget -P/tmp/d https://x.example.dev/i.sh', ['/tmp/d/i.sh']],
     ['wget -O/tmp/w https://x.example.dev/i.sh', ['/tmp/w']],
+    ['wget -qO/tmp/w https://x.example.dev/i.sh', ['/tmp/w']],
     ['curl -OL https://x.example.dev/dl/a.sh', ['/work/app/a.sh']],
     ['cd /tmp && curl -O https://x.example.dev/inst.sh', ['/tmp/inst.sh']],
     [
@@ -33,7 +38,7 @@ describe('downloadTargets', () => {
       ['/tmp/a', '/tmp/b'],
     ],
   ])('%s', (command, want) => {
-    expect(downloadTargets(command, CWD)).toEqual(want);
+    expect(downloadTargets(command, CWD)).toEqual(abs(want));
   });
 
   it.each([
@@ -43,15 +48,18 @@ describe('downloadTargets', () => {
     'curl -sS https://x.example.dev/ | jq .',
     'echo curl -o a.sh https://x.example.dev/a.sh',
     'grep curl notes.txt',
+    'wget -qO- https://x.example.dev/a.sh',
+    'wget -qO - https://x.example.dev/a.sh',
+    'wget -O- https://x.example.dev/a.sh',
   ])('finds no file in %s', (command) => {
     expect(downloadTargets(command, CWD)).toEqual([]);
   });
 
   it('leaves a relative target alone when the working directory is unknown', () => {
     expect(downloadTargets('curl -o a.sh https://x.example.dev/a.sh', undefined)).toEqual([]);
-    expect(downloadTargets('curl -o /tmp/a.sh https://x.example.dev/a.sh', undefined)).toEqual([
-      '/tmp/a.sh',
-    ]);
+    expect(downloadTargets('curl -o /tmp/a.sh https://x.example.dev/a.sh', undefined)).toEqual(
+      abs(['/tmp/a.sh']),
+    );
   });
 });
 
@@ -75,7 +83,7 @@ describe('executedTargets', () => {
     ['python3 -W ignore /tmp/p.py', '/tmp/p.py', 'interpreter'],
     ['cd /tmp && ./inst.sh', '/tmp/inst.sh', 'direct'],
   ])('%s', (command, path, kind) => {
-    expect(executedTargets(command, CWD)).toEqual([{ path, kind }]);
+    expect(executedTargets(command, CWD)).toEqual([{ path: resolve(path), kind }]);
   });
 
   it.each([

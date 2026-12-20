@@ -628,7 +628,7 @@ describe('scannableInputFields — a Gemini MCP model argument', () => {
     expect(texts).toContain(
       'aka-tool-arg: mcp gemini; field model; value-starts-with-dash; tool ask-gemini',
     );
-    expect(fields.some((f) => f.path.join('.') === 'model')).toBe(true);
+    expect(fields.map((f) => f.path)).toContainEqual(['model']);
   });
 
   it('adds nothing for a model name', () => {

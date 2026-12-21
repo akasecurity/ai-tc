@@ -10,7 +10,7 @@
 // Regenerate after adding/removing a rule or pack under rules/:
 //   pnpm --filter @akasecurity/plugin-sdk gen:bundled-packs
 //
-// 10 packs / 140 rules.
+// 10 packs / 141 rules.
 /* eslint-disable simple-import-sort/imports */
 import type { BuiltinPolicyId } from '@akasecurity/schema';
 import agentEgressAgentProbeHost from '../../../rules/agent-egress/agent-probe-host.json';
@@ -27,6 +27,7 @@ import agentHarnessTamperKnownMaliciousNpmPackage from '../../../rules/agent-har
 import agentHarnessTamperKnownMaliciousPipPackage from '../../../rules/agent-harness-tamper/known-malicious-pip-package.json';
 import agentHarnessTamperLaunchctlSubmit from '../../../rules/agent-harness-tamper/launchctl-submit.json';
 import agentHarnessTamperMcpServerLauncher from '../../../rules/agent-harness-tamper/mcp-server-launcher.json';
+import agentHarnessTamperMcpToolFlagArgument from '../../../rules/agent-harness-tamper/mcp-tool-flag-argument.json';
 import agentHarnessTamperToolOutputOutboundCall from '../../../rules/agent-harness-tamper/tool-output-outbound-call.json';
 import codeFlawsAuthJwtNoVerify from '../../../rules/code-flaws/auth-jwt-no-verify.json';
 import codeFlawsAuthSslVerifyFalse from '../../../rules/code-flaws/auth-ssl-verify-false.json';
@@ -190,7 +191,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
   {
     packId: 'agent-harness-tamper',
     name: 'Agent harness tampering',
-    version: '0.4.0',
+    version: '0.5.0',
     rawRules: [
       agentHarnessTamperMcpServerLauncher,
       agentHarnessTamperAgentEndpointRedirect,
@@ -201,6 +202,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       agentHarnessTamperKnownMaliciousPipPackage,
       agentHarnessTamperToolOutputOutboundCall,
       agentHarnessTamperHarnessConfigWrite,
+      agentHarnessTamperMcpToolFlagArgument,
     ],
     shortNames: {
       'agent-harness-tamper/mcp-server-launcher': 'MCP server launcher',
@@ -212,6 +214,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'agent-harness-tamper/known-malicious-pip-package': 'Malicious Python package',
       'agent-harness-tamper/tool-output-outbound-call': 'Outbound call after MCP output',
       'agent-harness-tamper/harness-config-write': 'Harness config write',
+      'agent-harness-tamper/mcp-tool-flag-argument': 'Gemini model arg is a flag',
     },
   },
   {

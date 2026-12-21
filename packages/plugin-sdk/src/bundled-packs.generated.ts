@@ -10,7 +10,7 @@
 // Regenerate after adding/removing a rule or pack under rules/:
 //   pnpm --filter @akasecurity/plugin-sdk gen:bundled-packs
 //
-// 10 packs / 140 rules.
+// 10 packs / 143 rules.
 /* eslint-disable simple-import-sort/imports */
 import type { BuiltinPolicyId } from '@akasecurity/schema';
 import agentEgressAgentProbeHost from '../../../rules/agent-egress/agent-probe-host.json';
@@ -64,6 +64,7 @@ import commandRiskCredentialFileAccess from '../../../rules/command-risk/credent
 import commandRiskCredentialFileGrep from '../../../rules/command-risk/credential-file-grep.json';
 import commandRiskCredentialFileRead from '../../../rules/command-risk/credential-file-read.json';
 import commandRiskCurlPipeShell from '../../../rules/command-risk/curl-pipe-shell.json';
+import commandRiskDevServerAllInterfaces from '../../../rules/command-risk/dev-server-all-interfaces.json';
 import commandRiskDownloadThenExecute from '../../../rules/command-risk/download-then-execute.json';
 import commandRiskDownloadedFileExecutedLater from '../../../rules/command-risk/downloaded-file-executed-later.json';
 import commandRiskGitForcePush from '../../../rules/command-risk/git-force-push.json';
@@ -78,6 +79,8 @@ import commandRiskReconThenEgress from '../../../rules/command-risk/recon-then-e
 import commandRiskRmRfHomeOrShared from '../../../rules/command-risk/rm-rf-home-or-shared.json';
 import commandRiskSecretEnvIntoEgress from '../../../rules/command-risk/secret-env-into-egress.json';
 import commandRiskSqlLogWebshell from '../../../rules/command-risk/sql-log-webshell.json';
+import commandRiskViteDevServerExploitPath from '../../../rules/command-risk/vite-dev-server-exploit-path.json';
+import commandRiskViteImplantOutput from '../../../rules/command-risk/vite-implant-output.json';
 import coreCodeContextDbTableName from '../../../rules/core-code-context/db-table-name.json';
 import coreCodeContextFeatureFlag from '../../../rules/core-code-context/feature-flag.json';
 import coreCodeContextFilePath from '../../../rules/core-code-context/file-path.json';
@@ -286,7 +289,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
   {
     packId: 'command-risk',
     name: 'Risky agent commands',
-    version: '0.4.0',
+    version: '0.5.0',
     defaultPolicy: 'warn',
     rawRules: [
       commandRiskPkillBroad,
@@ -309,6 +312,9 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       commandRiskSqlLogWebshell,
       commandRiskSecretEnvIntoEgress,
       commandRiskProcessSecretRead,
+      commandRiskDevServerAllInterfaces,
+      commandRiskViteDevServerExploitPath,
+      commandRiskViteImplantOutput,
     ],
     shortNames: {
       'command-risk/pkill-broad': 'Broad pkill',
@@ -331,6 +337,9 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'command-risk/sql-log-webshell': 'SQL write of a web script',
       'command-risk/secret-env-into-egress': 'Secret env sent out',
       'command-risk/process-secret-read': 'Process or cluster secret read',
+      'command-risk/dev-server-all-interfaces': 'Dev server on all interfaces',
+      'command-risk/vite-dev-server-exploit-path': 'Vite dev-server exploit path',
+      'command-risk/vite-implant-output': 'Vite backdoor output',
     },
   },
   {

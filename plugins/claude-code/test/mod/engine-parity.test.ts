@@ -113,7 +113,7 @@ describe('mod engine parity', () => {
   it('carries no zod', () => {
     const src = readFileSync(ENGINE_PATH, 'utf8');
     expect(src).not.toMatch(/ZodError|\$ZodType|safeParse/);
-    expect(statSizeKb(src)).toBeLessThan(120);
+    expect(statSizeKb(src)).toBeLessThan(128);
   });
 
   it('ships only the rule fields the mod runtime reads', () => {

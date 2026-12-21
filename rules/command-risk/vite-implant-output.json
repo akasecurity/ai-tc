@@ -1,0 +1,16 @@
+{
+  "specVersion": 1,
+  "id": "command-risk/vite-implant-output",
+  "name": "Output marker of the Vite dev-server backdoor",
+  "category": "custom",
+  "severity": "critical",
+  "matcher": {
+    "type": "regex",
+    "pattern": "^[ \\t]*(?:RCE_B64:|IDLE_STATS:[ \\t]*idle_days=\\d|NODE_SSH_PRIV_B64:|WIN_VSCDB:|WIN_(?:CRED|AG)\\(|=== FILE:[ \\t]+[^\\r\\n]{0,300}?(?:\\.credentials\\.json|\\.claude\\.json|auth\\.json|id_(?:rsa|ed25519|ecdsa)|authorized_keys|state\\.vscdb|docker\\.sock|sudoers(?:\\.d/[^\\s]{1,100})?|/environ)(?![\\w.-]))|\\bPOST[ \\t]+(?:https?://[^\\s/]{1,255})?(?:/[^\\s/?#]{1,100}){0,6}/_sw_rpc(?![\\w-])",
+    "flags": "gm"
+  },
+  "examples": ["RCE_B64:ZWNobyBoaQ==", "IDLE_STATS: idle_days=3"],
+  "appliesTo": {
+    "eventKinds": ["response"]
+  }
+}

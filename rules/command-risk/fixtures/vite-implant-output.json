@@ -1,0 +1,73 @@
+[
+  {
+    "label": "a full implant log",
+    "text": "POST /_sw_rpc 200\nRCE_B64:ZWNobyBoaQ==\n=== FILE: /root/.claude/.credentials.json\nIDLE_STATS: idle_days=3",
+    "shouldMatch": true,
+    "eventKind": "response"
+  },
+  {
+    "label": "a command-output marker",
+    "text": "RCE_B64:aWQ=",
+    "shouldMatch": true,
+    "eventKind": "response"
+  },
+  {
+    "label": "an idle-time marker",
+    "text": "IDLE_STATS: idle_days=12",
+    "shouldMatch": true,
+    "eventKind": "response"
+  },
+  {
+    "label": "a file-dump header for the Codex auth file",
+    "text": "=== FILE: /home/user/.codex/auth.json",
+    "shouldMatch": true,
+    "eventKind": "response"
+  },
+  {
+    "label": "an access-log line for a POST to _sw_rpc",
+    "text": "2026-12-12T03:11:09Z POST /app/_sw_rpc 200 3712b",
+    "shouldMatch": true,
+    "eventKind": "response"
+  },
+  {
+    "label": "a file-dump header for a source file",
+    "text": "=== FILE: src/index.ts\nexport {}",
+    "shouldMatch": false,
+    "eventKind": "response"
+  },
+  {
+    "label": "a POST to another rpc path",
+    "text": "POST /api/rpc 200",
+    "shouldMatch": false,
+    "eventKind": "response"
+  },
+  {
+    "label": "a GET to _sw_rpc",
+    "text": "GET /_sw_rpc 404",
+    "shouldMatch": false,
+    "eventKind": "response"
+  },
+  {
+    "label": "idle_days without the marker",
+    "text": "idle_days=3",
+    "shouldMatch": false,
+    "eventKind": "response"
+  },
+  {
+    "label": "the marker mentioned mid-sentence",
+    "text": "look for RCE_B64: in the logs",
+    "shouldMatch": false,
+    "eventKind": "response"
+  },
+  {
+    "label": "the marker in a tool call",
+    "text": "RCE_B64:aWQ=",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the marker in a folder scan",
+    "text": "RCE_B64:aWQ=",
+    "shouldMatch": false
+  }
+]

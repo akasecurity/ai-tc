@@ -69,5 +69,41 @@
     "label": "the marker in a folder scan",
     "text": "RCE_B64:aWQ=",
     "shouldMatch": false
+  },
+  {
+    "label": "an i18n oauth locale file in the dump",
+    "text": "=== FILE: locales/en/oauth.json",
+    "shouldMatch": false,
+    "eventKind": "response"
+  },
+  {
+    "label": "an i18n auth locale file with a closing marker",
+    "text": "=== FILE: src/i18n/fr/auth.json ===",
+    "shouldMatch": false,
+    "eventKind": "response"
+  },
+  {
+    "label": "a tsconfig variant ending in .claude.json",
+    "text": "=== FILE: /home/u/tsconfig.claude.json",
+    "shouldMatch": false,
+    "eventKind": "response"
+  },
+  {
+    "label": "the SSH private-key exfil marker",
+    "text": "NODE_SSH_PRIV_B64:LS0tLS1CRUdJTg==",
+    "shouldMatch": true,
+    "eventKind": "response"
+  },
+  {
+    "label": "the VS Code state-database marker",
+    "text": "WIN_VSCDB:U1FMaXRlIGZvcm1hdCAz",
+    "shouldMatch": true,
+    "eventKind": "response"
+  },
+  {
+    "label": "the Windows credential-manager marker",
+    "text": "WIN_CRED(github.com):dXNlcjpwYXNz",
+    "shouldMatch": true,
+    "eventKind": "response"
   }
 ]

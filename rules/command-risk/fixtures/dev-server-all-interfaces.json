@@ -141,5 +141,71 @@
     "label": "the command in a folder scan",
     "text": "npx vite --host 0.0.0.0",
     "shouldMatch": false
+  },
+  {
+    "label": "a leading env assignment before npm run dev",
+    "text": "PORT=3000 npm run dev -- --host",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a leading env assignment before npx vite",
+    "text": "VITE_X=1 npx vite --host",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "npm run dev under timeout",
+    "text": "timeout 10 npm run dev -- --host",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "npm run dev inside an if-then block",
+    "text": "if true; then npm run dev -- --host; fi",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "pnpm --filter selecting a workspace",
+    "text": "pnpm --filter web dev --host",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "npm --prefix selecting a folder",
+    "text": "npm --prefix web run dev -- --host",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "yarn workspace selecting a workspace",
+    "text": "yarn workspace web dev --host",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "vite under cross-env",
+    "text": "cross-env NODE_ENV=dev vite --host",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "pnpm --filter build with --host",
+    "text": "pnpm --filter web build --host",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "cross-env vite build with --host",
+    "text": "cross-env NODE_ENV=prod vite build --host",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "timeout npm run dev bound to loopback",
+    "text": "timeout 10 npm run dev -- --host 127.0.0.1",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
   }
 ]

@@ -15,7 +15,7 @@
   "dependencies": {
     "@akasecurity/plugin-runtime": "workspace:*",
     "@akasecurity/plugin-sdk": "workspace:*",
-    "ignore": "^7.0.17"
+    "ignore": "^7.0.18"
   },
   "devDependencies": {
     "@akasecurity/eslint-config": "workspace:*",

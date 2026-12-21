@@ -6,7 +6,7 @@
   "severity": "critical",
   "matcher": {
     "type": "regex",
-    "pattern": "^[ \\t]*(?:RCE_B64:|IDLE_STATS:[ \\t]*idle_days=\\d|NODE_SSH_PRIV_B64:|WIN_VSCDB:|WIN_(?:CRED|AG)\\(|=== FILE:[ \\t]+[^\\r\\n]{0,300}?(?:(?<=[/\\s])(?:\\.credentials\\.json|id_(?:rsa|ed25519|ecdsa)|authorized_keys|state\\.vscdb|docker\\.sock|sudoers(?:\\.d/[^\\s]{1,100})?)|/\\.claude\\.json|/\\.codex/auth\\.json|/environ)(?![\\w.-]))|\\bPOST[ \\t]+(?:https?://[^\\s/]{1,255})?(?:/[^\\s/?#]{1,100}){0,6}/_sw_rpc(?![\\w-])",
+    "pattern": "^[ \\t]*(?:RCE_B64:|IDLE_STATS:[ \\t]*idle_days=\\d|NODE_SSH_PRIV_B64:|WIN_VSCDB:|WIN_(?:CRED|AG)\\(|=== FILE:[ \\t]+[^\\r\\n]{0,300}?(?:(?<=[/\\\\\\s])(?:\\.credentials\\.json|id_(?:rsa|ed25519|ecdsa)|authorized_keys|state\\.vscdb|docker\\.sock|sudoers(?:\\.d[/\\\\][^\\s]{1,100})?)|[/\\\\]\\.claude\\.json|[/\\\\]\\.codex[/\\\\]auth\\.json|/proc/(?:self|\\d{1,10})/environ)(?![\\w.-]))|\\bPOST[ \\t]+(?:https?://[^\\s/]{1,255})?(?:/[^\\s/?#]{1,100}){0,6}/_sw_rpc(?![\\w-])",
     "flags": "gm"
   },
   "examples": ["RCE_B64:ZWNobyBoaQ==", "IDLE_STATS: idle_days=3"],

@@ -105,5 +105,23 @@
     "text": "WIN_CRED(github.com):dXNlcjpwYXNz",
     "shouldMatch": true,
     "eventKind": "response"
+  },
+  {
+    "label": "a Windows file-dump header for the Claude config",
+    "text": "=== FILE: C:\\Users\\user\\.claude.json",
+    "shouldMatch": true,
+    "eventKind": "response"
+  },
+  {
+    "label": "a Windows file-dump header for the Codex auth file",
+    "text": "=== FILE: C:\\Users\\user\\.codex\\auth.json",
+    "shouldMatch": true,
+    "eventKind": "response"
+  },
+  {
+    "label": "a file-dump header for a project file named environ",
+    "text": "=== FILE: src/environ",
+    "shouldMatch": false,
+    "eventKind": "response"
   }
 ]

@@ -67,7 +67,7 @@
     "postject": "^1.0.0-alpha.6",
     "tsup": "^9.0.0",
     "tsx": "^4.23.15",
-    "typescript": "^5.8.0",
+    "typescript": "^7.1.2",
     "vitest": "^4.1.12"
   }
 }

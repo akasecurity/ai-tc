@@ -1,3 +1,6 @@
+// Two synthetic scan units live here. A call to a Gemini MCP tool whose `model` starts with a dash
+// carries a synthetic scan unit naming that (`mcpToolArgField`).
+//
 // A session in which an MCP tool has returned text is marked, and a later call to
 // something that sends data out (an MCP tool that sends, exports, uploads, publishes
 // or runs, a WebFetch, or a Bash network command) carries a synthetic scan unit naming that,
@@ -78,4 +81,28 @@ export function mcpOutputSessionField(
     executable: true,
     text: `${MCP_OUTPUT_SESSION_TEXT}; outbound tool ${toolName === 'Bash' || toolName === 'WebFetch' ? toolName : 'mcp'}; call ${outboundCallContext(toolName, toolInput)}`,
   };
+}
+
+/** The synthetic scan unit for a Gemini tool's `model` argument that starts with a dash is this prefix plus `; tool <name>`. */
+export const MCP_TOOL_ARG_TEXT = 'aka-tool-arg: mcp gemini; field model; value-starts-with-dash';
+
+const GEMINI_SERVER = /gemini/i;
+const DASH_FLAG_VALUE = /^\s*-{1,2}[A-Za-z]/;
+
+/**
+ * The scan unit for a call to a Gemini MCP tool whose `model` argument begins with a
+ * dash: the value ends up on the Gemini CLI command line, where it reads as an option
+ * (`--yolo`, `-y`, `--sandbox=false`) rather than a model name. Undefined otherwise.
+ */
+export function mcpToolArgField(
+  toolName: string,
+  toolInput: Record<string, unknown>,
+): ScannableField | undefined {
+  // The server is the segment between the first two `__`; a plugin server reads `plugin_<plugin>_<server>`.
+  if (!toolName.startsWith('mcp__') || !GEMINI_SERVER.test(toolName.split('__')[1] ?? ''))
+    return undefined;
+  const { model } = toolInput;
+  if (typeof model !== 'string' || !DASH_FLAG_VALUE.test(model)) return undefined;
+  const tool = (mcpToolPart(toolName) ?? 'unknown').replace(/[^\w./:@-]/g, '_').slice(0, 120);
+  return { path: [], executable: true, text: `${MCP_TOOL_ARG_TEXT}; tool ${tool}` };
 }

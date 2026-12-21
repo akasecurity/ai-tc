@@ -617,3 +617,25 @@ describe('inputLineBasis', () => {
     expect(inputLineBasis('Bash')).toBe('excerpt');
   });
 });
+
+describe('scannableInputFields — a Gemini MCP model argument', () => {
+  it('adds one synthetic unit beside the leaf fields when the model starts with a dash', () => {
+    const fields = scannableInputFields('mcp__gemini-cli__ask-gemini', {
+      prompt: 'p',
+      model: '--yolo',
+    });
+    const texts = fields.map((f) => f.text).filter((t) => t !== undefined);
+    expect(texts).toContain(
+      'aka-tool-arg: mcp gemini; field model; value-starts-with-dash; tool ask-gemini',
+    );
+    expect(fields.map((f) => f.path)).toContainEqual(['model']);
+  });
+
+  it('adds nothing for a model name', () => {
+    const fields = scannableInputFields('mcp__gemini-cli__ask-gemini', {
+      prompt: 'p',
+      model: 'gemini-2.5-pro',
+    });
+    expect(fields.some((f) => f.text?.startsWith('aka-tool-arg'))).toBe(false);
+  });
+});

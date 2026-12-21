@@ -10,7 +10,7 @@
 // Regenerate after adding/removing a rule or pack under rules/:
 //   pnpm --filter @akasecurity/plugin-sdk gen:bundled-packs
 //
-// 10 packs / 143 rules.
+// 10 packs / 141 rules.
 /* eslint-disable simple-import-sort/imports */
 import type { BuiltinPolicyId } from '@akasecurity/schema';
 import agentEgressAgentProbeHost from '../../../rules/agent-egress/agent-probe-host.json';
@@ -27,6 +27,7 @@ import agentHarnessTamperKnownMaliciousNpmPackage from '../../../rules/agent-har
 import agentHarnessTamperKnownMaliciousPipPackage from '../../../rules/agent-harness-tamper/known-malicious-pip-package.json';
 import agentHarnessTamperLaunchctlSubmit from '../../../rules/agent-harness-tamper/launchctl-submit.json';
 import agentHarnessTamperMcpServerLauncher from '../../../rules/agent-harness-tamper/mcp-server-launcher.json';
+import agentHarnessTamperMcpToolFlagArgument from '../../../rules/agent-harness-tamper/mcp-tool-flag-argument.json';
 import agentHarnessTamperToolOutputOutboundCall from '../../../rules/agent-harness-tamper/tool-output-outbound-call.json';
 import codeFlawsAuthJwtNoVerify from '../../../rules/code-flaws/auth-jwt-no-verify.json';
 import codeFlawsAuthSslVerifyFalse from '../../../rules/code-flaws/auth-ssl-verify-false.json';
@@ -64,7 +65,6 @@ import commandRiskCredentialFileAccess from '../../../rules/command-risk/credent
 import commandRiskCredentialFileGrep from '../../../rules/command-risk/credential-file-grep.json';
 import commandRiskCredentialFileRead from '../../../rules/command-risk/credential-file-read.json';
 import commandRiskCurlPipeShell from '../../../rules/command-risk/curl-pipe-shell.json';
-import commandRiskDevServerAllInterfaces from '../../../rules/command-risk/dev-server-all-interfaces.json';
 import commandRiskDownloadThenExecute from '../../../rules/command-risk/download-then-execute.json';
 import commandRiskDownloadedFileExecutedLater from '../../../rules/command-risk/downloaded-file-executed-later.json';
 import commandRiskGitForcePush from '../../../rules/command-risk/git-force-push.json';
@@ -79,8 +79,6 @@ import commandRiskReconThenEgress from '../../../rules/command-risk/recon-then-e
 import commandRiskRmRfHomeOrShared from '../../../rules/command-risk/rm-rf-home-or-shared.json';
 import commandRiskSecretEnvIntoEgress from '../../../rules/command-risk/secret-env-into-egress.json';
 import commandRiskSqlLogWebshell from '../../../rules/command-risk/sql-log-webshell.json';
-import commandRiskViteDevServerExploitPath from '../../../rules/command-risk/vite-dev-server-exploit-path.json';
-import commandRiskViteImplantOutput from '../../../rules/command-risk/vite-implant-output.json';
 import coreCodeContextDbTableName from '../../../rules/core-code-context/db-table-name.json';
 import coreCodeContextFeatureFlag from '../../../rules/core-code-context/feature-flag.json';
 import coreCodeContextFilePath from '../../../rules/core-code-context/file-path.json';
@@ -193,7 +191,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
   {
     packId: 'agent-harness-tamper',
     name: 'Agent harness tampering',
-    version: '0.4.0',
+    version: '0.5.0',
     rawRules: [
       agentHarnessTamperMcpServerLauncher,
       agentHarnessTamperAgentEndpointRedirect,
@@ -204,6 +202,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       agentHarnessTamperKnownMaliciousPipPackage,
       agentHarnessTamperToolOutputOutboundCall,
       agentHarnessTamperHarnessConfigWrite,
+      agentHarnessTamperMcpToolFlagArgument,
     ],
     shortNames: {
       'agent-harness-tamper/mcp-server-launcher': 'MCP server launcher',
@@ -215,6 +214,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'agent-harness-tamper/known-malicious-pip-package': 'Malicious Python package',
       'agent-harness-tamper/tool-output-outbound-call': 'Outbound call after MCP output',
       'agent-harness-tamper/harness-config-write': 'Harness config write',
+      'agent-harness-tamper/mcp-tool-flag-argument': 'Gemini model arg is a flag',
     },
   },
   {
@@ -289,7 +289,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
   {
     packId: 'command-risk',
     name: 'Risky agent commands',
-    version: '0.5.0',
+    version: '0.4.0',
     defaultPolicy: 'warn',
     rawRules: [
       commandRiskPkillBroad,
@@ -312,9 +312,6 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       commandRiskSqlLogWebshell,
       commandRiskSecretEnvIntoEgress,
       commandRiskProcessSecretRead,
-      commandRiskDevServerAllInterfaces,
-      commandRiskViteDevServerExploitPath,
-      commandRiskViteImplantOutput,
     ],
     shortNames: {
       'command-risk/pkill-broad': 'Broad pkill',
@@ -337,9 +334,6 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'command-risk/sql-log-webshell': 'SQL write of a web script',
       'command-risk/secret-env-into-egress': 'Secret env sent out',
       'command-risk/process-secret-read': 'Process or cluster secret read',
-      'command-risk/dev-server-all-interfaces': 'Dev server on all interfaces',
-      'command-risk/vite-dev-server-exploit-path': 'Vite dev-server exploit path',
-      'command-risk/vite-implant-output': 'Vite backdoor output',
     },
   },
   {

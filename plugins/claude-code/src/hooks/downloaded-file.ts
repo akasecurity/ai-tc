@@ -158,11 +158,11 @@ export function downloadTargets(command: string, cwd: string | undefined): strin
 
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 const INTERPRETERS = /^(?:python[\d.]*|perl|ruby|node)$/;
-const SYMBOLIC_EXEC_MODE = /^[ugoa]{0,4}\+[rwxX]{0,3}x[rwxX]{0,3}$/;
+const SYMBOLIC_EXEC_CLAUSE = /^[ugoa]{0,4}[+=][rwxXst]*x[rwxXst]*$/;
 
 // An octal mode with an execute bit for anyone: 755 and 700 have one, 644 does not.
 const isExecMode = (word: string): boolean =>
-  SYMBOLIC_EXEC_MODE.test(word) || (/^[0-7]{3,4}$/.test(word) && /[1357]/.test(word.slice(-3)));
+  word.split(',').some((clause) => SYMBOLIC_EXEC_CLAUSE.test(clause)) || (/^[0-7]{3,4}$/.test(word) && /[1357]/.test(word.slice(-3)));
 
 // Options that take the next word as their value, so that word is not the script.
 const SHELL_OPTION_VALUES = new Set(['-o', '-O', '--rcfile', '--init-file']);
@@ -196,6 +196,35 @@ function scriptOf(
   return undefined;
 }
 
+// An input redirect (`< f`, `<f`) split out of the arguments: the file it names and the rest.
+function stdinFile(args: readonly string[]): { file: string | undefined; rest: string[] } {
+  const rest: string[] = [];
+  let file: string | undefined;
+  for (let i = 0; i < args.length; i += 1) {
+    const t = args[i] ?? '';
+    if (t === '<') file = args[++i];
+    else if (/^<[^<(]/.test(t)) file = t.slice(1);
+    else rest.push(t);
+  }
+  return { file, rest };
+}
+
+// Inline code or a syntax check: the redirected file is then data, not a script.
+const INLINE_SHELL = /^-[A-Za-z]*[cn][A-Za-z]*$/;
+const INLINE_INTERPRETER = /^-[A-Za-z]*[cep][A-Za-z]*$/;
+
+// The script a shell or interpreter runs: a named operand, else a redirected stdin file.
+function scriptOrStdin(
+  args: readonly string[],
+  valued: ReadonlySet<string>,
+  isShell: boolean,
+): string | undefined {
+  const { file, rest } = stdinFile(args);
+  const named = scriptOf(rest, valued, isShell);
+  if (named !== undefined || file === undefined) return named;
+  return rest.some((a) => (isShell ? INLINE_SHELL : INLINE_INTERPRETER).test(a)) ? undefined : file;
+}
+
 /** The files the command runs by path, each with how; absolute where resolvable. */
 export function executedTargets(
   command: string,
@@ -214,9 +243,9 @@ export function executedTargets(
     here = afterCd(words, here);
     const program = baseName(first);
     const rest = words.slice(1);
-    if (SHELLS.has(program)) add(scriptOf(rest, SHELL_OPTION_VALUES, true), 'shell');
+    if (SHELLS.has(program)) add(scriptOrStdin(rest, SHELL_OPTION_VALUES, true), 'shell');
     else if (INTERPRETERS.test(program))
-      add(scriptOf(rest, INTERPRETER_OPTION_VALUES, false), 'interpreter');
+      add(scriptOrStdin(rest, INTERPRETER_OPTION_VALUES, false), 'interpreter');
     else if (/^(?:\.{1,2}\/|\/|~\/)/.test(first)) add(first, 'direct');
     else if (program === 'source' || program === '.') add(rest[0], 'source');
     else if (program === 'chmod') {

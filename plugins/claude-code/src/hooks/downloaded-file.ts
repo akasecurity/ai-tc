@@ -188,7 +188,7 @@ function splitRedirects(args: readonly string[]): { stdin: string | undefined; r
 
 // The script a shell or interpreter runs: the first word that is neither an option
 // nor an option's value, or the file redirected to its stdin when it names none or
-// asks for stdin with -s or -. Inline code, a python module and a syntax check run none.
+// asks for stdin (-s, or an interpreter's -). Inline code, a python module and a syntax check run none.
 function scriptOf(program: string, args: readonly string[]): string | undefined {
   const isShell = SHELLS.has(program);
   const valued = isShell ? SHELL_OPTION_VALUES : INTERPRETER_OPTION_VALUES;
@@ -196,8 +196,9 @@ function scriptOf(program: string, args: readonly string[]): string | undefined 
   let readsStdin = false;
   for (let i = 0; i < rest.length; i += 1) {
     const a = rest[i] ?? '';
-    if (a === '-') return stdin;
-    if (a === '--') return readsStdin ? stdin : (rest[i + 1] ?? stdin);
+    if (a === '-' && !isShell) return stdin;
+    // a lone - ends a shell's options just as -- does
+    if (a === '--' || a === '-') return readsStdin ? stdin : (rest[i + 1] ?? stdin);
     if (!a.startsWith('-')) return readsStdin ? stdin : a;
     if (NO_SCRIPT_OPTION.test(a)) return undefined;
     if (program.startsWith('python') && a.startsWith('-m')) return undefined;

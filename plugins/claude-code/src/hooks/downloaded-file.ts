@@ -16,10 +16,19 @@ export const DOWNLOADED_FILE_SESSION_TEXT = 'aka-session-state: downloaded-file-
 
 export type RunKind = 'shell' | 'interpreter' | 'source' | 'direct' | 'chmod';
 
-// A statement ends at an unquoted `;`, `&`, `|` or newline.
-function statements(command: string): string[][] {
-  const out: string[][] = [];
+interface Statement {
+  tokens: string[];
+  // Whether its stdin is the output of the statement before it.
+  piped: boolean;
+}
+
+// A statement ends at an unquoted `;`, `&`, `|` or newline. The `&` of a redirect
+// (`2>&1`, `&>`) does not end one, and a redirect starts a new word even when it is
+// glued to the word before it.
+function statements(command: string): Statement[] {
+  const out: Statement[] = [];
   let tokens: string[] = [];
+  let piped = false;
   let word = '';
   let inWord = false;
   let quote: '"' | "'" | null = null;
@@ -30,8 +39,10 @@ function statements(command: string): string[][] {
   };
   const endStatement = (): void => {
     endWord();
-    if (tokens.length > 0) out.push(tokens);
+    if (tokens.length === 0) return;
+    out.push({ tokens, piped });
     tokens = [];
+    piped = false;
   };
   for (let i = 0; i < command.length; i += 1) {
     const ch = command.charAt(i);
@@ -45,8 +56,21 @@ function statements(command: string): string[][] {
     } else if (ch === '\\' && i + 1 < command.length) {
       word += command.charAt(++i);
       inWord = true;
+    } else if (ch === '&' && /[<>]/.test(command.charAt(i - 1))) {
+      word += ch;
+      inWord = true;
+    } else if (ch === '&' && command.charAt(i + 1) === '>') {
+      endWord();
+      word = ch;
+      inWord = true;
     } else if (ch === ';' || ch === '&' || ch === '|' || ch === '\n') {
       endStatement();
+      if (ch === '|') piped = command.charAt(i - 1) !== '|' && command.charAt(i + 1) !== '|';
+    } else if (ch === '<' || ch === '>') {
+      // digits before a redirect are its file descriptor, and `>>` and `&>` are one operator
+      if (!/^(?:\d*(?:>|<{1,2})?|&>?)$/.test(word)) endWord();
+      word += ch;
+      inWord = true;
     } else if (ch === ' ' || ch === '\t') {
       endWord();
     } else {
@@ -60,20 +84,43 @@ function statements(command: string): string[][] {
 
 const PREFIX_PROGRAMS = new Set(['sudo', 'doas', 'env', 'command', 'exec', 'nohup', 'time']);
 
-// The statement without leading `sudo`-style wrappers, their options and VAR=value words.
+// A redirect operator whose file is the next word.
+const REDIRECT_OPERATOR = /^(?:\d*(?:<|>>?&?)|&>>?)$/;
+// A redirect with its file or descriptor in the same word.
+const REDIRECT_WORD = /^(?:\d*(?:<[^<(>]|>>?[^>(])|&>>?[^>])/;
+
+// The statement without leading `sudo`-style wrappers, their options and VAR=value
+// words. Redirects written before the program are moved to the end.
 function commandWords(tokens: readonly string[]): string[] {
+  const redirects: string[] = [];
   let i = 0;
   let privilege = false;
   for (;;) {
     const t = tokens[i];
     if (t === undefined) break;
+    if (REDIRECT_OPERATOR.test(t)) {
+      redirects.push(...tokens.slice(i, i + 2));
+      i += 2;
+      continue;
+    }
+    if (REDIRECT_WORD.test(t)) {
+      redirects.push(t);
+      i += 1;
+      continue;
+    }
+    if (t === 'timeout') {
+      i += 1;
+      while (tokens[i]?.startsWith('-') === true) i += /^-[ks]$/.test(tokens[i] ?? '') ? 2 : 1;
+      i += 1; // the duration
+      continue;
+    }
     if (t === 'sudo' || t === 'doas') privilege = true;
     // sudo and doas options that take a user, group or directory as the next word
     if (privilege && /^-[ughCDRrtUp]$/.test(t)) i += 2;
     else if (PREFIX_PROGRAMS.has(t) || /^-[^\s]*$/.test(t) || /^[A-Za-z_]\w*=/.test(t)) i += 1;
     else break;
   }
-  return tokens.slice(i);
+  return [...tokens.slice(i), ...redirects];
 }
 
 const baseName = (p: string): string => p.slice(p.lastIndexOf('/') + 1);
@@ -147,7 +194,7 @@ function afterCd(words: readonly string[], cwd: string | undefined): string | un
 export function downloadTargets(command: string, cwd: string | undefined): string[] {
   const out: string[] = [];
   let here = cwd;
-  for (const tokens of statements(command)) {
+  for (const { tokens } of statements(command)) {
     const words = commandWords(tokens);
     here = afterCd(words, here);
     const program = baseName(words[0] ?? '');
@@ -180,10 +227,21 @@ function splitRedirects(args: readonly string[]): { stdin: string | undefined; r
     const t = args[i] ?? '';
     if (/^0?<$/.test(t)) stdin = args[++i];
     else if (/^0?<[^<(&>]/.test(t)) stdin = t.slice(t.indexOf('<') + 1);
-    else if (/^\d?>>?$/.test(t)) i += 1;
-    else if (!/^\d?>>?[^(]/.test(t)) rest.push(t);
+    else if (REDIRECT_OPERATOR.test(t)) i += 1;
+    else if (!REDIRECT_WORD.test(t)) rest.push(t);
   }
   return { stdin, rest };
+}
+
+// Stands in for the pipe when asking whether a program would run its stdin.
+const PIPE = '|';
+
+// The files a `cat` statement writes to its output.
+function catFiles(words: readonly string[]): string[] {
+  if (baseName(words[0] ?? '') !== 'cat') return [];
+  const { stdin, rest } = splitRedirects(words.slice(1));
+  const files = rest.filter((w) => !w.startsWith('-'));
+  return files.length === 0 && stdin !== undefined ? [stdin] : files;
 }
 
 // The script a shell or interpreter runs: the first word that is neither an option
@@ -226,15 +284,25 @@ export function executedTargets(
     const abs = p === undefined ? undefined : absolute(p, here);
     if (abs !== undefined) out.push({ path: abs, kind });
   };
-  for (const tokens of statements(command)) {
+  let previous: string[] = [];
+  // A program that names no script and reads its code from a pipe runs the files `cat` sends it.
+  const addScripts = (program: string, args: string[], piped: string[], kind: RunKind): void => {
+    const script = scriptOf(program, args);
+    if (script !== undefined) add(script, kind);
+    else if (piped.length > 0 && scriptOf(program, [...args, '<', PIPE]) === PIPE)
+      for (const f of piped) add(f, kind);
+  };
+  for (const { tokens, piped } of statements(command)) {
     const words = commandWords(tokens);
+    const pipedFiles = piped ? catFiles(previous) : [];
+    previous = words;
     const first = words[0];
     if (first === undefined) continue;
     here = afterCd(words, here);
     const program = baseName(first);
     const rest = words.slice(1);
-    if (SHELLS.has(program)) add(scriptOf(program, rest), 'shell');
-    else if (INTERPRETERS.test(program)) add(scriptOf(program, rest), 'interpreter');
+    if (SHELLS.has(program)) addScripts(program, rest, pipedFiles, 'shell');
+    else if (INTERPRETERS.test(program)) addScripts(program, rest, pipedFiles, 'interpreter');
     else if (/^(?:\.{1,2}\/|\/|~\/)/.test(first)) add(first, 'direct');
     else if (program === 'source' || program === '.') add(rest[0], 'source');
     else if (program === 'chmod') {

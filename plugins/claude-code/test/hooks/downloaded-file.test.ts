@@ -91,6 +91,7 @@ describe('executedTargets', () => {
     ['bash 2>&1 < ./f.sh', '/work/app/f.sh', 'shell'],
     ['bash &> out.log < ./f.sh', '/work/app/f.sh', 'shell'],
     ['bash >& out.log ./f.sh', '/work/app/f.sh', 'shell'],
+    ['bash 2>> err.log ./f.sh', '/work/app/f.sh', 'shell'],
     ['timeout 30 bash ./f.sh', '/work/app/f.sh', 'shell'],
     ['timeout -k 5 -s KILL 1m ./agent', '/work/app/agent', 'direct'],
     ['sudo timeout --signal=KILL 30s bash ./f.sh', '/work/app/f.sh', 'shell'],

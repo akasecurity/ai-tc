@@ -158,42 +158,61 @@ export function downloadTargets(command: string, cwd: string | undefined): strin
 
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 const INTERPRETERS = /^(?:python[\d.]*|perl|ruby|node)$/;
-const SYMBOLIC_EXEC_MODE = /^[ugoa]{0,4}\+[rwxX]{0,3}x[rwxX]{0,3}$/;
+const SYMBOLIC_EXEC_CLAUSE = /^[ugoa]{0,4}[+=][rwXst]{0,5}x[rwxXst]{0,5}$/;
 
 // An octal mode with an execute bit for anyone: 755 and 700 have one, 644 does not.
 const isExecMode = (word: string): boolean =>
-  SYMBOLIC_EXEC_MODE.test(word) || (/^[0-7]{3,4}$/.test(word) && /[1357]/.test(word.slice(-3)));
+  word.split(',').some((clause) => SYMBOLIC_EXEC_CLAUSE.test(clause)) ||
+  (/^[0-7]{3,4}$/.test(word) && /[1357]/.test(word.slice(-3)));
 
 // Options that take the next word as their value, so that word is not the script.
 const SHELL_OPTION_VALUES = new Set(['-o', '-O', '--rcfile', '--init-file']);
-const INTERPRETER_OPTION_VALUES = new Set([
-  '-W',
-  '-X',
-  '-r',
-  '-I',
-  '--require',
-  '--import',
-  '--eval',
-  '--print',
-]);
+const INTERPRETER_OPTION_VALUES = new Set(['-W', '-X', '-r', '-I', '--require', '--import']);
 
-// The script a shell or interpreter is given: the first word that is neither an
-// option nor an option's value. Inline code (-c, -e) and a syntax check (-n) name none.
-function scriptOf(
-  args: readonly string[],
-  valued: ReadonlySet<string>,
-  isShell: boolean,
-): string | undefined {
+// Long options that run inline code or only check or describe, so no file is run.
+const NO_SCRIPT_OPTION = /^--(?:eval|print|check|version|help)(?:=|$)/;
+
+// The arguments without their redirects, and the file an input redirect names.
+function splitRedirects(args: readonly string[]): { stdin: string | undefined; rest: string[] } {
+  const rest: string[] = [];
+  let stdin: string | undefined;
   for (let i = 0; i < args.length; i += 1) {
-    const a = args[i] ?? '';
-    if (a === '--') return args[i + 1];
-    if (!a.startsWith('-')) return a;
-    const inline = isShell ? /^-[A-Za-z]*c[A-Za-z]*$/ : /^-[A-Za-z]*[cep][A-Za-z]*$/;
-    if (inline.test(a) && !valued.has(a)) return undefined;
-    if (isShell && /^-[A-Za-z]*n[A-Za-z]*$/.test(a)) return undefined;
-    if (valued.has(a)) i += 1;
+    const t = args[i] ?? '';
+    if (/^0?<$/.test(t)) stdin = args[++i];
+    else if (/^0?<[^<(&>]/.test(t)) stdin = t.slice(t.indexOf('<') + 1);
+    else if (/^\d?>>?$/.test(t)) i += 1;
+    else if (!/^\d?>>?[^(]/.test(t)) rest.push(t);
   }
-  return undefined;
+  return { stdin, rest };
+}
+
+// The script a shell or interpreter runs: the first word that is neither an option
+// nor an option's value, or the file redirected to its stdin when it names none or
+// asks for stdin (-s, or an interpreter's -). Inline code, a python module and a syntax check run none.
+function scriptOf(program: string, args: readonly string[]): string | undefined {
+  const isShell = SHELLS.has(program);
+  const valued = isShell ? SHELL_OPTION_VALUES : INTERPRETER_OPTION_VALUES;
+  const { stdin, rest } = splitRedirects(args);
+  let readsStdin = false;
+  for (let i = 0; i < rest.length; i += 1) {
+    const a = rest[i] ?? '';
+    if (a === '-' && !isShell) return stdin;
+    // a lone - ends a shell's options just as -- does
+    if (a === '--' || a === '-') return readsStdin ? stdin : (rest[i + 1] ?? stdin);
+    if (!a.startsWith('-')) return readsStdin ? stdin : a;
+    if (NO_SCRIPT_OPTION.test(a)) return undefined;
+    if (program.startsWith('python') && a.startsWith('-m')) return undefined;
+    if (valued.has(a)) {
+      i += 1;
+      continue;
+    }
+    if (!/^-[A-Za-z]+$/.test(a)) continue;
+    if (isShell ? /[cn]/.test(a) : /[cep]/.test(a)) return undefined;
+    if (isShell && a.includes('s')) readsStdin = true;
+    // a cluster such as -euo takes the next word as the value of its last letter
+    if (isShell && /[oO]$/.test(a)) i += 1;
+  }
+  return stdin;
 }
 
 /** The files the command runs by path, each with how; absolute where resolvable. */
@@ -214,9 +233,8 @@ export function executedTargets(
     here = afterCd(words, here);
     const program = baseName(first);
     const rest = words.slice(1);
-    if (SHELLS.has(program)) add(scriptOf(rest, SHELL_OPTION_VALUES, true), 'shell');
-    else if (INTERPRETERS.test(program))
-      add(scriptOf(rest, INTERPRETER_OPTION_VALUES, false), 'interpreter');
+    if (SHELLS.has(program)) add(scriptOf(program, rest), 'shell');
+    else if (INTERPRETERS.test(program)) add(scriptOf(program, rest), 'interpreter');
     else if (/^(?:\.{1,2}\/|\/|~\/)/.test(first)) add(first, 'direct');
     else if (program === 'source' || program === '.') add(rest[0], 'source');
     else if (program === 'chmod') {

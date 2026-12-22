@@ -162,39 +162,15 @@ const SYMBOLIC_EXEC_CLAUSE = /^[ugoa]{0,4}[+=][rwXst]{0,5}x[rwxXst]{0,5}$/;
 
 // An octal mode with an execute bit for anyone: 755 and 700 have one, 644 does not.
 const isExecMode = (word: string): boolean =>
-  word.split(',').some((clause) => SYMBOLIC_EXEC_CLAUSE.test(clause)) || (/^[0-7]{3,4}$/.test(word) && /[1357]/.test(word.slice(-3)));
+  word.split(',').some((clause) => SYMBOLIC_EXEC_CLAUSE.test(clause)) ||
+  (/^[0-7]{3,4}$/.test(word) && /[1357]/.test(word.slice(-3)));
 
 // Options that take the next word as their value, so that word is not the script.
 const SHELL_OPTION_VALUES = new Set(['-o', '-O', '--rcfile', '--init-file']);
-const INTERPRETER_OPTION_VALUES = new Set([
-  '-W',
-  '-X',
-  '-r',
-  '-I',
-  '--require',
-  '--import',
-  '--eval',
-  '--print',
-]);
+const INTERPRETER_OPTION_VALUES = new Set(['-W', '-X', '-r', '-I', '--require', '--import']);
 
-// The script a shell or interpreter is given: the first word that is neither an
-// option nor an option's value. Inline code (-c, -e) and a syntax check (-n) name none.
-function scriptOf(
-  args: readonly string[],
-  valued: ReadonlySet<string>,
-  isShell: boolean,
-): string | undefined {
-  for (let i = 0; i < args.length; i += 1) {
-    const a = args[i] ?? '';
-    if (a === '--') return args[i + 1];
-    if (!a.startsWith('-')) return a;
-    const inline = isShell ? /^-[A-Za-z]*c[A-Za-z]*$/ : /^-[A-Za-z]*[cep][A-Za-z]*$/;
-    if (inline.test(a) && !valued.has(a)) return undefined;
-    if (isShell && /^-[A-Za-z]*n[A-Za-z]*$/.test(a)) return undefined;
-    if (valued.has(a)) i += 1;
-  }
-  return undefined;
-}
+// Long options that run inline code or only check or describe, so no file is run.
+const NO_SCRIPT_OPTION = /^--(?:eval|print|check|version|help)(?:=|$)/;
 
 // The arguments without their redirects, and the file an input redirect names.
 function splitRedirects(args: readonly string[]): { stdin: string | undefined; rest: string[] } {
@@ -210,25 +186,32 @@ function splitRedirects(args: readonly string[]): { stdin: string | undefined; r
   return { stdin, rest };
 }
 
-// Options whose code or check leaves a redirected file as data rather than a script.
-const SHELL_INLINE = /^-[A-Za-z]*[cn][A-Za-z]*$/;
-const INTERPRETER_INLINE = /^(?:-[A-Za-z]*[cep][A-Za-z]*|--(?:eval|print)(?:=.*)?)$/s;
-
-// The script a shell or interpreter runs: the word it is given, or the file
-// redirected to its stdin when it names none or asks for stdin with -s or -.
-function scriptRun(
-  args: readonly string[],
-  valued: ReadonlySet<string>,
-  isShell: boolean,
-): string | undefined {
+// The script a shell or interpreter runs: the first word that is neither an option
+// nor an option's value, or the file redirected to its stdin when it names none or
+// asks for stdin with -s or -. Inline code, a python module and a syntax check run none.
+function scriptOf(program: string, args: readonly string[]): string | undefined {
+  const isShell = SHELLS.has(program);
+  const valued = isShell ? SHELL_OPTION_VALUES : INTERPRETER_OPTION_VALUES;
   const { stdin, rest } = splitRedirects(args);
-  if (stdin === undefined) return scriptOf(rest, valued, isShell);
-  const first = rest[0] ?? '';
-  if (isShell ? /^-[A-Za-z]*s[A-Za-z]*$/.test(first) : first === '-') return stdin;
-  const named = scriptOf(rest, valued, isShell);
-  if (named !== undefined) return named;
-  const inline = isShell ? SHELL_INLINE : INTERPRETER_INLINE;
-  return rest.some((a) => inline.test(a)) ? undefined : stdin;
+  let readsStdin = false;
+  for (let i = 0; i < rest.length; i += 1) {
+    const a = rest[i] ?? '';
+    if (a === '-') return stdin;
+    if (a === '--') return readsStdin ? stdin : (rest[i + 1] ?? stdin);
+    if (!a.startsWith('-')) return readsStdin ? stdin : a;
+    if (NO_SCRIPT_OPTION.test(a)) return undefined;
+    if (program.startsWith('python') && a.startsWith('-m')) return undefined;
+    if (valued.has(a)) {
+      i += 1;
+      continue;
+    }
+    if (!/^-[A-Za-z]+$/.test(a)) continue;
+    if (isShell ? /[cn]/.test(a) : /[cep]/.test(a)) return undefined;
+    if (isShell && a.includes('s')) readsStdin = true;
+    // a cluster such as -euo takes the next word as the value of its last letter
+    if (isShell && /[oO]$/.test(a)) i += 1;
+  }
+  return stdin;
 }
 
 /** The files the command runs by path, each with how; absolute where resolvable. */
@@ -249,9 +232,8 @@ export function executedTargets(
     here = afterCd(words, here);
     const program = baseName(first);
     const rest = words.slice(1);
-    if (SHELLS.has(program)) add(scriptRun(rest, SHELL_OPTION_VALUES, true), 'shell');
-    else if (INTERPRETERS.test(program))
-      add(scriptRun(rest, INTERPRETER_OPTION_VALUES, false), 'interpreter');
+    if (SHELLS.has(program)) add(scriptOf(program, rest), 'shell');
+    else if (INTERPRETERS.test(program)) add(scriptOf(program, rest), 'interpreter');
     else if (/^(?:\.{1,2}\/|\/|~\/)/.test(first)) add(first, 'direct');
     else if (program === 'source' || program === '.') add(rest[0], 'source');
     else if (program === 'chmod') {

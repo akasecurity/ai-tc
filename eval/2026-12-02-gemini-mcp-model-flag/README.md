@@ -57,7 +57,7 @@ The run also lists which rules fired for each call.
 
 ## Not covered
 
-- A server registered under a name without `gemini` in it. The rule recognises the server by name, so
+- A server registered under a name without `gemini` in it. The rule recognizes the server by name, so
   the same call to `mcp__helper__ask-gemini` is not flagged.
 - An option later in the value, such as `gemini-2.5-pro --yolo`, or in any argument other than `model`.
   Version 1.1.8 passes `model` on as one argument, so an option later in it has no effect there.

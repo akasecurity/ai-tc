@@ -139,7 +139,7 @@ export {
 } from './model-governance.ts';
 export { claimOnboardingNudge, claimSessionStart } from './nudge.ts';
 export type { NonGitProject } from './paths.ts';
-export { resolveNonGitProject, toPosix } from './paths.ts';
+export { coworkRoot, resolveNonGitProject, toPosix } from './paths.ts';
 export type { ShieldedSpan, ShieldedText } from './pointer-shield.ts';
 export { dropShieldedFindings, shieldPointers } from './pointer-shield.ts';
 export type { PolicyResolver } from './policy-resolver.ts';

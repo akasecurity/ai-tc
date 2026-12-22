@@ -6,12 +6,25 @@ import type {
   ToolCallInput,
   UsageChannel,
 } from '@akasecurity/schema';
-import { isoToEpochMillis, toAuditEventRow, usageChannelOf } from '@akasecurity/schema';
+import {
+  COWORK_GRANTS_ATTRIBUTE,
+  isoToEpochMillis,
+  toAuditEventRow,
+  usageChannelOf,
+} from '@akasecurity/schema';
 
 import { llmCallId, toolCallId } from '../ids.ts';
 import { parseJsonObject } from '../internal/json.ts';
 import { allRows, bindParams, getRow } from '../internal/rows.ts';
 import { withTransaction } from '../internal/transactions.ts';
+
+// A stored root whose attributes hold the Cowork grants and no other key: a
+// stub that `mergeSessionAttributes` wrote onto. CASE keeps the JSON functions
+// off a value that is not valid JSON.
+const GRANTS_ONLY_STUB = `CASE WHEN json_valid(audit_events.attributes)
+    THEN json_type(audit_events.attributes, '$.${COWORK_GRANTS_ATTRIBUTE}') IS NOT NULL
+     AND json_remove(audit_events.attributes, '$.${COWORK_GRANTS_ATTRIBUTE}') = '{}'
+    ELSE 0 END`;
 
 /**
  * Audit event (timeline) fact writer, bound to one open DB + local identity. The
@@ -24,6 +37,7 @@ export class SqliteAuditEventsRepository {
   private readonly insertStmt: StatementSync;
   private readonly upsertLlmCallStmt: StatementSync;
   private readonly upsertSessionRootStmt: StatementSync;
+  private readonly mergeSessionAttributesStmt: StatementSync;
 
   constructor(private readonly db: DatabaseSync) {
     // INSERT OR IGNORE for every NON-session row. Descendant events carry random
@@ -142,6 +156,10 @@ export class SqliteAuditEventsRepository {
     // never advance its offset, re-throwing on the same bytes for ever. The
     // finite check in `insertAuditEvent` is the primary guard; this keeps the
     // old tolerance for anything that gets past it.
+    // A stub may also carry the Cowork grants `mergeSessionAttributes` wrote
+    // onto it and nothing else; it is filled the same way, and the grants are
+    // kept on top of the healing root's attributes.
+    //
     // `event_type` is 'session' on both sides, so it is not set.
     this.upsertSessionRootStmt = db.prepare(
       `INSERT OR IGNORE INTO audit_events
@@ -164,8 +182,17 @@ export class SqliteAuditEventsRepository {
          priority          = excluded.priority,
          content           = excluded.content,
          content_hash      = excluded.content_hash,
-         attributes        = excluded.attributes
-       WHERE audit_events.attributes IS NULL AND excluded.attributes IS NOT NULL`,
+         attributes        = CASE WHEN audit_events.attributes IS NULL THEN excluded.attributes
+                                  ELSE json_patch(excluded.attributes, audit_events.attributes) END
+       WHERE (audit_events.attributes IS NULL OR ${GRANTS_ONLY_STUB})
+         AND excluded.attributes IS NOT NULL`,
+    );
+    // Only `attributes` is assigned: `synced_at` and `outbox_owed` keep their
+    // values, so a merge never makes a delivered root owed again.
+    this.mergeSessionAttributesStmt = db.prepare(
+      `UPDATE audit_events
+          SET attributes = json_patch(json_patch(coalesce(attributes, '{}'), :clear), :patch)
+        WHERE id = :id AND event_type = 'session'`,
     );
   }
 
@@ -231,6 +258,22 @@ export class SqliteAuditEventsRepository {
   // call it before writing any session-scoped row.
   ensureSessionRoot(sessionId: string, startedAt: string): void {
     this.insertAuditEvent({ id: sessionId, eventType: 'session', startedAt });
+  }
+
+  // Merge `patch` onto a session root's stored attributes: each top-level key in
+  // the patch replaces the stored value wholesale (nested members the patch
+  // omits are dropped, arrays are replaced), and a null value removes the key.
+  // A missing id, or an id that is not a session root, changes nothing. Delivery
+  // bookkeeping is not touched.
+  mergeSessionAttributes(sessionId: string, patch: Record<string, unknown>): void {
+    // `clear` nulls every patched key first so a nested object is replaced
+    // rather than merged member by member.
+    const clear = Object.fromEntries(Object.keys(patch).map((key) => [key, null]));
+    this.mergeSessionAttributesStmt.run({
+      id: sessionId,
+      clear: JSON.stringify(clear),
+      patch: JSON.stringify(patch),
+    });
   }
 
   // Insert one transcript-derived `llm_call` leaf. Unlike `insertAuditEvent`

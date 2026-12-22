@@ -74,6 +74,7 @@ function configIn(dataDir: string, webChat: WebChatCapture = webChatSettings()):
       vaultInlineReveal: 'masked',
       redactFallback: 'warn',
       bodyRetention: { enabled: false, retainDays: 30 },
+      coworkImport: 'on',
       webChatCapture: webChat,
     },
     dataDir,

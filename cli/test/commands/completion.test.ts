@@ -11,6 +11,16 @@ import { completionHint, completionScript } from '../../src/commands/completion.
 
 const commandNames = COMMAND_SPECS.map((s) => s.name);
 
+describe('the cowork command', () => {
+  it('is in the help and completes its verbs in both shells', () => {
+    expect(commandsHelp()).toMatch(/cowork <import\|enable\|disable>/);
+    for (const shell of ['zsh', 'bash'] as const) {
+      const script = completionScript(shell) ?? '';
+      for (const verb of ['import', 'enable', 'disable']) expect(script).toContain(verb);
+    }
+  });
+});
+
 describe('completionScript', () => {
   it('returns undefined for unsupported shells', () => {
     expect(completionScript('fish')).toBeUndefined();

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type { ActivitySession } from '@akasecurity/schema';
+import { HARNESS } from '@akasecurity/schema';
 import { act } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToStaticMarkup, renderToString } from 'react-dom/server';
@@ -130,6 +131,75 @@ describe('SessionDetailView measures its Started day label against the instant i
   });
 });
 
+describe('SessionDetailView Cowork grants summary', () => {
+  const coworkGrants = {
+    folders: ['/Users/dev/notes'],
+    connectors: [],
+    allowedDomains: ['example.com'],
+    tools: [],
+    mcpServers: [],
+    plugins: [],
+    observedAt: '2026-07-05T08:00:00.000Z',
+  };
+
+  it('renders the summary when the session carries grants', () => {
+    const html = render({ session: session({ coworkGrants }) });
+    expect(html).toContain('Allowed domains');
+    expect(html).toContain('/Users/dev/notes');
+  });
+
+  it('renders when the grants were observed', () => {
+    const html = render({ session: session({ coworkGrants }) });
+    const observed = new Intl.DateTimeFormat('en-US', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(Date.parse(coworkGrants.observedAt));
+    expect(html).toContain(`Observed ${observed}`);
+  });
+
+  it('heads a Cowork session with the title its read carries from the grants', () => {
+    const html = render({
+      session: session({
+        harness: HARNESS.ClaudeDesktop,
+        id: 'local_0f3a',
+        title: 'Quarterly notes',
+        coworkGrants: { ...coworkGrants, title: 'Quarterly notes' },
+      }),
+    });
+    expect(html).toContain('title="Quarterly notes">Quarterly notes</span>');
+    expect(html).not.toContain('Session local_');
+  });
+
+  it('renders no summary for a session without grants', () => {
+    const html = render();
+    expect(html).not.toContain('Allowed domains');
+  });
+});
+
+describe('SessionDetailView source footer', () => {
+  it('names the transcript store for a Claude Code session', () => {
+    expect(render()).toContain('Source: ~/.claude/projects');
+  });
+
+  it('names the Codex rollout store for a Codex session, and no Claude path', () => {
+    const html = render({ session: session({ harness: 'codex' }) });
+    expect(html).toContain('Source: ~/.codex/sessions');
+    expect(html).not.toContain('~/.claude');
+  });
+
+  it('falls back to harness logs for a harness with no known store', () => {
+    const html = render({ session: session({ harness: 'copilot' }) });
+    expect(html).toContain('Source: harness logs');
+    expect(html).not.toContain('~/.claude');
+  });
+
+  it('does not name a Claude Code path for a Cowork session', () => {
+    const html = render({ session: session({ harness: 'claudedesktop' }) });
+    expect(html).not.toContain('~/.claude');
+    expect(html).toContain('Imported from Claude Desktop&#x27;s session files');
+  });
+});
+
 describe('SessionDetailView with a transcript', () => {
   const KEY = 'aka-activity-view';
   const VIEW_NAMES: Record<string, string> = {
@@ -137,7 +207,7 @@ describe('SessionDetailView with a transcript', () => {
     raw: 'Raw',
     transcript: 'Transcript',
   };
-  const SOURCE = 'Source: ~/.claude/audit.log';
+  const SOURCE = 'Source: ~/.claude/projects';
   const EVENTS: ActivitySession['events'] = [
     {
       id: 'event-1',
@@ -502,6 +572,37 @@ describe('SessionDetailView with a transcript', () => {
     expect(chosen(pane)).toEqual(['Audit log']);
     expect(chosen(inspector)).toEqual(['Audit log']);
   });
+  it('shows a Cowork session its grants behind Details and its Claude Desktop source', () => {
+    const host = mount({
+      session: session({
+        events: EVENTS,
+        harness: HARNESS.ClaudeDesktop,
+        coworkGrants: {
+          folders: ['/Users/dev/notes'],
+          connectors: [],
+          allowedDomains: ['example.com'],
+          tools: [],
+          mcpServers: [],
+          plugins: [],
+          observedAt: '2026-07-05T08:00:00.000Z',
+        },
+      }),
+    });
+    expect(host.textContent).not.toContain('Allowed domains');
+    pick('Details');
+    expect(host.textContent).toContain('Allowed domains');
+    expect(host.textContent).toContain('/Users/dev/notes');
+    pick(VIEW_NAMES.audit ?? '');
+    expect(host.textContent).toContain("Imported from Claude Desktop's session files");
+    expect(host.textContent).not.toContain(SOURCE);
+  });
+
+  it('names the audit log as the source of a Claude Code session', () => {
+    const host = mount();
+    pick(VIEW_NAMES.audit ?? '');
+    expect(host.textContent).toContain(SOURCE);
+  });
+
   describe('compact header', () => {
     const LONG_ID = '4864a013-5b1c-4e1f-9d2a-1a2b3c29cc91a';
     const busy = session({

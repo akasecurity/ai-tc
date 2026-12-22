@@ -1,5 +1,10 @@
 import { readdirSync, realpathSync } from 'node:fs';
-import { basename, dirname, sep } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
+
+/** Where Claude Desktop keeps Cowork session records under a home directory. */
+export function coworkRoot(home: string): string {
+  return join(home, 'Library', 'Application Support', 'Claude', 'local-agent-mode-sessions');
+}
 
 /** Normalize a filesystem path to posix-style forward slashes. A no-op outside win32. */
 export function toPosix(path: string): string {

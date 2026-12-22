@@ -15,6 +15,13 @@ export {
   CONTENT_RETENTION_THROTTLE_MS,
   triggerContentRetention,
 } from './content-retention-trigger.ts';
+export type { CoworkImportOptions, CoworkImportResult } from './cowork/import.ts';
+export {
+  COWORK_IMPORT_SCRIPT_NAME,
+  COWORK_IMPORT_THROTTLE_MS,
+  importCowork,
+} from './cowork/import.ts';
+export { coworkRoot } from './cowork/paths.ts';
 export type { GovernanceScope } from './governance-scope.ts';
 export { governanceApplies, offersGovernanceScope } from './governance-scope.ts';
 export { handleCapture } from './handle-capture.ts';

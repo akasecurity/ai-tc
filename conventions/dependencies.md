@@ -74,10 +74,14 @@ Keep these package boundaries intact — a forbidden import across a package wal
                      scan reuses — filterUnsafeRules + createGuardedScanner, see
                      src/guarded-scan.ts and Architecture principles §5; and
                      `@akasecurity/plugin-sdk/account`, the Claude Code and Codex
-                     login views enrollment reads)
+                     login views enrollment reads; and coworkRoot, the Claude
+                     Desktop Cowork directory the Cowork toggle checks for)
                      (shared CLI/web-ui operations: enrollment — the locked edit of
                      the stored scope record `aka enroll`/`aka unenroll` and the
                      dashboard's Enrollment section share, src/enrollment.ts —
+                     the Cowork import toggle — the locked settings write plus the
+                     scheduled job's install or removal `aka cowork enable`/`disable`
+                     and the dashboard's Cowork switch share, src/cowork-toggle.ts —
                      update report + apply via npm/claude
                      child processes, the agent-plugin registry, the fs scan pipeline,
                      the project-inventory pass, and the shares-forward outcome state
@@ -108,7 +112,7 @@ web-ui            → @akasecurity/persistence, @akasecurity/dashboard-ui, @akas
                      the credential sightings it found while they are shared; everything
                      else on every page is the local store)
 cli               → @akasecurity/schema, persistence, local-ops, detections,
-                     plugin-runtime + remote (the attach verbs, and `aka scan`'s forward
+                     plugin-runtime, plugin-sdk + remote (the attach verbs, and `aka scan`'s forward
                      of the Data Shares register and of its credential sightings while
                      attached) (the `aka` command;
                      ships the web-ui as a spawned Next server)

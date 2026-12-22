@@ -65,6 +65,7 @@ const settings = (): WorkspaceSettings => ({
   vaultInlineReveal: 'masked',
   redactFallback: 'warn',
   bodyRetention: { enabled: false, retainDays: 30 },
+  coworkImport: 'on',
 });
 
 /** A local store whose exception ledger answers however the test says. */

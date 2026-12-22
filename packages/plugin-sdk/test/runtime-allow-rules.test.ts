@@ -52,6 +52,7 @@ function settings(): WorkspaceSettings {
     vaultInlineReveal: 'masked',
     redactFallback: 'warn',
     bodyRetention: { enabled: false, retainDays: 30 },
+    coworkImport: 'on',
   };
 }
 

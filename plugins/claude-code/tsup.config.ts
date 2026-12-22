@@ -96,6 +96,9 @@ export default defineConfig({
     'scan-worker': 'src/scan-worker.ts',
     // Detached token-usage reconcile worker, spawned by the Stop hook (off the hot path)
     reconcile: 'src/reconcile.ts',
+    // Detached Cowork session import, spawned by the Stop hook and the SessionStart
+    // catch-up; lands flat in scripts/ where triggerCoworkImport resolves it.
+    'cowork-import': 'src/cowork-import.ts',
     // The detached policy-sync child, spawned by SessionStart when a machine is
     // attached. Lands flat in scripts/ like every other entry, because that is
     // where triggerPolicySync resolves it from.

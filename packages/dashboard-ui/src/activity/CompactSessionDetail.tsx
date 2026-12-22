@@ -24,6 +24,7 @@ import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon } from '../share
 import { Provider, PROVIDERS } from '../shared/Provider.tsx';
 import { SessionStatusBadge, ToolChip } from './atoms.tsx';
 import type { BuildActivityLinkHref } from './AuditTimelineView.tsx';
+import { CoworkGrantsSummary } from './CoworkGrantsSummary.tsx';
 import {
   cacheHitPct,
   dayLabel,
@@ -509,6 +510,9 @@ export function CompactSessionDetail({
                 className="mt-0"
               />
             </div>
+            {session.coworkGrants && (
+              <CoworkGrantsSummary grants={session.coworkGrants} locale={locale} />
+            )}
             <TokenBand
               session={session}
               tokenReport={tokenReport}
@@ -576,7 +580,7 @@ export function CompactSessionDetail({
           <div className={RECORD}>
             <RecordedEvents raw={mode === 'raw'} {...record} />
           </div>
-          <Footer />
+          <Footer harness={session.harness} />
         </>
       )}
     </div>

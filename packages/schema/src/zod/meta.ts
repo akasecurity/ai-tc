@@ -441,7 +441,7 @@ export const CaptureAttributes = z
     // LOCAL ONLY. That is the contract for every path that sends a row. Producers
     // stamp it in every attachment mode, and the two structural choke points strip
     // it: the attached gateway's `reKeyForForward` on the live path, and the
-    // history drain's `rebuildAuditEvent`, which drops it through `withoutScopeKey`.
+    // history drain's `rebuildAuditEvent`, which drops it through `withoutLocalOnlyAttributes`.
     // A capture row's bag reaches the wire through `rebuildCapture`, which builds
     // the metadata from named keys and never names this one; `toCaptureAttributes`,
     // which builds the bag from a wire event, never emits it. What a scoped

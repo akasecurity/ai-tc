@@ -28,6 +28,7 @@ const standalone: WorkspaceSettings = {
   vaultInlineReveal: 'masked',
   redactFallback: 'warn',
   bodyRetention: { enabled: false, retainDays: 30 },
+  coworkImport: 'on',
 };
 
 const attached: WorkspaceSettings = {

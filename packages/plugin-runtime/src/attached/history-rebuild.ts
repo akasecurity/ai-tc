@@ -6,7 +6,7 @@ import {
   ToolCallInspection,
 } from '@akasecurity/schema';
 
-import { withoutScopeKey } from './scope-strip.ts';
+import { withoutLocalOnlyAttributes } from './scope-strip.ts';
 
 /**
  * The rule-version namespace the receiving side mints for itself.
@@ -48,7 +48,7 @@ const CAPTURE_VERSION_PREFIX = 'capture/';
  *                 bag. It is local to this machine, and the request's
  *                 attributes member is an open record that would carry it to
  *                 the receiving side's storage, so it is stripped here exactly
- *                 as the live path strips it (`withoutScopeKey`). Only that
+ *                 as the live path strips it (`withoutLocalOnlyAttributes`). Only that
  *                 member goes: the rest of the bag travels as before.
  */
 export function rebuildAuditEvent(
@@ -157,7 +157,7 @@ function attributesOf(raw: string | null | undefined): { attributes?: Record<str
     const bag: { attributes?: Record<string, unknown> } = {
       attributes: parsed as Record<string, unknown>,
     };
-    return withoutScopeKey(bag);
+    return withoutLocalOnlyAttributes(bag);
   } catch {
     return {};
   }

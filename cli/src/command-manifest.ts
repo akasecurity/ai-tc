@@ -72,6 +72,12 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
     args: ['install', 'status', 'account'],
   },
   {
+    name: 'cowork',
+    argHint: '<import|enable|disable>',
+    summary: 'Import Claude Desktop Cowork sessions into the local store (macOS: every 30 minutes)',
+    args: ['import', 'enable', 'disable'],
+  },
+  {
     name: 'exception',
     summary: 'Manage detection exceptions (approve, add, list, show, revoke, rotate-key)',
     args: ['approve', 'add', 'list', 'show', 'revoke', 'rotate-key'],

@@ -14,6 +14,7 @@
 import * as z from 'zod';
 
 import { AttachmentMode, printable } from './control-plane.ts';
+import { CoworkLastRunRecord } from './cowork.ts';
 
 // Deliberately NOT `.strict()`, for the reason exception-action.ts gives: an
 // unknown key from a newer client must not refuse a save over a field this
@@ -148,6 +149,29 @@ export const SetSightingShareConsentInput = z.object({
   choice: z.enum(['granted', 'revoked']),
 });
 export type SetSightingShareConsentInput = z.infer<typeof SetSightingShareConsentInput>;
+
+/**
+ * `setCoworkImport` — turn the background Claude Desktop Cowork import on or
+ * off, as `aka cowork enable` / `aka cowork disable` do.
+ */
+export const SetCoworkImportInput = z.object({
+  value: z.enum(['on', 'off']),
+});
+export type SetCoworkImportInput = z.infer<typeof SetCoworkImportInput>;
+
+/**
+ * What the Settings page shows for the Cowork import: the setting on file,
+ * whether this machine can run its background job (macOS, with Cowork sessions
+ * present), whether that job is installed, and the job's last run (null before
+ * its first, 'unreadable' when its record cannot be read).
+ */
+export const CoworkImportToggle = z.object({
+  value: z.enum(['on', 'off']),
+  applies: z.boolean(),
+  installed: z.boolean(),
+  lastRun: CoworkLastRunRecord,
+});
+export type CoworkImportToggle = z.infer<typeof CoworkImportToggle>;
 
 /**
  * `attachToControlPlane` — register this machine against an organization's

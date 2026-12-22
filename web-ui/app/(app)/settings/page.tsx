@@ -6,10 +6,16 @@ import {
   SettingsSectionHeader,
   type SettingsSectionId,
 } from '@akasecurity/dashboard-ui';
-import { readEnrollmentOverview } from '@akasecurity/local-ops';
+import {
+  coworkJobApplies,
+  coworkJobInstalled,
+  readCoworkLastRun,
+  readEnrollmentOverview,
+} from '@akasecurity/local-ops';
 import {
   codingScopeExtrasAt,
   dataDir,
+  defaultDataDir,
   managedConnectionHold,
   managedScopedRefusal,
   readControlPlaneAttachmentMode,
@@ -24,6 +30,7 @@ import { isAttached, isWebChatAccountGrantValid } from '@akasecurity/schema';
 import { renderLocale } from '../../lib/render-locale.ts';
 import { renderInstant } from '../../lib/rendered-at.ts';
 import { UpdatesSection } from '../updates/UpdatesSection.tsx';
+import { CoworkImportPanel } from './CoworkImportPanel';
 import { EnrollmentClient } from './EnrollmentClient';
 import { SettingsClient } from './SettingsClient';
 import { SightingSharingPanel } from './SightingSharingPanel';
@@ -64,6 +71,14 @@ export default async function SettingsPage() {
   const webChatWithheld = webChatWithholding(settingsDir(), settings);
   // Mode, answer and reason only; the credential stays on the server.
   const sightingSharing = readSightingSharing();
+  // The setting on file, whether this machine can run its background job,
+  // whether that job is installed for this home, and its last run.
+  const coworkImport = {
+    value: settings.coworkImport,
+    applies: coworkJobApplies(),
+    installed: coworkJobInstalled(defaultDataDir()),
+    lastRun: readCoworkLastRun(dataDir()),
+  };
   const renderedAt = renderInstant();
   // NULL ON A STANDALONE MACHINE, and then nothing is rendered at all. The
   // panel describes a relationship with a deployment: a machine without one has
@@ -139,6 +154,7 @@ export default async function SettingsPage() {
         <EnrollmentClient overview={enrollment} />
       </SettingsSection>
       <SightingSharingPanel state={sightingSharing} />
+      <CoworkImportPanel state={coworkImport} renderedAt={renderedAt} locale={locale} />
       {sync !== null && (
         <SettingsSection id="sync">
           <SettingsSectionHeader

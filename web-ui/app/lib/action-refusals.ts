@@ -69,6 +69,30 @@ export function connectionRefusal(refusal: ConnectionRefusal): string {
 /** The store could not be written at all — a fault, unlike the refusals above. */
 export const SETTINGS_WRITE_ERROR = 'Could not write settings.json.';
 
+/** A Cowork import turned on where its background job cannot run. */
+export const COWORK_IMPORT_UNAVAILABLE =
+  'The Cowork import runs on macOS once Claude Desktop has Cowork sessions on this machine.';
+
+/** The Cowork import turned on where no `aka` command resolves for its background job to run. */
+export const COWORK_CLI_NOT_FOUND =
+  'The Cowork import needs the `aka` command on PATH to run in the background. ' +
+  'Install the AKA CLI, then try again, or run `aka cowork enable`.';
+
+/** The Cowork import was turned on, and its background job could not be installed. */
+export const COWORK_JOB_NOT_INSTALLED =
+  'The Cowork import is on, but its background job could not be installed. ' +
+  'Try again, or run `aka cowork enable`.';
+
+/** The Cowork import was turned on, and launchd refused to load its background job. */
+export const COWORK_JOB_NOT_RUNNING =
+  'The Cowork import is on, but its background job is not running: launchd refused to load ' +
+  'it, so nothing is imported on schedule. Try again, or run `aka cowork enable`.';
+
+/** The Cowork import was turned off, and its background job could not be removed. */
+export const COWORK_JOB_NOT_REMOVED =
+  'The Cowork import is off, but its background job could not be removed. ' +
+  'Run `aka cowork disable` to remove it.';
+
 /**
  * A save that turned the account grant off, and then could not delete the record
  * of accounts already seen. The grant is off and the host adds nothing more, so

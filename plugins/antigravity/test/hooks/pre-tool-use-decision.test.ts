@@ -314,6 +314,7 @@ function settings(redactFallback: WorkspaceSettings['redactFallback'] = 'warn'):
     vaultInlineReveal: 'masked',
     redactFallback,
     bodyRetention: { enabled: false, retainDays: 30 },
+    coworkImport: 'on',
   };
 }
 

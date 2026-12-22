@@ -28,6 +28,7 @@ const settings: WorkspaceSettings = {
   vaultKeyCustody: 'file',
   vaultInlineReveal: 'masked',
   redactFallback: 'warn',
+  coworkImport: 'on',
   bodyRetention: { enabled: false, retainDays: 30 },
   runMode: 'attached',
   controlPlane: { endpoint: 'https://aka.example.com', attachedAt: '2026-10-01T00:00:00.000Z' },

@@ -177,6 +177,7 @@ describe('SettingsClient and the mode', () => {
     vaultInlineReveal: 'masked',
     redactFallback: 'warn',
     bodyRetention: { enabled: false, retainDays: 30 },
+    coworkImport: 'on',
     controlPlane: { endpoint: ENDPOINT, attachedAt: ATTACHED_AT },
   };
 

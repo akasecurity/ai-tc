@@ -31,6 +31,7 @@ const settings: WorkspaceSettings = {
   vaultInlineReveal: 'masked',
   redactFallback: 'warn',
   bodyRetention: { enabled: false, retainDays: 30 },
+  coworkImport: 'on',
   // A personal device, the machine the row is offered on.
   runMode: 'attached',
   controlPlane: { endpoint: 'https://aka.example.com', attachedAt: '2026-10-01T00:00:00.000Z' },

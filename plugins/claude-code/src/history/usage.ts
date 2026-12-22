@@ -32,13 +32,10 @@ import {
   providerFromModelId,
   resolveInventoryContext,
   resolveRepoNwo,
-  scanText,
   scopeKeyMemo,
   sessionCommitEvents,
   sessionRootScopeKey,
-  TARGET_SCAN_MAX_CHARS,
   toolCallScopeKey,
-  truncateTarget,
   withBilling,
 } from '@akasecurity/plugin-sdk';
 import type { AttributionResult } from '@akasecurity/plugin-sdk/account';
@@ -49,15 +46,13 @@ import {
   NO_ATTRIBUTION_CARRY,
   readObservations,
 } from '@akasecurity/plugin-sdk/account';
+import { llmCallAttributes, toolCallInput } from '@akasecurity/plugin-sdk/claude-transcript';
 import type {
   AuditEventInput,
   InventoryContext,
-  LlmCallAttributes,
   LlmCallInput,
   ResolvedInventory,
-  ToolCallAttributes,
   ToolCallInput,
-  ToolCallInspectionInput,
 } from '@akasecurity/schema';
 import {
   harnessFromTool,
@@ -75,6 +70,7 @@ import { scrubTranscriptTail } from './tail-scrub.ts';
 import {
   accountTrace,
   type AssistantUsageRecord,
+  isShellTool,
   iterateUsageAndToolCalls,
   parseTranscriptToolCalls,
   parseTranscriptUsage,
@@ -258,7 +254,7 @@ export async function reconcileSession(
       rootSessionId: sessionId,
       startedAt: rec.occurredAt,
       attributes: withBilling(
-        buildAttributes(rec, provider, runKey, stamp(scopeKeyOf(rec.cwd), rec.uuid)),
+        llmCallAttributes(rec, provider, runKey, stamp(scopeKeyOf(rec.cwd), rec.uuid)),
         billing,
       ),
     };
@@ -316,63 +312,13 @@ export async function reconcileSessionToolCalls(
     const runKey =
       (tc.parentUuid !== undefined ? promptIdByUuid.get(tc.parentUuid) : undefined) ??
       opts.seedPromptId;
-    const attributes: ToolCallAttributes = { tool_name: tc.toolName, tool_use_id: tc.toolUseId };
-    // Scan the salient input ONCE → the masked target (Layer 2a, queryable "which
-    // WebFetch / which Bash") plus the per-secret findings (Layer 2b). scanText is
-    // fail-secure: a scan failure over-redacts and yields no findings, never leaks.
-    // Mask the first TARGET_SCAN_MAX_CHARS of the target, THEN size-cap the
-    // masked value: masking first redacts a secret whole before truncation, so a
-    // secret can't straddle the cap and leak an unmasked prefix. Nothing past the
-    // scan limit is scanned or recorded as a finding.
-    let inspections: ToolCallInspectionInput[] = [];
-    if (tc.target !== undefined) {
-      const { masked, findings } = scanText(tc.target, ruleVersions, {
-        locate: true,
-        features: {},
-        scanLimit: TARGET_SCAN_MAX_CHARS,
-      });
-      if (masked !== '') attributes.target = truncateTarget(masked);
-      // actionTaken = 'log': these are observed post-hoc from the transcript, not
-      // enforced at the time (the tool already ran) — an audit record, not a block.
-      inspections = findings.map((f) => ({
-        ruleId: f.ruleId,
-        ruleName: f.ruleName,
-        ruleVersion: f.ruleVersion,
-        category: f.category,
-        severity: f.severity,
-        span: f.span,
-        maskedMatch: f.maskedMatch,
-        actionTaken: 'log',
-        confidence: f.confidence,
-        line: f.location.line,
-        col: f.location.col,
-        context: f.location.context,
-        ...(f.variableName === undefined ? {} : { variableName: f.variableName }),
-        ...(f.features === undefined ? {} : { features: f.features }),
-      }));
-    }
-    if (tc.isError !== undefined) attributes.is_error = tc.isError;
-    if (tc.inputSize !== undefined) attributes.input_size = tc.inputSize;
-    if (tc.outputSize !== undefined) attributes.output_size = tc.outputSize;
-    if (tc.uuid !== undefined) attributes.uuid = tc.uuid;
-    if (tc.parentUuid !== undefined) attributes.parent_uuid = tc.parentUuid;
-    if (runKey !== undefined) attributes.run_key = runKey;
     // See toolCallScopeKey: a call that names a file or a search root is keyed by
     // the repository of what it names, as the hooks key a captured file or Grep
     // (the hooks read a search root only for Grep; a Glob or LS leaf follows the
     // same rule); any other call is keyed by the cwd of the record that issued it.
     // That key is stamped for the account the issuing line ran under.
     const scopeKey = stamp(toolCallScopeKey(tc, scopeKeyOf), tc.uuid);
-    if (scopeKey !== undefined) attributes.scope_key = scopeKey;
-    return {
-      sessionId,
-      toolUseId: tc.toolUseId,
-      parentId: sessionId,
-      rootSessionId: sessionId,
-      startedAt: tc.occurredAt,
-      attributes,
-      inspections,
-    };
+    return toolCallInput(sessionId, tc, { runKey, scopeKey, ruleVersions });
   });
 
   try {
@@ -385,7 +331,7 @@ export async function reconcileSessionToolCalls(
     gateway,
     sessionId,
     toolCalls.flatMap((tc) =>
-      tc.toolName === 'Bash'
+      isShellTool(tc.toolName)
         ? [
             {
               cwd: tc.cwd,
@@ -827,64 +773,6 @@ function buildSessionRoot(
   if (resolved.sourceProjectId) event.sourceProjectId = resolved.sourceProjectId;
   if (Object.keys(attributes).length > 0) event.attributes = attributes;
   return event;
-}
-
-// Build the `LlmCallAttributes` bag for one assistant usage record.
-// Only fields actually present are set — non-Anthropic gateways omit the
-// cache/Tier-2 keys, which the all-`.optional()` schema tolerates. `model`/`provider`
-// + the four headline token counts are the Tier-1 (generated-column) fields; the
-// cache split, server-tool requests, service_tier and the correlation ids ride the bag.
-function buildAttributes(
-  rec: AssistantUsageRecord,
-  provider: string,
-  runKey: string | undefined,
-  scopeKey: string | undefined,
-): LlmCallAttributes {
-  const usage = rec.usage;
-  const attrs: LlmCallAttributes = {
-    model: rec.model,
-    provider,
-    message_id: rec.messageId,
-    uuid: rec.uuid,
-  };
-  if (rec.parentUuid !== undefined) attrs.parent_uuid = rec.parentUuid;
-  if (runKey !== undefined) attrs.run_key = runKey;
-
-  // Tier 1 — headline token counts (also promoted to generated columns).
-  setNum(attrs, 'input_tokens', usage.input_tokens);
-  setNum(attrs, 'output_tokens', usage.output_tokens);
-  setNum(attrs, 'cache_creation_input_tokens', usage.cache_creation_input_tokens);
-  setNum(attrs, 'cache_read_input_tokens', usage.cache_read_input_tokens);
-
-  // Tier 2 — 1h vs 5m cache writes are priced differently (usage.cache_creation.*).
-  const cacheCreation = usage.cache_creation;
-  if (isRecord(cacheCreation)) {
-    setNum(attrs, 'ephemeral_1h_input_tokens', cacheCreation.ephemeral_1h_input_tokens);
-    setNum(attrs, 'ephemeral_5m_input_tokens', cacheCreation.ephemeral_5m_input_tokens);
-  }
-  // Server-tool requests are billed per request, separate from tokens.
-  const serverToolUse = usage.server_tool_use;
-  if (isRecord(serverToolUse)) {
-    setNum(attrs, 'web_search_requests', serverToolUse.web_search_requests);
-    setNum(attrs, 'web_fetch_requests', serverToolUse.web_fetch_requests);
-  }
-  // standard/batch/priority → price multiplier.
-  if (typeof usage.service_tier === 'string') attrs.service_tier = usage.service_tier;
-  // Local-only, and every forward strips it. See scopeKeyMemo (plugin-sdk) for
-  // where it comes from.
-  if (scopeKey !== undefined) attrs.scope_key = scopeKey;
-  return attrs;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-// Set a numeric attribute only when the source is a finite number — keeps absent
-// gateway fields out of the bag rather than coercing them to 0 (which would
-// mis-report a non-Anthropic provider as having made cache writes it never did).
-function setNum(attrs: LlmCallAttributes, key: string, value: unknown): void {
-  if (typeof value === 'number' && Number.isFinite(value)) attrs[key] = value;
 }
 
 // The account each assistant line of the tail ran under, from the session's

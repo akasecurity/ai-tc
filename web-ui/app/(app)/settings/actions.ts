@@ -3,12 +3,19 @@
 import { readFileSync } from 'node:fs';
 
 import {
+  akaCommandReinvocation,
+  coworkJobApplies,
+  coworkJobRefused,
+  disableCoworkImport,
+  enableCoworkImport,
   enrollAccount as enrollAccountIn,
   enrollRepository as enrollRepositoryIn,
+  installCoworkImport,
   setWorkSubscriptions as setWorkSubscriptionsIn,
   triggerHistorySyncRun,
   unenroll as unenrollIn,
   uninstallBackgroundSync,
+  uninstallCoworkImport,
 } from '@akasecurity/local-ops';
 import {
   applyOnboarding,
@@ -81,6 +88,7 @@ import {
   parseActionInput,
   RedactFallback,
   SaveSettingsInput,
+  SetCoworkImportInput,
   SetSightingShareConsentInput,
   SetWorkSubscriptionsInput,
   SIGHTING_SHARE_CONSENT_VERSION,
@@ -110,6 +118,11 @@ import {
   ATTACH_ROLLBACK_LOST,
   ATTACH_VERIFY_FAILED,
   connectionRefusal,
+  COWORK_CLI_NOT_FOUND,
+  COWORK_IMPORT_UNAVAILABLE,
+  COWORK_JOB_NOT_INSTALLED,
+  COWORK_JOB_NOT_REMOVED,
+  COWORK_JOB_NOT_RUNNING,
   DETACH_CREDENTIAL_STUCK,
   malformedInput,
   managedRefusal,
@@ -395,6 +408,58 @@ export async function setSightingShareConsent(input: unknown): Promise<SaveSetti
     return { ok: false, error: SETTINGS_WRITE_ERROR };
   }
   revalidatePath('/settings');
+  return { ok: true };
+}
+
+/**
+ * Turn the background Cowork import on or off, as `aka cowork enable` and
+ * `aka cowork disable` do and through the same steps. 'on' is refused where
+ * the job cannot run (off macOS, or with no Cowork sessions on this machine);
+ * it writes the setting under the settings lock, then installs the job, and an
+ * install that fails is reported. The job runs the `aka` command found on
+ * PATH, resolved to its real path, rather than this server's own entry script;
+ * 'on' is refused, with nothing written, when no `aka` command resolves. 'off'
+ * removes the job, then writes the setting.
+ */
+// eslint-disable-next-line @typescript-eslint/require-await -- 'use server' exports must be async
+export async function setCoworkImport(input: unknown): Promise<SaveSettingsResult> {
+  const parsed = parseActionInput(SetCoworkImportInput, input);
+  if (!parsed.ok) return { ok: false, error: malformedInput(parsed) };
+  const base = defaultDataDir();
+  // The installer and uninstaller are handed over explicitly, so the ones this
+  // module imports are the ones that run.
+  const deps = { install: installCoworkImport, uninstall: uninstallCoworkImport };
+  if (parsed.data.value === 'on') {
+    if (!coworkJobApplies()) return { ok: false, error: COWORK_IMPORT_UNAVAILABLE };
+    const reinvoke = akaCommandReinvocation();
+    if (reinvoke === undefined) return { ok: false, error: COWORK_CLI_NOT_FOUND };
+    const install = (jobBase: string): boolean => installCoworkImport(jobBase, { reinvoke });
+    let job: ReturnType<typeof enableCoworkImport>;
+    try {
+      // The platform was established above, so the install is not skipped.
+      job = enableCoworkImport(base, { ...deps, install, platform: 'darwin' });
+    } catch (error) {
+      if (error instanceof ManagedFieldError)
+        return { ok: false, error: managedRefusal(error.fields) };
+      return { ok: false, error: SETTINGS_WRITE_ERROR };
+    }
+    revalidatePath('/settings');
+    if (job !== 'failed') return { ok: true };
+    // A job launchd refused is recorded as such; any other failure left none.
+    return {
+      ok: false,
+      error: coworkJobRefused(base) ? COWORK_JOB_NOT_RUNNING : COWORK_JOB_NOT_INSTALLED,
+    };
+  }
+  const failed = disableCoworkImport(base, deps);
+  revalidatePath('/settings');
+  if (failed.write !== undefined) {
+    const { error } = failed.write;
+    if (error instanceof ManagedFieldError)
+      return { ok: false, error: managedRefusal(error.fields) };
+    return { ok: false, error: SETTINGS_WRITE_ERROR };
+  }
+  if (failed.uninstall !== undefined) return { ok: false, error: COWORK_JOB_NOT_REMOVED };
   return { ok: true };
 }
 

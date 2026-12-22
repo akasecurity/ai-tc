@@ -105,6 +105,7 @@ async function start(
       claudeConfigDir: undefined,
       handleSessionStart,
       triggerReconcile: () => undefined,
+      triggerCoworkImport: () => undefined,
       emit: () => Promise.resolve(),
       now: () => ms(s),
     },

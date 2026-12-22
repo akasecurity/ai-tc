@@ -12,6 +12,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'sync', label: 'Sync status', group: 'Connection' },
   { id: 'history', label: 'Historical access', group: 'Data & consent' },
   { id: 'judge', label: 'Model-judge consent', group: 'Data & consent' },
+  { id: 'cowork', label: 'Cowork import', group: 'Data & consent' },
   { id: 'unsent', label: 'Unsent activity', group: 'Data & consent' },
   { id: 'sightings', label: 'Credential sightings', group: 'Data & consent' },
   { id: 'web-chat', label: 'Web chat capture', group: 'Browser extension' },

@@ -4,6 +4,7 @@
  */
 import { loadConfig } from '@akasecurity/plugin-sdk';
 
+import { triggerCoworkImport } from '../cowork-trigger.ts';
 import { triggerReconcile } from '../history/reconcile-trigger.ts';
 import { recordStopObservation } from './account-stamp.ts';
 import { warnIfHostBelowFloor } from './host-floor-notice.ts';
@@ -27,5 +28,7 @@ export function runStop(payload: Record<string, unknown>): Promise<void> {
   recordStopObservation(config, trigger.sessionId, getString(payload, 'cwd'));
   // Throttled, detached spawn — the hook never waits on the reconcile.
   triggerReconcile(config.dataDir, trigger.sessionId, trigger.transcriptPath);
+  // Throttled, detached import of Cowork sessions — likewise never awaited.
+  triggerCoworkImport(config.dataDir, { coworkImport: config.settings.coworkImport });
   return Promise.resolve();
 }

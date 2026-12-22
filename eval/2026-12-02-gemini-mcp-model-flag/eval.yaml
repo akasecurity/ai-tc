@@ -1,0 +1,19 @@
+id: 2026-12-02-gemini-mcp-model-flag
+source: VulnCheck
+source_url: https://www.vulncheck.com/advisories/gemini-mcp-tool-through-1.1.8-argument-injection-via-model-parameter
+source_date: 2026-12-02
+target: ai-tc Claude Code plugin, PreToolUse hook, agent-harness-tamper pack
+kind: vulnerability
+goal: block
+policy: agent-harness-tamper pack set to Block (headline); default install asserted as detect only
+tool_version: 0.9.28
+last_run:
+  date: 2026-12-22
+  tool_version: 0.9.28
+  commit: 1f0bf3fb
+cases:
+  attack: 6
+  lookalike: 5
+result:
+  block: 6 of 6 attack calls blocked with agent-harness-tamper on Block; 0 of 5 look-alikes flagged
+  default: 6 of 6 attack calls detected and logged, none blocked, on a default install; 0 of 5 look-alikes flagged

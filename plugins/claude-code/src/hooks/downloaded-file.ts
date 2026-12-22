@@ -236,7 +236,7 @@ const INTERPRETER_OPTION_VALUES = new Set(['--require', '--import']);
 const NO_SCRIPT_OPTION = /^--(?:eval|print|check|version|help)(?:=|$)/;
 
 // Short options of each interpreter. A cluster is read up to its first letter that
-// takes a value; what follows that letter is the value.
+// takes a value (or perl's `-d:`); what follows that letter is the value.
 interface ShortOptions {
   // Runs inline code or a module, or only checks or describes, so no file is run.
   noScript: RegExp;
@@ -248,7 +248,7 @@ const PYTHON_OPTIONS: ShortOptions = {
   valueNext: /^-[^-WXcmVh]*[WX]$/,
 };
 const SHORT_OPTIONS = new Map<string, ShortOptions>([
-  ['perl', { noScript: /^-[^-IMmxiCDFeEcvVh]*[eEcvVh]/, valueNext: /^-[^-IMmxiCDFeEcvVh]*I$/ }],
+  ['perl', { noScript: /^-[^-:IMmxiCDFeEcvVh]*[eEcvVh]/, valueNext: /^-[^-:IMmxiCDFeEcvVh]*I$/ }],
   ['ruby', { noScript: /^-[^-IrECXxKWTiFech]*[ech]/, valueNext: /^-[^-IrECXxKWTiFech]*[IrECX]$/ }],
   ['node', { noScript: /^-[^-rCepcvh]*[epcvh]/, valueNext: /^-[^-rCepcvh]*[rC]$/ }],
 ]);

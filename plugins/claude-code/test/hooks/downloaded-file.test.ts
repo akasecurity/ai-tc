@@ -111,6 +111,7 @@ describe('executedTargets', () => {
     ['python3 -I ./p.py', '/work/app/p.py', 'interpreter'],
     ['perl -Mstrict ./p.pl', '/work/app/p.pl', 'interpreter'],
     ['perl -mEncode=x ./p.pl', '/work/app/p.pl', 'interpreter'],
+    ['perl -d:Trace ./p.pl', '/work/app/p.pl', 'interpreter'],
     ['perl -I lib ./p.pl', '/work/app/p.pl', 'interpreter'],
     ['ruby -Eascii-8bit ./r.rb', '/work/app/r.rb', 'interpreter'],
     ['ruby -rset ./r.rb', '/work/app/r.rb', 'interpreter'],

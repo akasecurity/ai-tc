@@ -91,10 +91,10 @@ function statements(command: string): Statement[] {
 
 const PREFIX_PROGRAMS = new Set(['sudo', 'doas', 'env', 'command', 'exec', 'nohup', 'time']);
 
-// A redirect operator whose file is the next word.
-const REDIRECT_OPERATOR = /^(?:\d*(?:<|>>?&?|>\|)|&>>?)$/;
-// A redirect with its file or descriptor in the same word.
-const REDIRECT_WORD = /^(?:\d*(?:<[^<(>]|>>?[^>(])|&>>?[^>])/;
+// A redirect operator whose file, heredoc delimiter or here-string is the next word.
+const REDIRECT_OPERATOR = /^(?:\d*(?:<|<<[<-]?|>>?&?|>\|)|&>>?)$/;
+// A redirect with that operand in the same word.
+const REDIRECT_WORD = /^(?:\d*(?:<{1,3}[^<(>]|>>?[^>(])|&>>?[^>])/;
 
 // The statement without leading `sudo`-style wrappers, their options and VAR=value
 // words. Redirects written before the program are moved to the end.

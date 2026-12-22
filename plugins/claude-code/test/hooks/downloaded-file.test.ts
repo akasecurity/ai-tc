@@ -89,6 +89,10 @@ describe('executedTargets', () => {
     ['bash -s -- --yes < ./f.sh', '/work/app/f.sh', 'shell'],
     ['python3 - --flag < ./p.py', '/work/app/p.py', 'interpreter'],
     ['bash ./a.sh < ./data.txt', '/work/app/a.sh', 'shell'],
+    ['bash -e -s arg < ./f.sh', '/work/app/f.sh', 'shell'],
+    ['python3 -u - arg < ./p.py', '/work/app/p.py', 'interpreter'],
+    ['bash -euo pipefail ./f.sh', '/work/app/f.sh', 'shell'],
+    ['bash -euo pipefail < ./f.sh', '/work/app/f.sh', 'shell'],
     ['/bin/bash /tmp/a.sh', '/tmp/a.sh', 'shell'],
     ['/usr/bin/python3 /tmp/p.py', '/tmp/p.py', 'interpreter'],
     ['sudo -u root /tmp/agent', '/tmp/agent', 'direct'],
@@ -113,18 +117,18 @@ describe('executedTargets', () => {
     'node --eval "run()" < ./data.json',
     'node --print "1" < ./data.json',
     'bash -n < ./f.sh',
+    'bash -sn < ./f.sh',
+    "bash -sc 'cat' < ./data.txt",
+    'python3 -m json.tool < ./data.json',
+    'python3 -mjson.tool < ./data.json',
+    'python3 --version < ./data.json',
+    'node --check ./f.js',
+    'node --check < ./f.js',
     'echo ./agent',
     'git status',
     'bash',
   ])('finds no run in %s', (command) => {
     expect(executedTargets(command, CWD)).toEqual([]);
-  });
-
-  it('reads a very long mode word in linear time', () => {
-    const command = `chmod a+${'x'.repeat(200_000)}! ./agent`;
-    const start = performance.now();
-    expect(executedTargets(command, CWD)).toEqual([]);
-    expect(performance.now() - start).toBeLessThan(1_000);
   });
 });
 

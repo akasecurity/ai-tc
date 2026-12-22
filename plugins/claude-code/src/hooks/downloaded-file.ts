@@ -149,6 +149,9 @@ function urlBaseName(url: string): string | undefined {
   return name === '' || name.includes('//') || /^[a-z0-9.-]+:\d*$/i.test(name) ? undefined : name;
 }
 
+// The longest directory tracked. It bounds the work a long run of relative `cd`s can cause.
+const MAX_DIR_LENGTH = 4096;
+
 function downloadTargetsOf(words: readonly string[], cwd: string | undefined): string[] {
   const program = baseName(words[0] ?? '');
   const args = words.slice(1);
@@ -185,6 +188,7 @@ function downloadTargetsOf(words: readonly string[], cwd: string | undefined): s
   }
   const names =
     named.length > 0 ? named : program === 'wget' || remoteName ? urls : ([] as string[]);
+  if (dir !== undefined && dir.length > MAX_DIR_LENGTH) return [];
   const out: string[] = [];
   for (const n of names) {
     const withDir = dir !== undefined && !isAbsolute(n) && !n.startsWith('~') ? join(dir, n) : n;
@@ -194,15 +198,12 @@ function downloadTargetsOf(words: readonly string[], cwd: string | undefined): s
   return out;
 }
 
-// The longest path the supported systems accept; a `cd` past it fails and moves nothing.
-const MAX_PATH_LENGTH = 4096;
-
 // A bare `cd dir` moves the directory later statements resolve against.
 function afterCd(words: readonly string[], cwd: string | undefined): string | undefined {
   if (words[0] !== 'cd') return cwd;
   const { rest } = splitRedirects(words);
   const moved = rest.length === 2 ? absolute(rest[1] ?? '', cwd) : undefined;
-  return moved === undefined || moved.length > MAX_PATH_LENGTH ? cwd : moved;
+  return moved === undefined || moved.length > MAX_DIR_LENGTH ? cwd : moved;
 }
 
 /** Absolute paths the command downloads to, from curl and wget statements. */
@@ -229,19 +230,28 @@ const isExecMode = (word: string): boolean =>
 
 // Options that take the next word as their value, so that word is not the script.
 const SHELL_OPTION_VALUES = new Set(['-o', '-O', '--rcfile', '--init-file']);
-const INTERPRETER_OPTION_VALUES = new Set(['-W', '-X', '-r', '-I', '--require', '--import']);
+const INTERPRETER_OPTION_VALUES = new Set(['--require', '--import']);
 
 // Long options that run inline code or only check or describe, so no file is run.
 const NO_SCRIPT_OPTION = /^--(?:eval|print|check|version|help)(?:=|$)/;
 
-// Whether an interpreter option has inline code in the same word (-c'code', -pe'code')
-// or only prints a version or help. Letters after one that takes a value are that value.
-function describesOrInlines(program: string, option: string): boolean {
-  if (/^-(?:h|VV?)$/.test(option)) return true;
-  if (option === '-v') return program === 'node' || program === 'perl';
-  if (program === 'perl' && /^-[a-z]*E/.test(option)) return true;
-  return /^-(?:(?![WXIMmrixcep])[A-Za-z])*[cep]/.test(option);
+// Short options of each interpreter. A cluster is read up to its first letter that
+// takes a value; what follows that letter is the value.
+interface ShortOptions {
+  // Runs inline code or a module, or only checks or describes, so no file is run.
+  noScript: RegExp;
+  // Ends in a letter whose value is the next word.
+  valueNext: RegExp;
 }
+const PYTHON_OPTIONS: ShortOptions = {
+  noScript: /^-[^-WXcmVh]*[cmVh]/,
+  valueNext: /^-[^-WXcmVh]*[WX]$/,
+};
+const SHORT_OPTIONS = new Map<string, ShortOptions>([
+  ['perl', { noScript: /^-[^-IMmxiCDFeEcvVh]*[eEcvVh]/, valueNext: /^-[^-IMmxiCDFeEcvVh]*I$/ }],
+  ['ruby', { noScript: /^-[^-IrECXxKWTiFech]*[ech]/, valueNext: /^-[^-IrECXxKWTiFech]*[IrECX]$/ }],
+  ['node', { noScript: /^-[^-rCepcvh]*[epcvh]/, valueNext: /^-[^-rCepcvh]*[rC]$/ }],
+]);
 
 // The arguments without their redirects, and the file an input redirect names.
 function splitRedirects(args: readonly string[]): { stdin: string | undefined; rest: string[] } {
@@ -262,7 +272,8 @@ const PIPE = '|';
 
 // The files a `cat` statement writes to its output; none when that goes to a file.
 function catFiles(words: readonly string[]): string[] {
-  if (baseName(words[0] ?? '') !== 'cat' || words.some((w) => /^(?:1?>|&>)/.test(w))) return [];
+  if (baseName(words[0] ?? '') !== 'cat' || words.some((w) => /^(?:1?>(?!&1$)|&>)/.test(w)))
+    return [];
   const { stdin, rest } = splitRedirects(words.slice(1));
   const files = rest.filter((w) => !w.startsWith('-'));
   return files.length === 0 && stdin !== undefined ? [stdin] : files;
@@ -273,6 +284,7 @@ function catFiles(words: readonly string[]): string[] {
 // asks for stdin (-s, or an interpreter's -). Inline code, a python module and a syntax check run none.
 function scriptOf(program: string, args: readonly string[]): string | undefined {
   const isShell = SHELLS.has(program);
+  const short = SHORT_OPTIONS.get(program) ?? PYTHON_OPTIONS;
   const valued = isShell ? SHELL_OPTION_VALUES : INTERPRETER_OPTION_VALUES;
   const { stdin, rest } = splitRedirects(args);
   let readsStdin = false;
@@ -283,18 +295,15 @@ function scriptOf(program: string, args: readonly string[]): string | undefined 
     if (a === '--' || a === '-') return readsStdin ? stdin : (rest[i + 1] ?? stdin);
     if (!a.startsWith('-')) return readsStdin ? stdin : a;
     if (NO_SCRIPT_OPTION.test(a)) return undefined;
-    if (program.startsWith('python') && a.startsWith('-m')) return undefined;
-    if (valued.has(a)) {
+    if ((isShell ? /^-[A-Za-z]*[cn]/ : short.noScript).test(a)) return undefined;
+    if (valued.has(a) || (!isShell && short.valueNext.test(a))) {
       i += 1;
       continue;
     }
-    if (isShell ? /^-[A-Za-z]*c[^A-Za-z]/.test(a) : describesOrInlines(program, a))
-      return undefined;
-    if (!/^-[A-Za-z]+$/.test(a)) continue;
-    if (isShell ? /[cn]/.test(a) : /[cep]/.test(a)) return undefined;
-    if (isShell && a.includes('s')) readsStdin = true;
+    if (!isShell || !/^-[A-Za-z]+$/.test(a)) continue;
+    if (a.includes('s')) readsStdin = true;
     // a cluster such as -euo takes the next word as the value of its last letter
-    if (isShell && /[oO]$/.test(a)) i += 1;
+    if (/[oO]$/.test(a)) i += 1;
   }
   return stdin;
 }

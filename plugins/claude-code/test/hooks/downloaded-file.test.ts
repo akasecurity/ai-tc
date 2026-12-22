@@ -81,6 +81,14 @@ describe('executedTargets', () => {
     ['chmod u+rw,a+x ./agent', '/work/app/agent', 'chmod'],
     ['bash < ./f.sh', '/work/app/f.sh', 'shell'],
     ['sh <./f.sh', '/work/app/f.sh', 'shell'],
+    ['bash 0< ./f.sh', '/work/app/f.sh', 'shell'],
+    ['bash 0<./f.sh', '/work/app/f.sh', 'shell'],
+    ['bash < ./f.sh > out.log', '/work/app/f.sh', 'shell'],
+    ['bash 2>/dev/null < ./f.sh', '/work/app/f.sh', 'shell'],
+    ['bash >> out.log ./f.sh', '/work/app/f.sh', 'shell'],
+    ['bash -s -- --yes < ./f.sh', '/work/app/f.sh', 'shell'],
+    ['python3 - --flag < ./p.py', '/work/app/p.py', 'interpreter'],
+    ['bash ./a.sh < ./data.txt', '/work/app/a.sh', 'shell'],
     ['/bin/bash /tmp/a.sh', '/tmp/a.sh', 'shell'],
     ['/usr/bin/python3 /tmp/p.py', '/tmp/p.py', 'interpreter'],
     ['sudo -u root /tmp/agent', '/tmp/agent', 'direct'],
@@ -101,11 +109,22 @@ describe('executedTargets', () => {
     'chmod -R u+r ./dir',
     'chmod u=rw ./notes.txt',
     'chmod u+r,g-x ./notes.txt',
+    'python3 -c "print(1)" < ./data.json',
+    'node --eval "run()" < ./data.json',
+    'node --print "1" < ./data.json',
+    'bash -n < ./f.sh',
     'echo ./agent',
     'git status',
     'bash',
   ])('finds no run in %s', (command) => {
     expect(executedTargets(command, CWD)).toEqual([]);
+  });
+
+  it('reads a very long mode word in linear time', () => {
+    const command = `chmod a+${'x'.repeat(200_000)}! ./agent`;
+    const start = performance.now();
+    expect(executedTargets(command, CWD)).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(1_000);
   });
 });
 

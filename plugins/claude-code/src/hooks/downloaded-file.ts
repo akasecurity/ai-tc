@@ -158,7 +158,7 @@ export function downloadTargets(command: string, cwd: string | undefined): strin
 
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 const INTERPRETERS = /^(?:python[\d.]*|perl|ruby|node)$/;
-const SYMBOLIC_EXEC_CLAUSE = /^[ugoa]{0,4}[+=][rwxXst]*x[rwxXst]*$/;
+const SYMBOLIC_EXEC_CLAUSE = /^[ugoa]{0,4}[+=][rwXst]{0,5}x[rwxXst]{0,5}$/;
 
 // An octal mode with an execute bit for anyone: 755 and 700 have one, 644 does not.
 const isExecMode = (word: string): boolean =>
@@ -196,33 +196,39 @@ function scriptOf(
   return undefined;
 }
 
-// An input redirect (`< f`, `<f`) split out of the arguments: the file it names and the rest.
-function stdinFile(args: readonly string[]): { file: string | undefined; rest: string[] } {
+// The arguments without their redirects, and the file an input redirect names.
+function splitRedirects(args: readonly string[]): { stdin: string | undefined; rest: string[] } {
   const rest: string[] = [];
-  let file: string | undefined;
+  let stdin: string | undefined;
   for (let i = 0; i < args.length; i += 1) {
     const t = args[i] ?? '';
-    if (t === '<') file = args[++i];
-    else if (/^<[^<(]/.test(t)) file = t.slice(1);
-    else rest.push(t);
+    if (/^0?<$/.test(t)) stdin = args[++i];
+    else if (/^0?<[^<(&>]/.test(t)) stdin = t.slice(t.indexOf('<') + 1);
+    else if (/^\d?>>?$/.test(t)) i += 1;
+    else if (!/^\d?>>?[^(]/.test(t)) rest.push(t);
   }
-  return { file, rest };
+  return { stdin, rest };
 }
 
-// Inline code or a syntax check: the redirected file is then data, not a script.
-const INLINE_SHELL = /^-[A-Za-z]*[cn][A-Za-z]*$/;
-const INLINE_INTERPRETER = /^-[A-Za-z]*[cep][A-Za-z]*$/;
+// Options whose code or check leaves a redirected file as data rather than a script.
+const SHELL_INLINE = /^-[A-Za-z]*[cn][A-Za-z]*$/;
+const INTERPRETER_INLINE = /^(?:-[A-Za-z]*[cep][A-Za-z]*|--(?:eval|print)(?:=.*)?)$/s;
 
-// The script a shell or interpreter runs: a named operand, else a redirected stdin file.
-function scriptOrStdin(
+// The script a shell or interpreter runs: the word it is given, or the file
+// redirected to its stdin when it names none or asks for stdin with -s or -.
+function scriptRun(
   args: readonly string[],
   valued: ReadonlySet<string>,
   isShell: boolean,
 ): string | undefined {
-  const { file, rest } = stdinFile(args);
+  const { stdin, rest } = splitRedirects(args);
+  if (stdin === undefined) return scriptOf(rest, valued, isShell);
+  const first = rest[0] ?? '';
+  if (isShell ? /^-[A-Za-z]*s[A-Za-z]*$/.test(first) : first === '-') return stdin;
   const named = scriptOf(rest, valued, isShell);
-  if (named !== undefined || file === undefined) return named;
-  return rest.some((a) => (isShell ? INLINE_SHELL : INLINE_INTERPRETER).test(a)) ? undefined : file;
+  if (named !== undefined) return named;
+  const inline = isShell ? SHELL_INLINE : INTERPRETER_INLINE;
+  return rest.some((a) => inline.test(a)) ? undefined : stdin;
 }
 
 /** The files the command runs by path, each with how; absolute where resolvable. */
@@ -243,9 +249,9 @@ export function executedTargets(
     here = afterCd(words, here);
     const program = baseName(first);
     const rest = words.slice(1);
-    if (SHELLS.has(program)) add(scriptOrStdin(rest, SHELL_OPTION_VALUES, true), 'shell');
+    if (SHELLS.has(program)) add(scriptRun(rest, SHELL_OPTION_VALUES, true), 'shell');
     else if (INTERPRETERS.test(program))
-      add(scriptOrStdin(rest, INTERPRETER_OPTION_VALUES, false), 'interpreter');
+      add(scriptRun(rest, INTERPRETER_OPTION_VALUES, false), 'interpreter');
     else if (/^(?:\.{1,2}\/|\/|~\/)/.test(first)) add(first, 'direct');
     else if (program === 'source' || program === '.') add(rest[0], 'source');
     else if (program === 'chmod') {

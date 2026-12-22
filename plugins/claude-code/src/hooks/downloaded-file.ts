@@ -29,6 +29,7 @@ function statements(command: string): Statement[] {
   const out: Statement[] = [];
   let tokens: string[] = [];
   let piped = false;
+  let operatorEnd = -1; // the index of the last unquoted < or >
   let word = '';
   let inWord = false;
   let quote: '"' | "'" | null = null;
@@ -53,12 +54,16 @@ function statements(command: string): Statement[] {
     } else if (ch === '"' || ch === "'") {
       quote = ch;
       inWord = true;
+    } else if (ch === '\\' && command.charAt(i + 1) === '\n') {
+      i += 1; // a line continuation
     } else if (ch === '\\' && i + 1 < command.length) {
       word += command.charAt(++i);
       inWord = true;
-    } else if (ch === '&' && /[<>]/.test(command.charAt(i - 1))) {
+    } else if (ch === '#' && !inWord) {
+      const lineEnd = command.indexOf('\n', i);
+      i = (lineEnd < 0 ? command.length : lineEnd) - 1;
+    } else if (operatorEnd === i - 1 && (ch === '&' || (ch === '|' && word.endsWith('>')))) {
       word += ch;
-      inWord = true;
     } else if (ch === '&' && command.charAt(i + 1) === '>') {
       endWord();
       word = ch;
@@ -68,9 +73,11 @@ function statements(command: string): Statement[] {
       if (ch === '|') piped = command.charAt(i - 1) !== '|' && command.charAt(i + 1) !== '|';
     } else if (ch === '<' || ch === '>') {
       // digits before a redirect are its file descriptor, and `>>` and `&>` are one operator
-      if (!/^(?:\d*(?:>|<{1,2})?|&>?)$/.test(word)) endWord();
+      const joins = operatorEnd === i - 1 ? /^(?:\d*(?:>|<{1,2})|&>)$/ : /^(?:\d*|&)$/;
+      if (!joins.test(word)) endWord();
       word += ch;
       inWord = true;
+      operatorEnd = i;
     } else if (ch === ' ' || ch === '\t') {
       endWord();
     } else {
@@ -85,7 +92,7 @@ function statements(command: string): Statement[] {
 const PREFIX_PROGRAMS = new Set(['sudo', 'doas', 'env', 'command', 'exec', 'nohup', 'time']);
 
 // A redirect operator whose file is the next word.
-const REDIRECT_OPERATOR = /^(?:\d*(?:<|>>?&?)|&>>?)$/;
+const REDIRECT_OPERATOR = /^(?:\d*(?:<|>>?&?|>\|)|&>>?)$/;
 // A redirect with its file or descriptor in the same word.
 const REDIRECT_WORD = /^(?:\d*(?:<[^<(>]|>>?[^>(])|&>>?[^>])/;
 
@@ -110,7 +117,8 @@ function commandWords(tokens: readonly string[]): string[] {
     }
     if (t === 'timeout') {
       i += 1;
-      while (tokens[i]?.startsWith('-') === true) i += /^-[ks]$/.test(tokens[i] ?? '') ? 2 : 1;
+      while (tokens[i]?.startsWith('-') === true)
+        i += /^(?:-[ks]|--signal|--kill-after)$/.test(tokens[i] ?? '') ? 2 : 1;
       i += 1; // the duration
       continue;
     }
@@ -135,7 +143,9 @@ function absolute(path: string, cwd: string | undefined): string | undefined {
 function urlBaseName(url: string): string | undefined {
   const m = /^(?:https?|ftp):\/\/[^/?#\s]+(?:\/[^?#\s]*)?/.exec(url);
   if (m === null) return undefined;
-  const name = baseName(m[0].replace(/\/+$/, ''));
+  let end = m[0].length;
+  while (m[0].charAt(end - 1) === '/') end -= 1;
+  const name = baseName(m[0].slice(0, end));
   return name === '' || name.includes('//') || /^[a-z0-9.-]+:\d*$/i.test(name) ? undefined : name;
 }
 
@@ -170,7 +180,7 @@ function downloadTargetsOf(words: readonly string[], cwd: string | undefined): s
       else if (a.startsWith('-P') && a.length > 2) dir = a.slice(2);
       else if (a.startsWith('-O') && a.length > 2) named.push(a.slice(2));
       else if (/^-[A-Za-z]+$/.test(a) && a.endsWith('O') && next !== undefined) named.push(next);
-      else if (/^-[A-Za-z]+O.+$/.test(a)) named.push(a.slice(a.indexOf('O') + 1));
+      else if (/^-[A-Za-z]+?O./.test(a)) named.push(a.slice(a.indexOf('O') + 1));
     }
   }
   const names =
@@ -184,10 +194,15 @@ function downloadTargetsOf(words: readonly string[], cwd: string | undefined): s
   return out;
 }
 
+// The longest path the supported systems accept; a `cd` past it fails and moves nothing.
+const MAX_PATH_LENGTH = 4096;
+
 // A bare `cd dir` moves the directory later statements resolve against.
 function afterCd(words: readonly string[], cwd: string | undefined): string | undefined {
-  if (words[0] !== 'cd' || words.length !== 2) return cwd;
-  return absolute(words[1] ?? '', cwd) ?? cwd;
+  if (words[0] !== 'cd') return cwd;
+  const { rest } = splitRedirects(words);
+  const moved = rest.length === 2 ? absolute(rest[1] ?? '', cwd) : undefined;
+  return moved === undefined || moved.length > MAX_PATH_LENGTH ? cwd : moved;
 }
 
 /** Absolute paths the command downloads to, from curl and wget statements. */
@@ -219,6 +234,15 @@ const INTERPRETER_OPTION_VALUES = new Set(['-W', '-X', '-r', '-I', '--require', 
 // Long options that run inline code or only check or describe, so no file is run.
 const NO_SCRIPT_OPTION = /^--(?:eval|print|check|version|help)(?:=|$)/;
 
+// Whether an interpreter option has inline code in the same word (-c'code', -pe'code')
+// or only prints a version or help. Letters after one that takes a value are that value.
+function describesOrInlines(program: string, option: string): boolean {
+  if (/^-(?:h|VV?)$/.test(option)) return true;
+  if (option === '-v') return program === 'node' || program === 'perl';
+  if (program === 'perl' && /^-[a-z]*E/.test(option)) return true;
+  return /^-(?:(?![WXIMmrixcep])[A-Za-z])*[cep]/.test(option);
+}
+
 // The arguments without their redirects, and the file an input redirect names.
 function splitRedirects(args: readonly string[]): { stdin: string | undefined; rest: string[] } {
   const rest: string[] = [];
@@ -236,9 +260,9 @@ function splitRedirects(args: readonly string[]): { stdin: string | undefined; r
 // Stands in for the pipe when asking whether a program would run its stdin.
 const PIPE = '|';
 
-// The files a `cat` statement writes to its output.
+// The files a `cat` statement writes to its output; none when that goes to a file.
 function catFiles(words: readonly string[]): string[] {
-  if (baseName(words[0] ?? '') !== 'cat') return [];
+  if (baseName(words[0] ?? '') !== 'cat' || words.some((w) => /^(?:1?>|&>)/.test(w))) return [];
   const { stdin, rest } = splitRedirects(words.slice(1));
   const files = rest.filter((w) => !w.startsWith('-'));
   return files.length === 0 && stdin !== undefined ? [stdin] : files;
@@ -264,6 +288,8 @@ function scriptOf(program: string, args: readonly string[]): string | undefined 
       i += 1;
       continue;
     }
+    if (isShell ? /^-[A-Za-z]*c[^A-Za-z]/.test(a) : describesOrInlines(program, a))
+      return undefined;
     if (!/^-[A-Za-z]+$/.test(a)) continue;
     if (isShell ? /[cn]/.test(a) : /[cep]/.test(a)) return undefined;
     if (isShell && a.includes('s')) readsStdin = true;
@@ -289,7 +315,11 @@ export function executedTargets(
   const addScripts = (program: string, args: string[], piped: string[], kind: RunKind): void => {
     const script = scriptOf(program, args);
     if (script !== undefined) add(script, kind);
-    else if (piped.length > 0 && scriptOf(program, [...args, '<', PIPE]) === PIPE)
+    else if (
+      piped.length > 0 &&
+      !args.some((a) => /^0?<</.test(a)) &&
+      scriptOf(program, [...args, '<', PIPE]) === PIPE
+    )
       for (const f of piped) add(f, kind);
   };
   for (const { tokens, piped } of statements(command)) {
@@ -304,7 +334,7 @@ export function executedTargets(
     if (SHELLS.has(program)) addScripts(program, rest, pipedFiles, 'shell');
     else if (INTERPRETERS.test(program)) addScripts(program, rest, pipedFiles, 'interpreter');
     else if (/^(?:\.{1,2}\/|\/|~\/)/.test(first)) add(first, 'direct');
-    else if (program === 'source' || program === '.') add(rest[0], 'source');
+    else if (program === 'source' || program === '.') add(splitRedirects(rest).rest[0], 'source');
     else if (program === 'chmod') {
       const mode = rest.findIndex(isExecMode);
       if (mode >= 0) for (const f of rest.slice(mode + 1)) add(f, 'chmod');

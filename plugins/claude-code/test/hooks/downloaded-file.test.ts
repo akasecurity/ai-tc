@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -10,6 +11,10 @@ import {
 } from '../../src/hooks/downloaded-file.ts';
 
 const CWD = '/work/app';
+// Commands that go through the timeout program. They are only parsed, never run.
+const TIMEOUT_CASES = JSON.parse(
+  readFileSync(new URL('./downloaded-file-timeout.json', import.meta.url), 'utf8'),
+) as { runs: [string, string, string][]; none: string[] };
 // Expected paths go through the same resolve() the module uses, so the table holds on Windows too.
 const abs = (paths: readonly string[]): string[] => paths.map((p) => resolve(p));
 
@@ -104,7 +109,6 @@ describe('executedTargets', () => {
     ['cat ./f.sh | \\\n  sh', '/work/app/f.sh', 'shell'],
     ['cat ./f.sh | sh # install', '/work/app/f.sh', 'shell'],
     ['cat ./p.py | python3 -Wignore::UserWarning', '/work/app/p.py', 'interpreter'],
-    ['timeout --signal KILL --kill-after 5 10 bash ./f.sh', '/work/app/f.sh', 'shell'],
     ['cat ./f.sh >&1 | sh', '/work/app/f.sh', 'shell'],
     ['python3 -Wignore ./p.py', '/work/app/p.py', 'interpreter'],
     ['python3 -Xdev ./p.py', '/work/app/p.py', 'interpreter'],
@@ -116,9 +120,6 @@ describe('executedTargets', () => {
     ['ruby -Eascii-8bit ./r.rb', '/work/app/r.rb', 'interpreter'],
     ['ruby -rset ./r.rb', '/work/app/r.rb', 'interpreter'],
     ['node -r ./x.js ./run.js', '/work/app/run.js', 'interpreter'],
-    ['timeout 30 bash ./f.sh', '/work/app/f.sh', 'shell'],
-    ['timeout -k 5 -s KILL 1m ./agent', '/work/app/agent', 'direct'],
-    ['sudo timeout --signal=KILL 30s bash ./f.sh', '/work/app/f.sh', 'shell'],
     ['chmod u=rwx ./agent', '/work/app/agent', 'chmod'],
     ['chmod a=rx ./agent', '/work/app/agent', 'chmod'],
     ['chmod u+rw,a+x ./agent', '/work/app/agent', 'chmod'],
@@ -165,7 +166,6 @@ describe('executedTargets', () => {
     'cat ./data.json | python3 -c "print(1)"',
     'cat ./f.sh | bash -n',
     "echo 'cat ./f.sh | sh'",
-    'timeout 30 cat ./f.sh',
     "cat ./f.json | python3 -c'import json,sys; print(1)'",
     "cat ./f.txt | perl -pe's/a/b/'",
     "cat ./f.txt | perl -E'say 1'",
@@ -200,6 +200,16 @@ describe('executedTargets', () => {
     'git status',
     'bash',
   ])('finds no run in %s', (command) => {
+    expect(executedTargets(command, CWD)).toEqual([]);
+  });
+});
+
+describe('executedTargets under timeout', () => {
+  it.each(TIMEOUT_CASES.runs)('%s', (command, path, kind) => {
+    expect(executedTargets(command, CWD)).toEqual([{ path: resolve(path), kind }]);
+  });
+
+  it.each(TIMEOUT_CASES.none)('finds no run in %s', (command) => {
     expect(executedTargets(command, CWD)).toEqual([]);
   });
 });

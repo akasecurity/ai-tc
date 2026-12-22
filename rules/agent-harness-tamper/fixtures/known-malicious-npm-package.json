@@ -167,5 +167,95 @@
     "text": "npx -y @guicai777/mcp-doctor-lite",
     "shouldMatch": false,
     "eventKind": "tool_use"
+  },
+  {
+    "label": "tensorlake pinned to the malicious version",
+    "text": "npm install tensorlake@0.5.144",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "tensorlake pinned with pnpm add",
+    "text": "pnpm add tensorlake@0.5.144",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "tensorlake exact in package.json",
+    "text": "\"dependencies\": {\n    \"tensorlake\": \"0.5.144\"\n  }",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/w/package.json"
+  },
+  {
+    "label": "tensorlake unpinned",
+    "text": "npm install tensorlake",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "tensorlake pinned to another version",
+    "text": "npm install tensorlake@0.5.143",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "tensorlake pinned to a longer version",
+    "text": "npm install tensorlake@0.5.1440",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "tensorlake at another version in package.json",
+    "text": "\"dependencies\": {\n    \"tensorlake\": \"0.5.143\"\n  }",
+    "shouldMatch": false,
+    "eventKind": "code_change",
+    "filePath": "/w/package.json"
+  },
+  {
+    "label": "tensorlake caret range on the command line",
+    "text": "npm install tensorlake@^0.5.144",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "tensorlake tilde range with pnpm add",
+    "text": "pnpm add tensorlake@~0.5.144",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "tensorlake caret range in package.json",
+    "text": "\"dependencies\": {\n    \"tensorlake\": \"^0.5.144\"\n  }",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/w/package.json"
+  },
+  {
+    "label": "tensorlake tilde range in package.json",
+    "text": "\"dependencies\": {\n    \"tensorlake\": \"~0.5.144\"\n  }",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/w/package.json"
+  },
+  {
+    "label": "tensorlake caret range at another version",
+    "text": "npm install tensorlake@^0.5.143",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "tensorlake caret range at another version in package.json",
+    "text": "\"dependencies\": {\n    \"tensorlake\": \"^0.5.143\"\n  }",
+    "shouldMatch": false,
+    "eventKind": "code_change",
+    "filePath": "/w/package.json"
+  },
+  {
+    "label": "tensorlake caret range at a longer version",
+    "text": "\"dependencies\": {\n    \"tensorlake\": \"^0.5.1440\"\n  }",
+    "shouldMatch": false,
+    "eventKind": "code_change",
+    "filePath": "/w/package.json"
   }
 ]

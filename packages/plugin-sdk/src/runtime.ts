@@ -413,8 +413,7 @@ export function createPluginRuntime(
       .update(JSON.stringify([verified, unverified]))
       .digest('hex');
     if (
-      keptScanner !== null &&
-      keptScanner.key === key &&
+      keptScanner?.key === key &&
       keptScanner.gateway === gateway &&
       keptScanner.isolatedScanner === isolatedScanner &&
       sameScanIsolation(keptScanner.scanIsolation, opts?.scanIsolation) &&

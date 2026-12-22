@@ -2,7 +2,7 @@
   "specVersion": 1,
   "id": "command-risk",
   "name": "Risky agent commands",
-  "version": "0.3.0",
+  "version": "0.5.0",
   "defaultPolicy": "warn",
   "rules": [
     "pkill-broad",
@@ -19,10 +19,12 @@
     "object-storage-upload",
     "alibaba-oss-host",
     "download-then-execute",
+    "downloaded-file-executed-later",
     "recon-then-egress",
     "offensive-security-tool",
     "sql-log-webshell",
     "secret-env-into-egress",
-    "process-secret-read"
+    "process-secret-read",
+    "vite-dev-server-exploit-path"
   ]
 }

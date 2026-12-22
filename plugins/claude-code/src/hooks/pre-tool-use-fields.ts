@@ -16,6 +16,7 @@
 import type { EventKind, FindingContextBasis } from '@akasecurity/schema';
 
 import { mayNameCredentialFile } from './credential-name-hints.ts';
+import { mcpToolArgField } from './decoded-content.ts';
 import type { PathSegment } from './paths.ts';
 import { stringAtPath } from './paths.ts';
 
@@ -416,8 +417,9 @@ export function scannableInputFields(
       return text !== undefined && mayNameCredentialFile(text);
     });
   }
-  const candidates = toolName.startsWith('mcp__')
-    ? mcpFields(toolInput)
+  const toolArg = mcpToolArgField(toolName, toolInput);
+  const candidates: readonly ScannableField[] = toolName.startsWith('mcp__')
+    ? [...mcpFields(toolInput), ...(toolArg ? [toolArg] : [])]
     : toolName === 'MultiEdit'
       ? multiEditFields(toolInput)
       : // hasOwn guard: a bare index would resolve Object.prototype members for

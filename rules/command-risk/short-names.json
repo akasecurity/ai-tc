@@ -13,9 +13,11 @@
   "command-risk/object-storage-upload": "Object storage upload",
   "command-risk/alibaba-oss-host": "Alibaba OSS host",
   "command-risk/download-then-execute": "Download then execute",
+  "command-risk/downloaded-file-executed-later": "Downloaded file run later",
   "command-risk/recon-then-egress": "Recon with egress",
   "command-risk/offensive-security-tool": "Offensive security tool",
   "command-risk/sql-log-webshell": "SQL write of a web script",
   "command-risk/secret-env-into-egress": "Secret env sent out",
-  "command-risk/process-secret-read": "Process or cluster secret read"
+  "command-risk/process-secret-read": "Process or cluster secret read",
+  "command-risk/vite-dev-server-exploit-path": "Vite dev-server exploit path"
 }

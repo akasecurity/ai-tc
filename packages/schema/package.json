@@ -21,7 +21,7 @@
   },
   "devDependencies": {
     "@akasecurity/eslint-config": "workspace:*",
-    "@types/node": "^25.9.12",
+    "@types/node": "^25.9.13",
     "@vitest/coverage-v8": "^4.1.12",
     "drizzle-kit": "^0.31.11",
     "eslint": "^9.39.5",

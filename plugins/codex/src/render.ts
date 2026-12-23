@@ -31,6 +31,9 @@ import {
   webCaptureReport,
 } from '@akasecurity/plugin-sdk';
 
+import type { HookState } from './hook-trust.ts';
+import { hookNotice } from './hook-trust.ts';
+
 // Re-exported so callers keep importing the recommendation rollup and the posture
 // score from this module, exactly as they did when both were declared here. The
 // maths lives in schema now, shared with the dashboard and the other two plugins.
@@ -379,6 +382,9 @@ export interface FirstRunSummary {
   // be read yet just hides the section rather than breaking the card.
   posture?: string;
   health: number;
+  // Whether the hooks run (see ./hook-trust). Unless they do, the card gives no
+  // health score and does not say the machine is all set.
+  hooks?: HookState;
   findings: number;
   recommendations: number;
   // The surfaced/important count carried over from the calibration
@@ -442,17 +448,21 @@ export function renderFirstRun(s: FirstRunSummary, registry: readonly string[]):
   // "Not now" decline, a scan that ran clean, or a genuine no-history/failed
   // scan — and this function can't tell them apart, so the floor copy stays
   // cause-neutral rather than naming a failure that may not have happened.
+  const notice = hookNotice(s.hooks ?? 'running');
   const heading =
-    s.calibration === 'scan'
-      ? "✓ You're all set — tuned to this machine."
-      : "✓ You're all set — I've started you on safe defaults. Rerun the aka-setup skill anytime to calibrate from Codex's activity.";
+    notice !== undefined
+      ? `Your settings are saved.\n\n${notice}`
+      : s.calibration === 'scan'
+        ? "✓ You're all set — tuned to this machine."
+        : "✓ You're all set — I've started you on safe defaults. Rerun the aka-setup skill anytime to calibrate from Codex's activity.";
 
   // Nothing-surfaced degradation: with no findings in the store the numeric
   // Health/detections/recommendations triple would read as a scan tally over an
   // empty result. The stats line becomes an honest empty-state instead — an
   // explicit zero-state, never a fabricated count. (The dashboard handoff is
   // withheld on the same nothing-surfaced footing below.)
-  const statRow = `Health ${String(s.health)}/100 · ${String(s.findings)} detections · ${String(s.recommendations)} recommendations`;
+  const health = notice === undefined ? `Health ${String(s.health)}/100 · ` : '';
+  const statRow = `${health}${String(s.findings)} detections · ${String(s.recommendations)} recommendations`;
   // A warm one-line summary rides above the stat row, but only on the scan
   // path: the floor path never scanned anything, so it renders the stat row
   // alone rather than claiming a review that did not happen.
@@ -519,14 +529,26 @@ export function renderFirstRun(s: FirstRunSummary, registry: readonly string[]):
   return lines.join('\n');
 }
 
+// The notice and a blank line for a screen that has content, or nothing.
+function noticeLines(hooks: HookState): string[] {
+  const notice = hookNotice(hooks);
+  return notice === undefined ? [] : [notice, ''];
+}
+
 // `severity`, when set, is the active `--severity` filter — it only tailors the
 // heading and the empty-state copy; the caller has already narrowed `findings`.
 export function renderFindings(
   findings: FindingView[],
   status: FindingStatus,
   severity?: string,
+  hooks: HookState = 'running',
 ): string {
   if (findings.length === 0) {
+    const notice = hookNotice(hooks);
+    if (notice !== undefined) {
+      const level = severity !== undefined ? `${severity} ` : '';
+      return `No ${level}findings recorded yet.\n\n${notice}`;
+    }
     return empty(
       severity !== undefined
         ? `No ${severity} findings recorded yet.`
@@ -557,7 +579,8 @@ export function renderFindings(
     '',
     indent('Filter by level with --severity <critical|high|medium|low>.'),
     '',
-    indent(renderStatusBar(status)),
+    ...noticeLines(hooks),
+    indent(renderStatusBar(status, { hooks })),
   ].join('\n');
 }
 
@@ -635,7 +658,13 @@ function renderGauge(g: HealthGauge): string {
 // `color` is opt-in and honored only by the status line (the one ANSI-capable
 // surface). The transcript footers on /findings, /health and /recommend call
 // this with no options and stay monochrome, since ANSI doesn't render there.
-function renderStatusBar(s: FindingStatus, opts: { color?: boolean } = {}): string {
+//
+// A score is printed only when the hooks are known to run: it says the setup
+// works, and nothing is checked while Codex keeps them off.
+function renderStatusBar(
+  s: FindingStatus,
+  opts: { color?: boolean; hooks?: HookState } = {},
+): string {
   const u = s.unreviewed;
   if (opts.color !== true) {
     // Monochrome (transcript footers): severity carried by shade-glyph texture,
@@ -643,7 +672,12 @@ function renderStatusBar(s: FindingStatus, opts: { color?: boolean } = {}): stri
     const unreviewed =
       `unreviewed ${SHADE.full}${String(u.critical)} ${SHADE.dark}${String(u.high)} ` +
       `${SHADE.medium}${String(u.medium)} ${SHADE.light}${String(u.low)}`;
-    return `▸▸ AKA   health ${String(s.score)}/100   ${unreviewed}   ⚑ ${String(s.openFindings)} open findings`;
+    const health = {
+      running: `health ${String(s.score)}/100`,
+      missing: 'hooks not running',
+      unknown: 'hooks not checked',
+    }[opts.hooks ?? 'running'];
+    return `▸▸ AKA   ${health}   ${unreviewed}   ⚑ ${String(s.openFindings)} open findings`;
   }
 
   // Status line: ANSI colour. Severity is one square glyph tinted per level, bar
@@ -670,14 +704,19 @@ export function renderStatusLine(summary: HealthSummary): string {
   return renderStatusBar(findingStatus(summary), { color: true });
 }
 
-export function renderHealth(r: HealthReport): string {
+// When the hooks are not known to run, the notice takes the place of the gauges and the scan
+// coverage. What is left is a count of past findings, which holds either way.
+export function renderHealth(r: HealthReport, hooks: HookState = 'running'): string {
   const lines = [`● ${r.title}`, ''];
-  for (const g of r.gauges) lines.push(indent(renderGauge(g)));
-
-  lines.push('');
-  const pct = Math.round(r.scanCoverage * 100);
-  const stats = `Open findings ${String(r.openFindings)}` + `    Scan coverage ${String(pct)}%`;
-  lines.push(indent(stats), '');
+  const open = `Open findings ${String(r.openFindings)}`;
+  const notice = hookNotice(hooks);
+  if (notice !== undefined) {
+    lines.push(notice, '', indent(open), '');
+  } else {
+    for (const g of r.gauges) lines.push(indent(renderGauge(g)));
+    const pct = Math.round(r.scanCoverage * 100);
+    lines.push('', indent(`${open}    Scan coverage ${String(pct)}%`), '');
+  }
 
   lines.push(indent('Detections & actions — last 7 days'));
   const maxDay = Math.max(1, ...r.week.map((d) => d.total));
@@ -714,7 +753,10 @@ export function renderHealth(r: HealthReport): string {
   lines.push('');
   lines.push(
     indent(
-      renderStatusBar({ score: r.score, unreviewed: r.unreviewed, openFindings: r.openFindings }),
+      renderStatusBar(
+        { score: r.score, unreviewed: r.unreviewed, openFindings: r.openFindings },
+        { hooks },
+      ),
     ),
   );
 
@@ -800,8 +842,14 @@ const REC_DESC_WIDTH = 72;
 // follows the "N. " rank prefix.
 const REC_BODY_INDENT = '   ';
 
-export function renderRecommend(recs: Recommendation[], status: FindingStatus): string {
+export function renderRecommend(
+  recs: Recommendation[],
+  status: FindingStatus,
+  hooks: HookState = 'running',
+): string {
   if (recs.length === 0) {
+    const notice = hookNotice(hooks);
+    if (notice !== undefined) return `No recommendations yet.\n\n${notice}`;
     return empty(
       'No recommendations yet — nothing to act on. Guidance appears as AKA detects sensitive content.',
     );
@@ -825,7 +873,8 @@ export function renderRecommend(recs: Recommendation[], status: FindingStatus): 
   lines.push(
     indent('Use aka-recommend <n> to act on one, or aka-health for the summary.'),
     '',
-    indent(renderStatusBar(status)),
+    ...noticeLines(hooks),
+    indent(renderStatusBar(status, { hooks })),
   );
   return lines.join('\n');
 }
@@ -1019,6 +1068,8 @@ export interface QueryOptions {
    * claim. Only one of those is safe to get wrong by omission.
    */
   webCaptureConsent?: boolean;
+  /** Whether the hooks run (see ./hook-trust). No health score is shown unless they do. */
+  hooks?: HookState;
 }
 
 // `exceptions` is listed for the user-facing usage line but dispatched
@@ -1070,7 +1121,7 @@ export async function runQuery(
         opts.severity !== undefined
           ? findings.filter((f) => f.severity === opts.severity)
           : findings;
-      const body = renderFindings(rows, findingStatus(summary), opts.severity);
+      const body = renderFindings(rows, findingStatus(summary), opts.severity, opts.hooks);
       const showBlock =
         opts.severity === undefined || opts.severity === WEB_CAPTURE_DRIFT_RULE.severity;
       const block = showBlock
@@ -1084,14 +1135,14 @@ export async function runQuery(
         gateway.recentFindings({ limit: 500 }),
         gateway.activityByDay(7),
       ]);
-      return renderHealth(buildHealthReport(summary, findings, activity));
+      return renderHealth(buildHealthReport(summary, findings, activity), opts.hooks);
     }
     case 'recommend': {
       const [findings, summary] = await Promise.all([
         gateway.recentFindings({ limit: 500 }),
         gateway.healthSummary(),
       ]);
-      return renderRecommend(buildRecommendations(findings), findingStatus(summary));
+      return renderRecommend(buildRecommendations(findings), findingStatus(summary), opts.hooks);
     }
     case 'audit':
       return renderAudit(await gateway.recentFindings({ limit: 25 }));

@@ -75,8 +75,15 @@ the fence, or reformat it (unfenced, Markdown collapses the indentation and
 mangles the `●` lines).
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/intro.js" "${PLUGIN_ROOT}/.codex-plugin/plugin.json"
+node "${PLUGIN_ROOT}/scripts/intro.js" "${PLUGIN_ROOT}/.codex-plugin/plugin.json" --session "${CODEX_SESSION_ID}"
 ```
+
+If the card ends with "The hooks of aka-codex have not run in this Codex session",
+Codex is not running them: the user has not trusted them yet, or an update changed
+one. "Could not check whether the hooks of aka-codex have run in this Codex session"
+means it is not known. Only the user can trust hooks, in `/hooks`. The card
+already says how, so relay it and continue with the wizard; its settings apply
+once the hooks run.
 
 ## 0b. Repo-aware posture check — tighten-only, working-tree only
 
@@ -296,7 +303,7 @@ it.
   4. **Rejoin the spine at the installed summary (step 6).** Continue to step 6
      to show the installed summary and hand off to the dashboard, using honest
      no-scan copy. No scan ran, so there is **no surfaced count** — call
-     `firstrun.js` with **no `--surfaced` flag** (the same floor-fallback rule
+     `firstrun.js` with **no `--surfaced` flag**, but still with `--session` (the same floor-fallback rule
      step 6 already follows when no calibration frame was emitted). Step 7
      then runs as written.
 
@@ -656,7 +663,7 @@ so setup still finishes.
 
 Run the first-run script and relay its **install-complete summary** AKA_SHOW
 region per the execution contract (live findings/recommendation counts, the
-health score, and the per-category posture just written or floored). The
+health score when the hooks are on, and the per-category posture just written or floored). The
 script wraps that summary in a Markdown code fence; paste it between the
 markers exactly as printed and do **not** add another code fence, strip the
 fence, or reformat it (it is space-aligned monospace that Markdown would
@@ -685,7 +692,7 @@ is additive and machine-only; only the fenced install summary above is
 user-facing.
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/firstrun.js" --surfaced <count> --live-keys <count>
+node "${PLUGIN_ROOT}/scripts/firstrun.js" --surfaced <count> --live-keys <count> --session "${CODEX_SESSION_ID}"
 ```
 
 **Then hand off to the dashboard.** When the payload carries a positive
@@ -840,11 +847,16 @@ what happened, show the one-liner so they can retry later, and continue the
 wizard normally. The plugin is already fully set up and works on its own; a
 failed CLI install changes nothing about that.
 
-**Close the wizard.** The first-run summary already confirmed the saved posture,
-reported the health score, and pointed at the aka-dashboard and aka-scan
-skills. Whichever way the CLI offer went — installed, declined, or a failed
-install you already reported — end with one warm close: "That's it — I'm
+**Close the wizard.** The first-run summary already confirmed the saved posture
+and pointed at the aka-dashboard and aka-scan skills. How to close does not depend
+on the CLI offer, whether they installed it, declined, or the install failed.
+
+If the summary said "You're all set", end with one warm close: "That's it — I'm
 watching out for Codex going forward."
+
+If it did not, do not say that Codex is being watched. Close with: "Your settings
+are saved. Type /hooks in Codex to see whether the aka-codex hooks are trusted —
+they check nothing while they are not."
 
 Before you finish, confirm every AKA_SHOW region on the path you took was
 relayed to the user. If you summarized one instead of pasting it, paste it now.

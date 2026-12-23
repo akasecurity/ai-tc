@@ -1073,6 +1073,57 @@ describe('read-surface footers name skills this host can actually invoke', () =>
   });
 });
 
+// With findings in the store these screens are full, and the notice must not be
+// left to the empty ones.
+describe.each([
+  { hooks: 'missing', footer: 'hooks not running' },
+  { hooks: 'unknown', footer: 'hooks not checked' },
+] as const)('screens with content while the hooks are $hooks', ({ hooks, footer }) => {
+  const status = {
+    score: 100,
+    unreviewed: { critical: 0, high: 0, medium: 0, low: 1 },
+    openFindings: 1,
+  };
+
+  it.each([
+    ['findings', () => renderFindings([finding()], status, undefined, hooks)],
+    ['recommend', () => renderRecommend(buildRecommendations([finding()]), status, hooks)],
+  ])('%s points to /hooks and gives no score', (_name, render) => {
+    const out = render();
+    expect(out).toContain('/hooks');
+    expect(out).toContain(footer);
+    expect(out).not.toContain('/100');
+  });
+
+  it('the setup summary points to /hooks, gives no score and does not say all set', () => {
+    const out = renderFirstRun(
+      {
+        calibration: 'scan',
+        health: 100,
+        findings: 3,
+        recommendations: 1,
+        worthALook: 1,
+        topFindings: [finding()],
+        hooks,
+      },
+      readRegisteredSkills(),
+    );
+    expect(out).toContain('/hooks');
+    expect(out).toContain('3 detections');
+    expect(out).not.toContain('/100');
+    expect(out).not.toContain("You're all set");
+  });
+});
+
+it('an empty findings screen names the level it was filtered to, hooks on or off', () => {
+  const status = {
+    score: 72,
+    unreviewed: { critical: 1, high: 0, medium: 0, low: 0 },
+    openFindings: 1,
+  };
+  expect(renderFindings([], status, 'low', 'missing')).toContain('No low findings recorded yet');
+});
+
 describe('renderFindings — variable name', () => {
   it('shows the variable a secret was assigned to beside its masked match', () => {
     const ansi = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');

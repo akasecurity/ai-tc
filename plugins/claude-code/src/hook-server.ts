@@ -116,7 +116,9 @@ try {
     maxAgeMs: MAX_AGE_MS,
     handlerTimeoutMs: HANDLER_TIMEOUT_MS,
     maxQueued: MAX_QUEUED,
-    onFailOpen: countFailOpen,
+    onFailOpen: () => {
+      countFailOpen('server-timeout');
+    },
     readTimeoutMs: READ_TIMEOUT_MS,
     isStale,
     // A dead server's native client link goes with its socket; this server

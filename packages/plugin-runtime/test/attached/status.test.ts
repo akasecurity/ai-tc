@@ -541,6 +541,34 @@ describe('renderAttachedStatus — hook fail-opens', () => {
     expect(out).toContain('failed open at least 1 time(s)');
   });
 
+  it('names the reasons, most frequent first, and the exits that carry none', () => {
+    recordHookFailOpen(dataDir, 900_000, 'stop-threw');
+    recordHookFailOpen(dataDir, 900_000, 'response-unscanned');
+    recordHookFailOpen(dataDir, 900_000, 'response-unscanned');
+    recordHookFailOpen(dataDir, 900_000);
+    const out = renderAttachedStatus({ base: root, settingsDir, dataDir, now: () => 1_000_000 });
+    expect(out).toContain('failed open at least 4 time(s)');
+    expect(out).toContain('response-unscanned 2, stop-threw 1, no reason recorded 1');
+  });
+
+  it('counts none without a reason where the reasons add up to more than the total', () => {
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(
+      hookFailOpensPath(dataDir),
+      JSON.stringify({ failOpens: 1, lastAtMs: 900_000, reasons: { 'stop-threw': 3 } }),
+    );
+    const out = renderAttachedStatus({ base: root, settingsDir, dataDir, now: () => 1_000_000 });
+    expect(out).toContain('stop-threw 3');
+    expect(out).not.toContain('no reason recorded');
+  });
+
+  it('adds no reason line to a tally that holds none', () => {
+    recordHookFailOpen(dataDir, 900_000);
+    const out = renderAttachedStatus({ base: root, settingsDir, dataDir, now: () => 1_000_000 });
+    expect(out).toContain('failed open at least 1 time(s)');
+    expect(out).not.toContain('no reason recorded');
+  });
+
   it('renders nothing for a corrupt tally', () => {
     attach();
     writeFileSync(hookFailOpensPath(dataDir), '{"failOpens":', { mode: 0o600 });

@@ -3,6 +3,7 @@
 // Each name is also the script the client falls back to (scripts/<name>.js).
 import { chdir } from 'node:process';
 
+import type { HookFailOpenReason } from '@akasecurity/plugin-sdk';
 import { LARGE_INPUT_THRESHOLD_CHARS, loadConfig } from '@akasecurity/plugin-sdk';
 
 import {
@@ -78,7 +79,11 @@ type HookRun = (
   emit: (output: HookOutput) => Promise<void>,
 ) => Promise<unknown>;
 
-function handlerFor(run: HookRun, log: (line: string) => void): HookHandler {
+function handlerFor(
+  run: HookRun,
+  log: (line: string) => void,
+  threw: HookFailOpenReason,
+): HookHandler {
   return (request) =>
     withRequestState(request, log, async () => {
       // A machine with the vault turned on keeps the node hook: that path opens
@@ -99,7 +104,7 @@ function handlerFor(run: HookRun, log: (line: string) => void): HookHandler {
         const input = parseJson(request.payload);
         if (input) await run(input, emit);
       } catch {
-        countFailOpen();
+        countFailOpen(threw);
         // Whatever failed may be the store; the next hook opens it afresh.
         await dropHeldGateway();
       }
@@ -123,6 +128,7 @@ export function preToolUseHandler(
         },
       ),
     log,
+    'pre-tool-use-threw',
   );
 }
 
@@ -142,6 +148,7 @@ export function postToolUseHandler(
         },
       ),
     log,
+    'post-tool-use-threw',
   );
 }
 
@@ -149,15 +156,16 @@ export function userPromptSubmitHandler(log: (line: string) => void): HookHandle
   return handlerFor(
     (input, emit) => runUserPromptSubmit(input, emit, { scanDeadline: promptScanDeadline() }),
     log,
+    'user-prompt-submit-threw',
   );
 }
 
 export function stopHandler(log: (line: string) => void): HookHandler {
-  return handlerFor(runStop, log);
+  return handlerFor(runStop, log, 'stop-threw');
 }
 
 export function messageDisplayHandler(log: (line: string) => void): HookHandler {
-  return handlerFor(runMessageDisplay, log);
+  return handlerFor(runMessageDisplay, log, 'message-display-threw');
 }
 
 /**

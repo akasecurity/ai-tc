@@ -347,7 +347,7 @@ export async function runModTokenize(stdin: string): Promise<HelperRun> {
     return await tokenize(stdin);
   } catch {
     // Exit 1 and no output: the mod passes the prompt on unchanged.
-    countFailOpen();
+    countFailOpen('mod-helper-threw');
     return { code: 1, stdout: '' };
   }
 }

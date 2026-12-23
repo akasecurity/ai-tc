@@ -82,8 +82,10 @@ export interface HookFailOpens {
   /**
    * Fail-opens recorded on this machine: throws that escaped a hook's main(),
    * plus partial scans that let content through unscanned (the response-scan
-   * deadline cut and the response size bound). Not only exits — a partial scan
-   * is counted on the success path, by a hook that goes on to emit its result.
+   * deadline cut and the response size bound), hook server timeouts, mod helpers
+   * that gave no answer, and faults in the session account handling. Not only
+   * exits — a partial scan is counted on the success path, by a hook that goes on
+   * to emit its result.
    */
   failOpens: number;
   /** When the most recent one happened, epoch millis on the local clock. */

@@ -1134,8 +1134,10 @@ function postureLines(dataDir: string, nowMs: number): string[] {
  * channel to refuse it, a prompt or response whose bounded scan of a large
  * field did not finish or could not run. "failed open" is the right
  * word for both — each is content the host received with no verdict on it —
- * so the first line counts them together. The line below it gives the counts by
- * reason, for the fail-opens recorded with one.
+ * so the first line counts them together, with the hook server's timeouts, a mod
+ * helper that gave no answer and faults in the session account handling. The line
+ * below it gives the counts by reason. "no known reason" covers a fail-open
+ * recorded without one and one whose name only a newer plugin has.
  *
  * A fail-open is silent by contract — no output, exit 0, the session never
  * notices — so a machine whose hooks throw on every call reads exactly like
@@ -1160,7 +1162,7 @@ function failOpenLines(dataDir: string, nowMs: number): string[] {
   if (counted.length > 0) {
     const without = tally.failOpens - counted.reduce((sum, [, count]) => sum + count, 0);
     const parts = counted.map(([reason, count]) => `${reason} ${String(count)}`);
-    if (without > 0) parts.push(`no reason recorded ${String(without)}`);
+    if (without > 0) parts.push(`no known reason ${String(without)}`);
     lines.push(`             ${parts.join(', ')}`);
   }
   return lines;

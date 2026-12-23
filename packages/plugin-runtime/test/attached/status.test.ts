@@ -548,7 +548,7 @@ describe('renderAttachedStatus — hook fail-opens', () => {
     recordHookFailOpen(dataDir, 900_000);
     const out = renderAttachedStatus({ base: root, settingsDir, dataDir, now: () => 1_000_000 });
     expect(out).toContain('failed open at least 4 time(s)');
-    expect(out).toContain('response-unscanned 2, stop-threw 1, no reason recorded 1');
+    expect(out).toContain('response-unscanned 2, stop-threw 1, no known reason 1');
   });
 
   it('counts none without a reason where the reasons add up to more than the total', () => {
@@ -559,14 +559,28 @@ describe('renderAttachedStatus — hook fail-opens', () => {
     );
     const out = renderAttachedStatus({ base: root, settingsDir, dataDir, now: () => 1_000_000 });
     expect(out).toContain('stop-threw 3');
-    expect(out).not.toContain('no reason recorded');
+    expect(out).not.toContain('no known reason');
+  });
+
+  it('says that the reason is not known for a name only a newer plugin has', () => {
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(
+      hookFailOpensPath(dataDir),
+      JSON.stringify({
+        failOpens: 3,
+        lastAtMs: 900_000,
+        reasons: { 'stop-threw': 1, 'a-newer-reason': 2 },
+      }),
+    );
+    const out = renderAttachedStatus({ base: root, settingsDir, dataDir, now: () => 1_000_000 });
+    expect(out).toContain('stop-threw 1, no known reason 2');
   });
 
   it('adds no reason line to a tally that holds none', () => {
     recordHookFailOpen(dataDir, 900_000);
     const out = renderAttachedStatus({ base: root, settingsDir, dataDir, now: () => 1_000_000 });
     expect(out).toContain('failed open at least 1 time(s)');
-    expect(out).not.toContain('no reason recorded');
+    expect(out).not.toContain('no known reason');
   });
 
   it('renders nothing for a corrupt tally', () => {

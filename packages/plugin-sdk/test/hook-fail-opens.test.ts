@@ -84,6 +84,8 @@ describe('recordHookFailOpen / readHookFailOpens', () => {
       lastAtMs: 5,
       reasons: { 'stop-threw': 2 },
     });
+    writeFileSync(hookFailOpensPath(dataDir), '{"failOpens":9,"lastAtMs":5,"reasons":null}');
+    expect(readHookFailOpens(dataDir)).toEqual({ failOpens: 9, lastAtMs: 5 });
     writeFileSync(hookFailOpensPath(dataDir), '{"failOpens":9,"lastAtMs":5,"reasons":[3]}');
     expect(readHookFailOpens(dataDir)).toEqual({ failOpens: 9, lastAtMs: 5 });
   });

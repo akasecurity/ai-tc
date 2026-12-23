@@ -2,8 +2,10 @@
 // can be tested (hook entry files run main() on import).
 import type { CaptureResult, PluginRuntime } from '@akasecurity/plugin-sdk';
 
+import { HOOK_SCAN_DEADLINE_MS } from './large-input.ts';
 import type { PreToolUseOutput, ScannableField, ScannedField } from './pre-tool-use-decision.ts';
 import { decidePreToolUse, fieldTexts } from './pre-tool-use-decision.ts';
+import { WATCHDOG_MS } from './shared.ts';
 
 /** One text of a call, with the spec it was read by. */
 export interface InputText {
@@ -25,15 +27,36 @@ export interface ScanDeadline {
   now: () => number;
 }
 
+/** The time the loop has at least, however late the hook reaches it. */
+const LOOP_MIN_MS = 1_000;
+
+/** The time left between the end of the loop and the watchdog. */
+const WATCHDOG_MARGIN_MS = 500;
+
+/**
+ * When the loop over a call's texts starts no new capture, for a loop that starts
+ * at `startedAt`, both in milliseconds since the process started. It is the scan
+ * deadline, but a hook that took most of that time to load still gets a second, so
+ * an ordinary edit is not refused as too large on a busy machine. A single large
+ * text keeps the scan deadline as its own bound.
+ */
+export function loopDeadlineAt(startedAt: number): number {
+  return Math.min(
+    Math.max(HOOK_SCAN_DEADLINE_MS, startedAt + LOOP_MIN_MS),
+    WATCHDOG_MS - WATCHDOG_MARGIN_MS,
+  );
+}
+
 export interface InputScanOutcome {
   scanned: ScannedField[];
   /**
-   * Texts the deadline left unscanned. An `Edits` list can carry any number of
+   * Texts left unscanned, by the deadline or after a text whose own scan did not
+   * finish. An `Edits` list can carry any number of
    * them, each far below the size at which one text gets a bounded scan of its
    * own. A host that stops waiting for the hook runs the call (1.6.3) or refuses
    * it without a reason (1.5.21), as recorded in
    * test/fixtures/hooks/host-answers.md. So the loop stops in time and the call is
-   * refused with one (decidePreToolUse).
+   * refused with a reason (decidePreToolUse).
    */
   unscanned: number;
 }
@@ -54,7 +77,9 @@ export async function scanInputTexts(
     scanned.push({ spec: text.spec, result });
     // A refused text denies the whole call (decidePreToolUse), so scanning the
     // rest would only spend the time the deadline is there to protect.
-    if (result.scanIncomplete !== undefined) break;
+    if (result.scanIncomplete !== undefined) {
+      return { scanned, unscanned: texts.length - 1 - index };
+    }
   }
   return { scanned, unscanned: 0 };
 }

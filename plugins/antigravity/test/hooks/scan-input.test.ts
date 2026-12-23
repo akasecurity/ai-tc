@@ -2,8 +2,10 @@
 import type { CaptureResult } from '@akasecurity/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 
+import { HOOK_SCAN_DEADLINE_MS } from '../../src/hooks/large-input.ts';
 import { decidePreToolUse } from '../../src/hooks/pre-tool-use-decision.ts';
-import { scanCall, scanInputTexts } from '../../src/hooks/scan-input.ts';
+import { loopDeadlineAt, scanCall, scanInputTexts } from '../../src/hooks/scan-input.ts';
+import { WATCHDOG_MS } from '../../src/hooks/shared.ts';
 
 const spec = { field: 'Replacement', list: 'Edits', executable: false };
 const TOO_LARGE = 'too large for AKA to scan within the time limit';
@@ -67,9 +69,37 @@ describe('scanInputTexts', () => {
   });
 
   it('stops at a text whose own scan did not finish', async () => {
-    const { seen, output } = await run([refused], 1, 100);
+    const { seen, unscanned, output } = await run([refused], 1, 100);
     expect(seen).toEqual(['one']);
+    expect(unscanned).toBe(2);
     expect(output.reason).toContain(TOO_LARGE);
+  });
+});
+
+describe('loopDeadlineAt', () => {
+  it('is the scan deadline for a hook that reaches the loop in good time', () => {
+    expect(loopDeadlineAt(600)).toBe(HOOK_SCAN_DEADLINE_MS);
+  });
+
+  it('leaves a hook that started slowly a second for its texts', async () => {
+    // Module load and store open took longer than the whole scan deadline.
+    let clock = HOOK_SCAN_DEADLINE_MS + 400;
+    const outcome = await scanInputTexts(
+      ['one', 'two'].map((value) => ({ spec, value })),
+      () => {
+        clock += 5;
+        return Promise.resolve(clean);
+      },
+      { at: loopDeadlineAt(clock), now: () => clock },
+    );
+    expect(outcome.unscanned).toBe(0);
+    expect(loopDeadlineAt(6_000)).toBe(7_000);
+  });
+
+  it('ends before the watchdog, however late the loop starts', () => {
+    for (const start of [6_800, 7_600, 9_000]) {
+      expect(loopDeadlineAt(start)).toBe(WATCHDOG_MS - 500);
+    }
   });
 });
 

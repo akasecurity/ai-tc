@@ -15,7 +15,8 @@ refused as an unknown tool.
   and slow hooks, with the release notes that say so.
 
 `test/hooks/recorded-payloads.test.ts` checks the field mapping against the JSON
-files. The names of versions up to 1.4.0 (`write_to_file`,
+files. It cannot see a change in a newer CLI: that shows only when the three calls
+are recorded again with it, in the way described above. The names of versions up to 1.4.0 (`write_to_file`,
 `replace_file_content`) are not recorded here.
 
 ## What was rewritten before commit

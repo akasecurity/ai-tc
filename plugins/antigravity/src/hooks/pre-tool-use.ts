@@ -22,7 +22,7 @@ import { SOURCE_TOOL } from '@akasecurity/schema';
 
 import { HOOK_SCAN_DEADLINE_MS, largeInputBound } from './large-input.ts';
 import { ALLOW, decideInputPointerDeny, SCANNABLE_FIELDS } from './pre-tool-use-decision.ts';
-import { inputTexts, scanCall } from './scan-input.ts';
+import { inputTexts, loopDeadlineAt, scanCall } from './scan-input.ts';
 import {
   callMetadata,
   captureScopeKey,
@@ -113,7 +113,7 @@ async function main(): Promise<unknown> {
       runtime,
       { kind, sourceTool: SOURCE_TOOL.Antigravity, metadata, scopeKey },
       { name: call.name, texts: inputTexts(call.args, fields) },
-      { at: HOOK_SCAN_DEADLINE_MS, now: () => performance.now() },
+      { at: loopDeadlineAt(performance.now()), now: () => performance.now() },
     );
   } finally {
     await runtime.close();

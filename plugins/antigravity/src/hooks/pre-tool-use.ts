@@ -22,7 +22,7 @@ import { SOURCE_TOOL } from '@akasecurity/schema';
 
 import { HOOK_SCAN_DEADLINE_MS, largeInputBound } from './large-input.ts';
 import { ALLOW, decideInputPointerDeny, SCANNABLE_FIELDS } from './pre-tool-use-decision.ts';
-import { inputTexts, loopDeadlineAt, scanCall } from './scan-input.ts';
+import { inputTexts, scanCall } from './scan-input.ts';
 import {
   callMetadata,
   captureScopeKey,
@@ -84,7 +84,8 @@ async function main(): Promise<unknown> {
   const gateway = opened.gateway;
   // A field at or above the large-input threshold is scanned under a deadline
   // shared by every field of this call, and refused if that scan does not
-  // finish (see large-input.ts). The loop below stops on the same deadline.
+  // finish (see large-input.ts). The loop over the texts has limits of its own
+  // (see scan-input.ts).
   const runtime = createPluginRuntime(gateway, config.settings, {
     dataDir: config.dataDir,
     largeInput: largeInputBound(HOOK_SCAN_DEADLINE_MS),
@@ -108,16 +109,11 @@ async function main(): Promise<unknown> {
   // attribute and the metadata is a wire shape.
   const scopeKey = captureScopeKey(input, targetFile);
 
-  try {
-    return await scanCall(
-      runtime,
-      { kind, sourceTool: SOURCE_TOOL.Antigravity, metadata, scopeKey },
-      { name: call.name, texts: inputTexts(call.args, fields) },
-      { at: loopDeadlineAt(performance.now()), now: () => performance.now() },
-    );
-  } finally {
-    await runtime.close();
-  }
+  return scanCall(
+    runtime,
+    { kind, sourceTool: SOURCE_TOOL.Antigravity, metadata, scopeKey },
+    { name: call.name, texts: inputTexts(call.args, fields) },
+  );
 }
 
 await runHookFailOpen(main, ALLOW);

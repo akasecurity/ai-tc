@@ -60,7 +60,12 @@ Claude Code hook server answers — draws on one deadline. Each sits inside what
 - **Antigravity PreToolUse** (`plugins/antigravity/src/hooks/large-input.ts`): 5.5 s from
   process start, inside `runHookFailOpen`'s 8 s WATCHDOG rather than the host's 10 s,
   because the watchdog resolves an undecided body with `{"decision":"allow"}` — a refusal
-  still being decided when it fires is printed as an allow.
+  still being decided when it fires is printed as an allow. The 5.5 s bound each
+  large-field scan. The loop over a call's texts (`scan-input.ts`) always starts the
+  first text; it starts no other after 5.5 s, or after one second of its own when the hook
+  loaded late, and none after 7.5 s. At 7.5 s it gives up a text still being scanned,
+  refuses the call and leaves the runtime unclosed, so that the abandoned scan writes
+  nothing more.
 - **Copilot preToolUse** (`plugins/copilot/src/hooks/large-input.ts`): 15 s from process
   start, inside its 24 s watchdog, which resolves with silence — the no-opinion on both
   dialects.

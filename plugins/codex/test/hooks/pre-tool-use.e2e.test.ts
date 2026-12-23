@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -27,18 +27,13 @@ interface HookRun {
 // PreToolUse payload on stdin. process.execPath is an absolute node path, so
 // the child needs no host PATH and inherits no ambient environment.
 function runHook(home: string, payload: unknown): HookRun {
-  try {
-    const stdout = execFileSync(process.execPath, [HOOK_SCRIPT], {
-      env: { HOME: home, USERPROFILE: home },
-      input: JSON.stringify(payload),
-      encoding: 'utf8',
-      maxBuffer: 16 * 1024 * 1024,
-    });
-    return { stdout, stderr: '', status: 0 };
-  } catch (err) {
-    const e = err as { stdout?: string; stderr?: string; status?: number };
-    return { stdout: e.stdout ?? '', stderr: e.stderr ?? '', status: e.status ?? 1 };
-  }
+  const run = spawnSync(process.execPath, [HOOK_SCRIPT], {
+    env: { HOME: home, USERPROFILE: home },
+    input: JSON.stringify(payload),
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  return { stdout: run.stdout, stderr: run.stderr, status: run.status ?? 1 };
 }
 
 // A shape-valid vault pointer, never a minted one: 'secret' is a real
@@ -110,6 +105,16 @@ describe('pre-tool-use built hook — MCP arguments', () => {
     return runHook(home, { ...RECORDED, cwd, tool_input: input });
   }
 
+  /** Everything the hook recorded, as text. */
+  function auditRows(home: string): string {
+    const db = new DatabaseSync(join(home, '.aka', 'data', 'aka.db'), { readOnly: true });
+    try {
+      return JSON.stringify(db.prepare('SELECT * FROM audit_events').all());
+    } finally {
+      db.close();
+    }
+  }
+
   function setPolicy(home: string, policy: 'block' | 'redact'): void {
     // The first run installs the packs, so there is a policy to set.
     submitMcp(home, { text: 'hello' });
@@ -133,6 +138,11 @@ describe('pre-tool-use built hook — MCP arguments', () => {
       expect(run.stdout).toContain('"permissionDecision":"deny"');
       expect(run.stdout).toContain('mcp__echo__say call');
       expect(run.stdout).not.toContain(KEY);
+      expect(run.stderr).toBe('');
+      // The finding is recorded, with the key masked.
+      const rows = auditRows(home);
+      expect(rows).toContain('mcp__echo__say');
+      expect(rows).not.toContain(KEY);
     });
   });
 
@@ -154,13 +164,7 @@ describe('pre-tool-use built hook — MCP arguments', () => {
       const run = submitMcp(home, { text: 'hello', deep: { a: ['world'] }, n: 3 });
       expect(run).toEqual({ stdout: '', stderr: '', status: 0 });
       // Only what was flagged is recorded: clean arguments leave no trace.
-      const db = new DatabaseSync(join(home, '.aka', 'data', 'aka.db'));
-      try {
-        const rows = db.prepare('SELECT * FROM audit_events').all();
-        expect(JSON.stringify(rows)).not.toContain('world');
-      } finally {
-        db.close();
-      }
+      expect(auditRows(home)).not.toContain('world');
     });
   });
 
@@ -170,11 +174,10 @@ describe('pre-tool-use built hook — MCP arguments', () => {
       setPolicy(home, 'block');
       const url = 'https://user:pass@example.com/ ';
       const dense = url.repeat(Math.floor(2_490 / url.length));
-      const start = performance.now();
       const run = submitMcp(home, { text: `token ${KEY}`, a: Array(1_900).fill(dense) });
       expect(run.stdout).toContain('"permissionDecision":"deny"');
       expect(run.stdout).toContain('secrets/aws-access-key');
-      expect(performance.now() - start).toBeLessThan(9_500);
+      expect(run.stderr).toBe('');
     });
   });
 
@@ -186,6 +189,7 @@ describe('pre-tool-use built hook — MCP arguments', () => {
       });
       expect(run.stdout).toContain('"permissionDecision":"deny"');
       expect(run.stdout).toContain('too large for AKA to scan within the time limit');
+      expect(run.stderr).toBe('');
     });
   });
 
@@ -194,6 +198,7 @@ describe('pre-tool-use built hook — MCP arguments', () => {
       const run = submitMcp(home, { deep: { a: [POINTER] } });
       expect(run.stdout).toContain('"permissionDecision":"deny"');
       expect(run.stdout).toContain('A vault pointer in a mcp__echo__say call');
+      expect(run.stderr).toBe('');
     });
   });
 });

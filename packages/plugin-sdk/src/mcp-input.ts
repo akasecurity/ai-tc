@@ -43,6 +43,11 @@ const MCP_MAX_LEAF_CHARS = 1_000_000;
 const MCP_MAX_TOTAL_CHARS = 5_000_000;
 const MCP_MAX_LEAF_COUNT = 2_000;
 
+// What the keys may use when the values have used up MCP_MAX_TOTAL_CHARS. A key
+// can hold a secret as a value can, so values must not be able to push every key
+// out of the scan.
+const MCP_MIN_KEY_CHARS = 1_000_000;
+
 // The most DEDICATED (one-object-per-chunk) joined-keys scan units one MCP
 // call ever produces. Unlike MCP_MAX_LEAF_COUNT this bounds a COUNT of
 // chunks, not of captures avoided: each dedicated chunk is one capture(), and
@@ -131,8 +136,8 @@ const MCP_KEYS_PATH_SEGMENT = '<mcp-object-keys>';
  *
  * Keys are charged against the shared MCP_MAX_TOTAL_CHARS budget only AFTER
  * the whole value walk finishes (see the call to mcpKeyChunks below), from
- * whatever the values left: a key can add coverage past what values already
- * claimed, but can never evict a value the walk would otherwise have scanned.
+ * whatever the values left, and at least MCP_MIN_KEY_CHARS: a key can never
+ * evict a value the walk would otherwise have scanned, nor values every key.
  */
 export function mcpInputFields(toolInput: Record<string, unknown>): McpInputField[] {
   const fields: McpInputField[] = [];
@@ -140,28 +145,33 @@ export function mcpInputFields(toolInput: Record<string, unknown>): McpInputFiel
   // keys in encounter order — never merged with another object's.
   const groups: string[][] = [];
   let remaining = MCP_MAX_TOTAL_CHARS;
+  // The characters in `groups`: past the whole budget no further key can be
+  // scanned, so none is collected. That never ends the walk for the values.
+  let keyChars = 0;
+  const valuesDone = (): boolean => remaining <= 0 || fields.length >= MCP_MAX_LEAF_COUNT;
 
   const walk = (node: unknown, path: (string | number)[], depth: number): void => {
-    if (remaining <= 0 || depth > MCP_MAX_DEPTH || fields.length >= MCP_MAX_LEAF_COUNT) return;
+    if (depth > MCP_MAX_DEPTH || (valuesDone() && keyChars > MCP_MAX_TOTAL_CHARS)) return;
     if (typeof node === 'string') {
-      if (node === '' || node.length > MCP_MAX_LEAF_CHARS) return;
+      if (valuesDone() || node === '' || node.length > MCP_MAX_LEAF_CHARS) return;
       remaining -= node.length;
       if (remaining < 0) return;
       fields.push({ path, executable: true });
       return;
     }
     if (Array.isArray(node)) {
-      for (const [index, item] of node.entries()) walk(item, [...path, index], depth + 1);
+      for (const [index, item] of node.entries()) {
+        // Past the value limits only objects matter, for their keys.
+        if (valuesDone() && typeof item !== 'object') continue;
+        walk(item, [...path, index], depth + 1);
+      }
       return;
     }
     if (typeof node === 'object' && node !== null) {
       // Symbols and array indices never reach here — only a real object's
-      // own string keys do, at every depth the walk still visits an object
-      // AT ALL. That is not exactly the set of positions whose values are
-      // visited: once a sibling entry's own recursion exhausts
-      // MCP_MAX_LEAF_COUNT, this for-loop still finishes collecting every
-      // REMAINING sibling key at THIS level (only descending into each
-      // one's value is what the top-of-walk guard then skips), and a key of
+      // own string keys do, at every depth the walk visits. That is not
+      // exactly the set of positions whose values are visited: once the value
+      // limits are reached the walk goes on for the keys alone, and a key of
       // an object reached at MCP_MAX_DEPTH is collected while that same
       // object's own values (one level deeper) are not.
       //
@@ -172,14 +182,20 @@ export function mcpInputFields(toolInput: Record<string, unknown>): McpInputFiel
       // outermost, most likely to matter keys the LAST group recorded — and
       // therefore the first one a limit further down drops or shares a chunk.
       const entries = Object.entries(node);
-      const keys = entries.filter(([key]) => key.length > 0).map(([key]) => key);
-      if (keys.length > 0) groups.push(keys);
+      if (keyChars <= MCP_MAX_TOTAL_CHARS) {
+        // An over-long key is dropped like an over-long value leaf.
+        const keys = entries
+          .map(([key]) => key)
+          .filter((key) => key.length > 0 && key.length <= MCP_MAX_LEAF_CHARS);
+        if (keys.length > 0) groups.push(keys);
+        for (const key of keys) keyChars += key.length;
+      }
       for (const [key, value] of entries) walk(value, [...path, key], depth + 1);
     }
   };
 
   walk(toolInput, [], 0);
-  fields.push(...mcpKeyChunks(groups, Math.max(remaining, 0)));
+  fields.push(...mcpKeyChunks(groups, Math.max(remaining, MCP_MIN_KEY_CHARS)));
   return fields;
 }
 

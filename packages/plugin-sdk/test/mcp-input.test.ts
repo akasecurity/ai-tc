@@ -166,6 +166,50 @@ describe('mcpInputFields — MCP tools', () => {
     expect(new Set(fields.map((f) => f.executable))).toEqual(new Set([true]));
   });
 
+  it.each([
+    ['characters', Array.from({ length: 6 }, () => 'x'.repeat(900_000))],
+    ['strings', Array.from({ length: 2_001 }, () => 'x')],
+  ])('still scans the keys when the values used up the %s', (_limit, values) => {
+    // The marked key sits in an object of its own, past the values that use up
+    // the limit: the walk has to go on to it, and leave room for it.
+    const fields = mcpInputFields({ values, later: [{ deep: { [MARKER]: 1 } }] });
+    expect(valueLeaves(fields).length).toBeLessThan(values.length);
+    expect(keyChunks(fields).some((c) => c.text?.includes(MARKER))).toBe(true);
+  });
+
+  it.each([
+    ['one key longer than the whole limit', [{ ['k'.repeat(5_000_001)]: 1 }]],
+    [
+      'more characters of keys than the whole limit',
+      Array.from({ length: 60 }, (_, i) => ({ [String(i).padStart(100_000, 'k')]: 1 })),
+    ],
+  ])('still scans a value that comes after %s', (_name, before) => {
+    const fields = mcpInputFields({ before, value: 'deploy key here' });
+    expect(valueLeaves(fields).map((f) => f.path)).toEqual([['value']]);
+  });
+
+  it('does not count an over-long key, which is never scanned, against the keys after it', () => {
+    const values = Array.from({ length: 2_001 }, () => 'x');
+    const fields = mcpInputFields({
+      values,
+      later: [{ ['k'.repeat(5_000_001)]: 1 }, { [MARKER]: 1 }],
+    });
+    expect(keyChunks(fields).some((c) => c.text?.includes(MARKER))).toBe(true);
+  });
+
+  it('scans no more than a million characters of keys once the values used up the total', () => {
+    const values = Array.from({ length: 6 }, () => 'x'.repeat(900_000));
+    const keys = Object.fromEntries(
+      Array.from({ length: 30 }, (_, i) => [String(i).padStart(100_000, 'k'), 1]),
+    );
+    const total = keyChunks(mcpInputFields({ values, keys })).reduce(
+      (n, c) => n + (c.text?.length ?? 0),
+      0,
+    );
+    expect(total).toBeGreaterThan(800_000);
+    expect(total).toBeLessThanOrEqual(1_000_000);
+  });
+
   it('bounds the number of DEDICATED key-chunk groups, packing the rest into overflow', () => {
     // MCP_MAX_KEY_GROUPS protects against the shape a shared char/leaf budget
     // does not: many DISTINCT small sibling objects (an array of 1,000
@@ -291,20 +335,19 @@ describe('mcpInputFields — MCP object keys', () => {
     for (const chunk of chunks) expect(chunk.text?.length).toBeLessThanOrEqual(1_000_000);
   });
 
-  it('charges keys only from what the value walk leaves over, never evicting a value', () => {
+  it('never lets a key evict a value, nor the values every key', () => {
     // Five value leaves at the per-leaf cap (1,000,000 chars each) consume
     // the ENTIRE 5,000,000 total budget between them. Before this fix, each
     // sibling's KEY was charged first, during the same pass, and could push
     // a LATER sibling's value over budget and drop it. Now every value leaf
-    // is scanned in full regardless of how many keys the payload carries;
-    // keys are charged only from whatever the value walk didn't need.
+    // is scanned in full regardless of how many keys the payload carries, and
+    // the keys have a budget of their own when the values left them nothing.
     const bigLeaves = Object.fromEntries(
       Array.from({ length: 5 }, (_, i) => [`v${String(i)}`, 'x'.repeat(1_000_000)]),
     );
     const fields = mcpInputFields(bigLeaves);
     expect(valueLeaves(fields)).toHaveLength(5);
-    // Nothing left in the shared budget for the keys themselves.
-    expect(keyChunks(fields)).toEqual([]);
+    expectOneKeyChunk(fields, Object.keys(bigLeaves).join(MCP_KEY_JOIN));
   });
 
   it('still scans keys from whatever budget the value walk leaves over', () => {

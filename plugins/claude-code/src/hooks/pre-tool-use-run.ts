@@ -414,7 +414,7 @@ export async function runPreToolUse(
     // rules, and a payload scan that did not finish refuses the call.
     let regionsOk = bashPayloads.length > 0;
     for (const payload of bashPayloads) {
-      if (scanDeadline.now() > scanDeadline.at) {
+      if (scanDeadline.now() >= scanDeadline.at) {
         regionsOk = false;
         break;
       }
@@ -452,13 +452,6 @@ export async function runPreToolUse(
     }
     const refused = payloadScans.some((f) => f.result.scanIncomplete !== undefined);
     for (const spec of refused ? [] : fields) {
-      // The host runs a call whose hook timed out, even one with a finding already
-      // made, and an MCP call can carry thousands of fields. The first field
-      // always runs: a large one has its own bound on the same deadline.
-      if (scanned.length > 0 && scanDeadline.now() > scanDeadline.at) {
-        unscanned = true;
-        break;
-      }
       // A joined-keys chunk (see pre-tool-use-fields.ts) carries its own
       // text, computed during the walk rather than addressable at spec.path
       // in the tool input — never a deref target, so effectiveInput (which
@@ -467,6 +460,13 @@ export async function runPreToolUse(
       const text = fieldText(spec, effectiveInput);
       if (text === undefined || text === '') continue;
 
+      // The host runs a call whose hook timed out, even one with a finding already
+      // made, and an MCP call can carry thousands of fields. The first field
+      // always runs: a large one has its own bound on the same deadline.
+      if (scanned.length > 0 && scanDeadline.now() >= scanDeadline.at) {
+        unscanned = true;
+        break;
+      }
       const result = await captureStamped(
         runtime,
         {

@@ -860,8 +860,9 @@ only through those calls, and web tool **inputs** are not scanned on the way in.
 
 In an MCP call, some text is not scanned, and nothing says so: arguments nested
 more than six levels deep, strings past the first 2,000, a single string over
-1,000,000 characters, and everything past 5,000,000 characters in total. A call
-that takes too long to scan is blocked.
+1,000,000 characters, and values past the first 5,000,000 characters. Object keys
+get what the values left of that, and at least about 1,000,000 characters. A call that
+takes too long to scan is blocked.
 
 The full text of every `apply_patch` call is **recorded in the local store**,
 with the values AKA detects masked, whether or not anything was found, the

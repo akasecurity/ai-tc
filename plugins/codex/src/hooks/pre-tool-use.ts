@@ -24,6 +24,7 @@
 import { createPluginRuntime, dataDir, loadConfig } from '@akasecurity/plugin-sdk';
 import { SOURCE_TOOL } from '@akasecurity/schema';
 
+import { markScreenCommand, screenCommand } from '../hook-trust.ts';
 import { codexToolStamp, threadAccountKey } from './account-stamp.ts';
 import { denyIfSessionHeld } from './capture-forward.ts';
 import { HOOK_SCAN_DEADLINE_MS, largeInputBound } from './large-input.ts';
@@ -68,6 +69,11 @@ async function main(): Promise<void> {
   }
 
   const config = loadConfig();
+  // The health and setup screens report whether this hook is on, and it is their
+  // own command that shows it (see ../hook-trust.ts).
+  const screen = screenCommand(toolName, (rawToolInput as Record<string, unknown>).command);
+  const sessionId = getString(input, 'session_id');
+  if (screen !== undefined) markScreenCommand(config.dataDir, sessionId, 'seen');
   // A symlinked store path redirects the corpus without failing anything;
   // say so once per session (stderr, so the stdout contract is untouched).
   warnIfStoreRedirected(config, getString(input, 'session_id'));
@@ -146,6 +152,14 @@ async function main(): Promise<void> {
   }
 
   const output = decidePreToolUse(toolName, toolInput, outcome.scanned, outcome.unscanned);
+  // A refused command never runs, so it would leave its mark for a later one.
+  const refused =
+    output !== null &&
+    'hookSpecificOutput' in output &&
+    output.hookSpecificOutput.permissionDecision === 'deny';
+  if (screen === 'runs' && !refused) {
+    markScreenCommand(config.dataDir, sessionId, 'scanned');
+  }
   if (output) await emit(output);
 }
 

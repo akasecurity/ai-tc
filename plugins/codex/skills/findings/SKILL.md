@@ -16,7 +16,7 @@ If the user asked to filter by severity — e.g. `--critical`, `--high`,
 script unchanged. Otherwise run it with no flag.
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/query.js" findings [--severity <critical|high|medium|low>]
+node "${PLUGIN_ROOT}/scripts/query.js" findings [--severity <critical|high|medium|low>] --session "${CODEX_SESSION_ID}"
 ```
 
 This lists the most recent findings from `~/.aka/data/aka.db` with their rule,

@@ -27,6 +27,7 @@ import type { CliUpdateTarget, ComponentStatus, ReleaseChannel } from '@akasecur
 import { MANAGED_PLUGIN_ADVICE, RELEASE_CHANNEL, RELEASE_TAG_SOURCE } from '@akasecurity/schema';
 
 import { HOME_OPTION, homeBase } from '../lib/args.ts';
+import { hookTrustStep } from '../lib/hook-trust.ts';
 import { cliInstallOrigin } from '../lib/install-origin.ts';
 
 // `aka update [cli|<plugin-id>]` — the one command to get current. Shows the
@@ -217,7 +218,7 @@ export async function runUpdate(argv: string[]): Promise<void> {
     out.write('\n');
   }
 
-  let updatedPlugin = false;
+  const updatedPlugins: ComponentStatus[] = [];
   let anyFailed = false;
   for (const c of candidates) {
     // With no `--channel`, `cliChannel` is the channel THIS copy is already on,
@@ -233,7 +234,7 @@ export async function runUpdate(argv: string[]): Promise<void> {
       c.kind === 'cli'
         ? applyCliUpdate({ channel: cliChannel, version: c.latest })
         : applyPluginUpdate(c);
-    if (c.kind === 'plugin' && ok) updatedPlugin = true;
+    if (c.kind === 'plugin' && ok) updatedPlugins.push(c);
     if (!ok) anyFailed = true;
   }
 
@@ -241,8 +242,10 @@ export async function runUpdate(argv: string[]): Promise<void> {
   // fresh cache would re-nag. The next command recomputes cleanly.
   clearCache(home);
 
-  if (updatedPlugin) {
-    out.write('\n↻ Restart Claude Code to load the updated plugin(s).\n');
+  if (updatedPlugins.length > 0) {
+    const hosts = updatedPlugins.map((p) => p.name).join(' and ');
+    out.write(`\n↻ Restart ${hosts} to load the updated plugin(s).\n`);
+    for (const p of updatedPlugins) out.write(hookTrustStep(findAgent(p.id)?.cliBin, 'update'));
   }
   if (anyFailed) process.exitCode = 1;
 }

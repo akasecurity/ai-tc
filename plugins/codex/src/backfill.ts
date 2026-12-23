@@ -73,10 +73,9 @@ export interface BackfillDeps {
   reconcileHistory: (config: PluginConfig) => Promise<unknown>;
   // Walk options threaded into the scan. The self-contamination guard: `beforeMs`
   // drops any rollout message written at/after the backfill started (so a re-run
-  // never re-ingests the wizard's own in-progress session). Codex exposes no
-  // session id to this subprocess (hooks receive session_id on stdin; the setup
-  // skill's shell carries only PLUGIN_ROOT), so the timestamp cutoff is the whole
-  // guard — there is no id-based sibling. `dir` can override the rollout root for
+  // never re-ingests the wizard's own in-progress session). This script is not
+  // given a session id, so the timestamp cutoff is the whole guard — there is no
+  // id-based sibling. `dir` can override the rollout root for
   // isolated tests; no production or harness call site passes it — the harness
   // sets HOME so the default transcriptsDir() already resolves under the
   // throwaway home. Injected (not read from the environment here) so runBackfill

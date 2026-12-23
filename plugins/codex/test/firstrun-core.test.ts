@@ -67,6 +67,33 @@ describe('parseSurfacedCount', () => {
   });
 });
 
+describe('the note for a store that cannot be read', () => {
+  async function note(hooks: 'running' | 'missing'): Promise<string> {
+    const out: string[] = [];
+    await runFirstRunFailOpen({
+      argv: [],
+      gateway: {
+        healthSummary: () => Promise.reject(new Error('unreadable')),
+        recentFindings: () => Promise.reject(new Error('unreadable')),
+      } as unknown as DataGateway,
+      hooks,
+      readPosture: () => Promise.resolve(''),
+      stdout: (s) => out.push(s),
+    });
+    return out.join('');
+  }
+
+  it('still says when the hooks are not running', async () => {
+    expect(await note('missing')).toContain("Codex did not run aka-codex's PreToolUse hook");
+  });
+
+  it('says nothing about them when they are', async () => {
+    const out = await note('running');
+    expect(out).not.toBe('');
+    expect(out).not.toContain('aka-codex');
+  });
+});
+
 describe('parseLiveKeyCount', () => {
   it('reads a non-negative integer from --live-keys', () => {
     expect(parseLiveKeyCount(['--live-keys', '3'])).toBe(3);

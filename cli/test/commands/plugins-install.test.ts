@@ -569,3 +569,32 @@ describe('aka plugins install of a hint-only agent', () => {
     expect(process.exitCode).toBeUndefined();
   });
 });
+
+// Codex keeps a plugin's hooks off until the user trusts them, and says nothing
+// about it, so a finished install that stops at "restart" reads as protected.
+describe('what is left to do after a Codex install', () => {
+  it('codex: says the hooks stay off until they are trusted in /hooks', async () => {
+    const out = await captureAsync(() => runPlugins(['install', 'codex'], NO_HOST_VERSION));
+    expect(out).toContain('✓ Installed');
+    expect(out).toContain(
+      '  ! Then type /hooks in Codex and trust the aka-codex hooks. They stay off until you trust them.\n',
+    );
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('claude-code: does not mention a step that host does not have', async () => {
+    const out = await captureAsync(() => runPlugins(['install', 'claude-code'], NO_HOST_VERSION));
+    expect(out).toContain('✓ Installed');
+    expect(out).not.toContain('/hooks');
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('codex: is not told to trust hooks when the install failed', async () => {
+    spawned.apply = () => ({ ok: false, output: '' });
+    const { out, err } = await captureBoth(() => runPlugins(['install', 'codex'], NO_HOST_VERSION));
+    expect(out).not.toContain('/hooks');
+    expect(out).not.toContain('✓ Installed');
+    expect(err).toContain('✗ Install failed');
+    expect(process.exitCode).toBe(1);
+  });
+});

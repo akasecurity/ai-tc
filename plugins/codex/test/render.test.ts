@@ -1073,6 +1073,74 @@ describe('read-surface footers name skills this host can actually invoke', () =>
   });
 });
 
+// With findings in the store these screens are full, and the notice must not be
+// left to the empty ones.
+describe.each([
+  { hooks: 'missing', footer: 'PreToolUse hook not running' },
+  { hooks: 'unknown', footer: 'PreToolUse hook not checked' },
+] as const)('screens with content while the hooks are $hooks', ({ hooks, footer }) => {
+  const status = {
+    score: 100,
+    unreviewed: { critical: 0, high: 0, medium: 0, low: 1 },
+    openFindings: 1,
+  };
+
+  it.each([
+    ['findings', () => renderFindings([finding()], status, undefined, hooks)],
+    ['recommend', () => renderRecommend(buildRecommendations([finding()]), status, hooks)],
+  ])('%s points to /hooks and gives no score', (_name, render) => {
+    const out = render();
+    expect(out).toContain('/hooks');
+    expect(out).toContain(footer);
+    expect(out).not.toContain('/100');
+  });
+
+  it('the setup summary points to /hooks, gives no score and does not say all set', () => {
+    const out = renderFirstRun(
+      {
+        calibration: 'scan',
+        health: 100,
+        findings: 3,
+        recommendations: 1,
+        worthALook: 1,
+        topFindings: [finding()],
+        hooks,
+      },
+      readRegisteredSkills(),
+    );
+    expect(out).toContain('/hooks');
+    expect(out).toContain('3 detections');
+    expect(out).not.toContain('/100');
+    expect(out).not.toContain("You're all set");
+  });
+
+  it('the setup summary does not call an empty store clean', () => {
+    const out = renderFirstRun(
+      { calibration: 'floor', health: 100, findings: 0, recommendations: 0, hooks },
+      readRegisteredSkills(),
+    );
+    expect(out).toContain('/hooks');
+    expect(out).toContain('No findings recorded yet.');
+    expect(out).not.toContain('Nothing needs your attention');
+    expect(out).not.toContain('starting clean');
+  });
+});
+
+it.each(['running', 'missing', 'unknown'] as const)(
+  'an empty findings screen names the level it was filtered to, hooks %s',
+  (hooks) => {
+    const status = {
+      score: 72,
+      unreviewed: { critical: 1, high: 0, medium: 0, low: 0 },
+      openFindings: 1,
+    };
+    const out = renderFindings([], status, 'low', hooks);
+    expect(out).toContain('No low findings recorded yet');
+    expect(out.includes('/hooks')).toBe(hooks !== 'running');
+    expect(out).not.toContain('/100');
+  },
+);
+
 describe('renderFindings — variable name', () => {
   it('shows the variable a secret was assigned to beside its masked match', () => {
     const ansi = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');

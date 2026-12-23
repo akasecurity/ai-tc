@@ -22,6 +22,8 @@
  */
 import type { DataGateway } from '@akasecurity/plugin-sdk';
 
+import type { HookState } from './hook-trust.ts';
+import { hookNotice } from './hook-trust.ts';
 import { fenced, show } from './present.ts';
 import {
   buildHandoffOffer,
@@ -64,6 +66,9 @@ function parseNonNegativeFlag(argv: readonly string[], flag: string): number | u
 export interface FirstRunDeps {
   argv: readonly string[];
   gateway: DataGateway;
+  // Whether the plugin's hooks are on in this session. The card gives no health
+  // score and does not call the setup complete unless they are.
+  hooks?: HookState;
   // Per-category posture block for the card. Injected (rather than opening the
   // store here) so the emission seam is unit-testable; readPostureBlock owns its
   // own catch and degrades to '' so a policies-read fault only hides the Posture
@@ -114,6 +119,7 @@ export async function runFirstRun(deps: FirstRunDeps): Promise<void> {
             calibration: surfaced !== undefined ? 'scan' : 'floor',
             posture: postureBlock,
             health: healthScore(summary),
+            ...(deps.hooks !== undefined ? { hooks: deps.hooks } : {}),
             // The card's "Findings N" stat is the whole-store total — correct here.
             findings: summary.findings,
             recommendations,
@@ -137,6 +143,15 @@ export async function runFirstRun(deps: FirstRunDeps): Promise<void> {
   }
 }
 
+// What stands in for the card when the store cannot be read. The hooks are looked
+// up without the store, so their notice still holds.
+export function storeUnavailable(hooks: HookState = 'running'): string {
+  const notice = hookNotice(hooks);
+  return notice === undefined
+    ? STORE_UNAVAILABLE_NOTE
+    : `${STORE_UNAVAILABLE_NOTE}\n\n${fenced(notice)}`;
+}
+
 // Fail-open wrapper around runFirstRun: on a store-read failure it degrades to the
 // honest store-unavailable note instead of throwing, so no error escapes to break
 // the Codex session. The thin firstrun.ts entry delegates its catch here so the
@@ -145,6 +160,6 @@ export async function runFirstRunFailOpen(deps: FirstRunDeps): Promise<void> {
   try {
     await runFirstRun(deps);
   } catch {
-    deps.stdout(show(STORE_UNAVAILABLE_NOTE));
+    deps.stdout(show(storeUnavailable(deps.hooks)));
   }
 }

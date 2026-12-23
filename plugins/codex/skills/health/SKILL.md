@@ -20,7 +20,7 @@ This reads the local store at `~/.aka/data/aka.db` (detection activity, action
 breakdown, category coverage, last 7 days). It is read-only. If the store is
 empty, the script says so — relay that as-is.
 
-If the output says "Codex did not run aka-codex's PreToolUse hook for this
+If the output says "Codex left no mark of aka-codex's PreToolUse hook for this
 command", your one sentence of context must repeat that commands may go unchecked
 in this session and that the user has to trust the hooks in `/hooks`. If it says
 "Could not check whether Codex runs aka-codex's PreToolUse hook in this session",

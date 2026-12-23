@@ -43,10 +43,13 @@ const SCREEN_FILE = /(?:^|[\\/])((?:query|intro|firstrun)\.js)$/;
 
 /**
  * `node <screen script> ... --session` as a command of its own, once quoted text
- * is replaced. Variables may be set before it, and node may be named by its path.
+ * is replaced. Before it may come variables, `exec` and `env` with variables of
+ * its own, in that order: `exec A=b node` looks for a program named `A=b`, and node
+ * never starts. Node may be named by its path and take the listed options, none of
+ * which keeps it from running the script.
  */
 const SCREEN_RUN =
-  /(?:^|[;&|(\n])\s{0,16}(?:[A-Za-z_]\w{0,64}=[^\s;&|()<>]{0,256}\s{1,8}){0,8}(?:[^\s;&|()<>=]{0,256}[\\/])?node(?:\.exe)?\s{1,8}(?:[^\s;&|()<>]{0,1024}[\\/])?(?:query\.js\s{1,8}(?:findings|health|recommend)|intro\.js|firstrun\.js)(?=\s)[^;&|\n]*\s--session(?=\s|$)/;
+  /(?:^|[;&|(\n])\s{0,16}(?:[A-Za-z_]\w{0,64}=[^\s;&|()<>]{0,256}\s{1,8}){0,8}(?:exec\s{1,8})?(?:(?:\/usr\/bin\/)?env\s{1,8}(?:[A-Za-z_]\w{0,64}=[^\s;&|()<>]{0,256}\s{1,8}){0,8})?(?:[^\s;&|()<>=]{0,256}[\\/])?node(?:\.exe)?\s{1,8}(?:--(?:no-warnings|no-deprecation|trace-warnings|enable-source-maps|max-old-space-size=\d{3,8})\s{1,8}){0,8}(?:[^\s;&|()<>]{0,1024}[\\/])?(?:query\.js\s{1,8}(?:findings|health|recommend)|intro\.js|firstrun\.js)(?=\s)[^;&|\n]*\s--session(?=\s|$)/;
 
 /** Far longer than any screen command. */
 const MAX_SCREEN_COMMAND = 4096;
@@ -138,7 +141,7 @@ export function hookNotice(state: HookState): string | undefined {
       return undefined;
     case 'missing':
       return [
-        "! Codex did not run aka-codex's PreToolUse hook for this command, so commands may go unchecked here.",
+        "! Codex left no mark of aka-codex's PreToolUse hook for this command, so commands may go unchecked here.",
         '',
         '  1. Type /hooks in Codex, review the hooks of aka-codex and trust them.',
         '  2. Start a new Codex session.',

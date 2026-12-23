@@ -1,3 +1,4 @@
+// The rule data, resolved by build/engine.mjs to hooks/engine-rules.js.
 declare module 'aka:parsed-packs' {
   import type { ActionTaken, Rule } from '@akasecurity/schema';
 

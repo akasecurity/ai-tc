@@ -22,6 +22,7 @@
         "public/**",
         "scripts/**",
         "hooks/engine.js",
+        "hooks/engine-rules.js",
         "native-host/**",
         ".next/**",
         "!.next/cache/**"

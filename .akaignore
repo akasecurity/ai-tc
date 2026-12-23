@@ -69,6 +69,7 @@
 /plugins/copilot/scripts/
 /plugins/cursor/scripts/
 /plugins/claude-code/hooks/engine.js
+/plugins/claude-code/hooks/engine-rules.js
 /plugins/browser-extension/native-host/
 # The CLI's packed copies of the same bundles, left behind by its `prepack`
 # and by the standalone-binary staging.

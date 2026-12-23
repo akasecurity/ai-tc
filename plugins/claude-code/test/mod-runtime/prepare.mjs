@@ -14,13 +14,14 @@ import { build } from 'esbuild';
 import { buildEngine } from '../../build/engine.mjs';
 
 // Stages what `claude plugin test` needs. A test file may only import from
-// inside its plugin folder, so the built hooks/engine.js is copied in beside
+// inside its plugin folder, so an engine and its rule data are built in beside
 // it, and the Node engine's answer for every rule fixture is written out as
 // cases.generated.js for the in-runtime test to compare against. Both
 // outputs are git-ignored.
 //
 // The fixture runs the shipped hooks/mod.ts verbatim. Only the engine beside it
-// is a test build: it wraps the real entry's prompt rewrite and tool-call check
+// is a test build, written with its rule data (engine-rules.js) as the shipped one
+// is: it wraps the real entry's prompt rewrite and tool-call check
 // to raise the faults the fail-open cases need. The product module carries no such switch, and the
 // policy is the one the test answers from beneath, as the user's own would be.
 const HERE = dirname(fileURLToPath(import.meta.url));

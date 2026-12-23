@@ -379,6 +379,8 @@ describe('transcriptMask against a rule that stops at its match ceiling', () => 
     expect(out).not.toContain(CARD);
   });
 
+  // These run many times slower with coverage on, which CI has. The corpus cannot
+  // be smaller, since 10,000 is the match ceiling, so they have their own limit.
   it.each([
     ['last', (noise: string, value: string) => `${noise} ${value}`],
     ['first', (noise: string, value: string) => `${value} ${noise}`],
@@ -386,11 +388,15 @@ describe('transcriptMask against a rule that stops at its match ceiling', () => 
       'in the middle',
       (noise: string, value: string) => `${noise.slice(0, 55_000)} ${value} ${noise.slice(55_000)}`,
     ],
-  ])('masks a labelled birth date among 10,000 ungated dates, %s', (_where, place) => {
-    const out = transcriptMask(place(dobRun(10_000), `date of birth ${DOB}`));
-    expect(out).not.toBe('[REDACTED]');
-    expect(out).not.toContain(DOB);
-  });
+  ])(
+    'masks a labelled birth date among 10,000 ungated dates, %s',
+    (_where, place) => {
+      const out = transcriptMask(place(dobRun(10_000), `date of birth ${DOB}`));
+      expect(out).not.toBe('[REDACTED]');
+      expect(out).not.toContain(DOB);
+    },
+    120_000,
+  );
 
   it('masks a value after 10,000 short keyword hits', () => {
     const out = transcriptMask(`${'"full_name": "'.repeat(10_000)} ${CARD}`);

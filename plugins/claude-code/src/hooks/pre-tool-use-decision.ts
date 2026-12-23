@@ -127,6 +127,13 @@ export async function decidePreToolUse(
     };
   }
 
+  // Known before the loop: a blocked field or an unscanned one refuses the whole
+  // call. No rewrite of it is ever sent, so none is made. Tokenizing would cost a
+  // vault write for each value it keeps, and leave pointers to a call that never ran.
+  const refused =
+    unscanned ||
+    scanned.some(({ result }) => result.action === 'block' && result.findings.length > 0);
+
   for (const { spec, text, result } of scanned) {
     // NEVER rewrite text that executes: rewriting silently changes semantics,
     // which is the incident this module exists for. The capture therefore
@@ -167,7 +174,7 @@ export async function decidePreToolUse(
       escalatedUnredactable = true;
       for (const finding of result.findings) blockedRules.add(finding.ruleId);
       if (result.blockedReferences) blockedReferences.push(...result.blockedReferences);
-    } else if (action === 'redact') {
+    } else if (action === 'redact' && !refused) {
       // The rewrite covers exactly the ENFORCED spans — warn-level findings in
       // the same field stay in place, matching what the policy decided.
       //
@@ -180,9 +187,7 @@ export async function decidePreToolUse(
       let rewritten = result.text;
       const enforced = result.enforcedFindings ?? [];
       const reversible = new Set(result.reversibleFindings ?? []);
-      // A call with unscanned fields is refused below, so its rewrite would be
-      // thrown away, and each value it keeps costs a vault write before the answer.
-      if (tokenizeField && !unscanned && enforced.length > 0) {
+      if (tokenizeField && enforced.length > 0) {
         try {
           const tokenized = await tokenizeField(text, enforced, reversible);
           rewritten = tokenized.text;

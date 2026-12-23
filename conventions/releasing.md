@@ -43,6 +43,11 @@ When a change touches the web-ui or any bundled package and the user wants to pu
      none of its code but its build copies `setup-wizard`'s `assets/triage-rubric.md` into
      `scripts/`, so a change to that asset moves `plugins/copilot` too.
    - The CLI and all five plugins normally move together on one shared version line.
+   - **Any `plugins/claude-code` bump → the hook commands in its `hooks/hooks.json` too.** They
+     name the native client link and the socket by version (`hook-client-<version>`,
+     `hook-<version>.sock`); with an old one the hooks look for
+     a server of the old version and, without one, run as node hooks, about 250 ms each.
+     `test/hooks/hook-server/hook-command.test.ts` fails when they differ from `package.json`.
    - **Any `cli` bump → `plugins/browser-extension` too, to the SAME version.** The extension
      ships inside the CLI tarball, its `package.json` is the one place its version lives
      (`scripts/build.mjs` stamps it into `dist/manifest.json`, and the native host records it as

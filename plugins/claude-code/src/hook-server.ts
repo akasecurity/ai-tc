@@ -142,8 +142,8 @@ try {
     log,
   });
   releaseStartLock();
-  // The native hook client for this platform, when the build ships one: the
-  // hook client script execs it through this link.
+  // The native hook client for this platform, when the build ships one: the hook
+  // commands exec it through this link.
   const native = linkNativeClient({
     link: nativeClientLinkPath(home, PLUGIN_VERSION),
     scriptsDir: dirname(ownFile),

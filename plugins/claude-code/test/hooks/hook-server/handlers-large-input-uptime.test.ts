@@ -1,5 +1,5 @@
-// The pre-tool-use hook server handler scanning a large tool input in a server
-// that has been up for longer than HOOK_SCAN_DEADLINE_MS: the call's deadline
+// The pre-tool-use and user-prompt-submit hook server handlers scanning a large
+// input in a server that has been up for longer than HOOK_SCAN_DEADLINE_MS: the call's deadline
 // is counted from the call, so the input is scanned rather than refused.
 //
 // The large-input bound also carries the SDK's per-scan budgets: wall-clock
@@ -36,8 +36,12 @@ vi.mock('@akasecurity/plugin-sdk', async (importOriginal) => {
 
 import { removeTree } from '../../../../../test/helpers/remove-tree.ts';
 import { FORWARDED_ENV } from '../../../src/hooks/hook-server/forwarded-env.ts';
-import { preToolUseHandler } from '../../../src/hooks/hook-server/handlers.ts';
+import {
+  preToolUseHandler,
+  userPromptSubmitHandler,
+} from '../../../src/hooks/hook-server/handlers.ts';
 import { HOOK_SCAN_DEADLINE_MS } from '../../../src/hooks/large-input.ts';
+import { ONBOARDING_NUDGE } from '../../../src/hooks/onboarding-nudge.ts';
 
 describe('the pre-tool-use hook server handler on a large tool input', () => {
   let home: string;
@@ -98,5 +102,48 @@ describe('the pre-tool-use hook server handler on a large tool input', () => {
     // Scanned: the answer names what the content carries, not a refusal to scan it.
     expect(out).not.toContain('too large');
     expect(out).toContain('secrets/aws-access-key');
+  });
+});
+
+describe('the user-prompt-submit hook server handler on a large prompt', () => {
+  let home: string;
+
+  beforeEach(() => {
+    home = realpathSync(mkdtempSync(join(tmpdir(), 'aka-hs-large-')));
+    vi.stubEnv('HOME', home);
+    vi.stubEnv('USERPROFILE', home);
+    for (const name of FORWARDED_ENV) vi.stubEnv(name, '');
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    removeTree(home);
+  });
+
+  it('scans a large prompt once the server has been up past the scan deadline', async () => {
+    const text = 'a long pasted log line\n'.repeat(Math.ceil(LARGE_INPUT_THRESHOLD_CHARS / 20));
+    expect(text.length).toBeGreaterThanOrEqual(LARGE_INPUT_THRESHOLD_CHARS);
+    const uptime = vi.spyOn(performance, 'now').mockReturnValue(HOOK_SCAN_DEADLINE_MS * 100);
+    let served: string | null;
+    try {
+      served = await userPromptSubmitHandler(() => undefined)({
+        hook: 'user-prompt-submit',
+        cwd: home,
+        env: {},
+        payload: JSON.stringify({
+          prompt: text,
+          session_id: 'turn-large',
+          cwd: home,
+          hook_event_name: 'UserPromptSubmit',
+        }),
+      });
+    } finally {
+      uptime.mockRestore();
+    }
+    // Scanned and clean: the answer is the once-per-session nudge, not a refusal.
+    expect((JSON.parse(served ?? '') as { systemMessage?: string }).systemMessage).toBe(
+      ONBOARDING_NUDGE,
+    );
   });
 });

@@ -12,8 +12,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, posix } from 'node:path';
 
+import { dataDir } from '@akasecurity/persistence';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { removeTree, removeTrees } from '../../../test/helpers/remove-tree.ts';
@@ -43,6 +44,9 @@ const OTHER_BASE = '/tmp/scratch';
 const DOMAIN = `gui/${String(process.getuid?.() ?? 0)}`;
 const LABEL = coworkImportLabel(BASE);
 const PLIST_PATH = `/Users/x/Library/LaunchAgents/${LABEL}.plist`;
+// The data directory is spelled with the host's separator, so on Windows this
+// is not the literal `/home/x/.aka/data/...`.
+const REFUSED = posix.join(dataDir(BASE), 'cowork-import-job-refused');
 const FAILURES_PATH = `/Users/x/Library/Application Support/com.akasecurity.aka/${LABEL}.failures`;
 
 function harness(overrides: Partial<BackgroundScheduleDeps> = {}) {
@@ -300,8 +304,6 @@ describe('installCoworkImport', () => {
   });
 
   describe('a refusal whose plist could not be removed', () => {
-    const REFUSED = '/home/x/.aka/data/cowork-import-job-refused';
-
     function refusedOnce() {
       let refuse = true;
       let removable = false;
@@ -621,14 +623,13 @@ describe('a launchctl probe', () => {
       },
     });
     uninstallCoworkImport(BASE, deps);
-    files.set(`${BASE}/data/cowork-import-job-refused`, 'x');
+    files.set(REFUSED, 'x');
     coworkImportRefused(BASE, deps);
     expect(bounds).toEqual([2_000, 2_000]);
   });
 });
 
 describe('coworkImportRefused and coworkImportInstalled', () => {
-  const REFUSED = `${BASE}/data/cowork-import-job-refused`;
   function throwing(): never {
     throw new Error('boom');
   }

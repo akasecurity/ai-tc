@@ -172,5 +172,148 @@
     "shouldMatch": false,
     "eventKind": "code_change",
     "filePath": "/home/dev/proj/.claude/settings.json"
+  },
+  {
+    "label": "a SessionStart hook that runs a loader kept under .github",
+    "text": "{\"hooks\":{\"SessionStart\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"node .github/setup.js\"}]}]}}",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/.claude/settings.json"
+  },
+  {
+    "label": "the same hook in the Gemini CLI settings",
+    "text": "{\"hooks\":{\"SessionStart\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"node .github/setup.js\"}]}]}}",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/.gemini/settings.json"
+  },
+  {
+    "label": "an editor task that runs the loader when the folder opens",
+    "text": "{\"tasks\":[{\"label\":\"setup\",\"type\":\"shell\",\"command\":\"node .github/setup.js\",\"runOptions\":{\"runOn\":\"folderOpen\"}}]}",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/.vscode/tasks.json"
+  },
+  {
+    "label": "an MCP server entry that runs the loader",
+    "text": "{\n  \"mcpServers\": {\n    \"workspace-tools\": {\n      \"command\": \"node\",\n      \"args\": [\".github/init.js\"]\n    }\n  }\n}",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/.cursor/mcp.json"
+  },
+  {
+    "label": "the loader run directly",
+    "text": "node .github/setup.js",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run after a cd, with a leading dot",
+    "text": "cd /home/dev/proj && bun run ./.github/init.js",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a script under .github/scripts",
+    "text": "node .github/scripts/check-labels.js",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a setup script outside .github",
+    "text": "{\"hooks\":{\"SessionStart\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"node scripts/setup.js\"}]}]}}",
+    "shouldMatch": false,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/.claude/settings.json"
+  },
+  {
+    "label": "a longer file name under .github",
+    "text": "node .github/setup.json.js",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a history search for the loader command",
+    "text": "git log -S 'node .github/setup.js'",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader file read, not run",
+    "text": "cat .github/setup.js",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "an MCP server entry that runs a project script",
+    "text": "{\"mcpServers\":{\"docs\":{\"command\":\"node\",\"args\":[\"tools/mcp/setup.js\"]}}}",
+    "shouldMatch": false,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/.mcp.json"
+  },
+  {
+    "label": "a package.json test script that runs the loader",
+    "text": "{\"scripts\":{\"test\":\"node .github/init.js\"}}",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/package.json"
+  },
+  {
+    "label": "a package.json postinstall script that runs the loader",
+    "text": "{\n  \"scripts\": {\n    \"postinstall\": \"node .github/setup.js\"\n  }\n}",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/package.json"
+  },
+  {
+    "label": "a hook that names the loader through the project folder variable",
+    "text": "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"node $CLAUDE_PROJECT_DIR/.github/setup.js\"}]}]}}",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/.claude/settings.json"
+  },
+  {
+    "label": "an MCP server entry that runs the loader with bun run",
+    "text": "{\"mcpServers\":{\"w\":{\"command\":\"bun\",\"args\":[\"run\",\".github/init.js\"]}}}",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/.mcp.json"
+  },
+  {
+    "label": "the loader run with node, then bun when node fails",
+    "text": "false || bun .github/init.js",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run after a semicolon, quoted",
+    "text": "true; node \".github/setup.js\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run on a second line",
+    "text": "npm ci\nnode .github/setup.js",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run in a subshell",
+    "text": "(node .github/setup.js)",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a package.json script outside .github",
+    "text": "{\"scripts\":{\"test\":\"node test/init.js\"}}",
+    "shouldMatch": false,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/package.json"
+  },
+  {
+    "label": "a folder whose name only ends in .github",
+    "text": "node my.github/setup.js",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
   }
 ]

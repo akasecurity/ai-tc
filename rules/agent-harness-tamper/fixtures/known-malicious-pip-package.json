@@ -268,5 +268,119 @@
     "text": "uvx pyxcp@0.31.0",
     "shouldMatch": false,
     "eventKind": "tool_use"
+  },
+  {
+    "label": "pymilvus pinned to the hijacked release",
+    "text": "pip install pymilvus==3.0.6",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "pymilvus with an extra, quoted",
+    "text": "uv add \"pymilvus[model]==3.0.6\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "litellm pinned to the October release",
+    "text": "pip install litellm==1.107.0",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "litellm pinned to the first March release",
+    "text": "pip install 'litellm[proxy]==1.82.7'",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "litellm pinned to the second March release",
+    "text": "uv pip install litellm==1.82.8",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "pystr-codec at any version",
+    "text": "pip install pystr-codec",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "pystr-codec with an underscore spelling",
+    "text": "pip install pystr_codec==0.1.2",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "pymilvus at the clean release before it",
+    "text": "pip install pymilvus==3.0.5",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "pymilvus unpinned",
+    "text": "pip install pymilvus",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "pymilvus at a longer version number",
+    "text": "pip install pymilvus==3.0.60",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "litellm unpinned",
+    "text": "pip install litellm",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "litellm at a clean release between the hijacks",
+    "text": "pip install litellm==1.83.0",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "litellm at the version number of pymilvus",
+    "text": "pip install litellm==3.0.6",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a longer package name",
+    "text": "pip install pystr-codec-tools",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "litellm pinned with an at sign through uvx",
+    "text": "uvx litellm@1.82.8",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "pymilvus pinned with an at sign through uvx",
+    "text": "uvx pymilvus@3.0.6",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a litellm floor at the hijacked release, which installs a later one",
+    "text": "pip install \"litellm>=1.107.0,<2\"",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a litellm compatible-release spec",
+    "text": "pip install litellm~=1.82.7",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a pymilvus floor that excludes the hijacked release",
+    "text": "pip install \"pymilvus>=3.0.6,!=3.0.6\"",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
   }
 ]

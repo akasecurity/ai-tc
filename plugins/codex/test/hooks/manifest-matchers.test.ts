@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { SCANNABLE_FIELDS } from '../../src/hooks/pre-tool-use-decision.ts';
+import { inputFields, SCANNABLE_FIELDS } from '../../src/hooks/pre-tool-use-decision.ts';
 import {
   collectResponseFields,
   SCANNED_RESPONSE_TOOL_NAMES,
@@ -62,11 +62,16 @@ describe('hooks.json tool matchers', () => {
     expect(selects('PostToolUse', 'mcp__everything__echo')).toBe(true);
   });
 
+  it('PreToolUse selects the mcp__* family, whose arguments are walked', () => {
+    expect(inputFields('mcp__everything__echo', { text: 'x' })).not.toEqual([]);
+    expect(selects('PreToolUse', 'mcp__everything__echo')).toBe(true);
+  });
+
   it('does not select tools it has no mapping for', () => {
     // The control: a matcher widened to `.*` would pass everything above.
     expect(selects('PostToolUse', 'view_image')).toBe(false);
     expect(selects('PostToolUse', 'xmcp__a__b')).toBe(false);
     expect(selects('PreToolUse', 'webrun')).toBe(false);
-    expect(selects('PreToolUse', 'mcp__everything__echo')).toBe(false);
+    expect(selects('PreToolUse', 'xmcp__a__b')).toBe(false);
   });
 });

@@ -119,6 +119,8 @@ describe('executedTargets', () => {
     ['perl -mEncode=x ./p.pl', '/work/app/p.pl', 'interpreter'],
     ['perl -d:Trace ./p.pl', '/work/app/p.pl', 'interpreter'],
     ['perl -I lib ./p.pl', '/work/app/p.pl', 'interpreter'],
+    ['perl -M strict ./p.pl', '/work/app/p.pl', 'interpreter'],
+    ['perl -wm strict ./p.pl', '/work/app/p.pl', 'interpreter'],
     ['ruby -Eascii-8bit ./r.rb', '/work/app/r.rb', 'interpreter'],
     ['ruby -rset ./r.rb', '/work/app/r.rb', 'interpreter'],
     ['node -r ./x.js ./run.js', '/work/app/run.js', 'interpreter'],

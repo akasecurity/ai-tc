@@ -248,7 +248,10 @@ const PYTHON_OPTIONS: ShortOptions = {
   valueNext: /^-[^-WXcmVh]*[WX]$/,
 };
 const SHORT_OPTIONS = new Map<string, ShortOptions>([
-  ['perl', { noScript: /^-[^-:IMmxiCDFeEcvVh]*[eEcvVh]/, valueNext: /^-[^-:IMmxiCDFeEcvVh]*I$/ }],
+  [
+    'perl',
+    { noScript: /^-[^-:IMmxiCDFeEcvVh]*[eEcvVh]/, valueNext: /^-[^-:IMmxiCDFeEcvVh]*[IMm]$/ },
+  ],
   ['ruby', { noScript: /^-[^-IrECXxKWTiFech]*[ech]/, valueNext: /^-[^-IrECXxKWTiFech]*[IrECX]$/ }],
   ['node', { noScript: /^-[^-rCepcvh]*[epcvh]/, valueNext: /^-[^-rCepcvh]*[rC]$/ }],
 ]);

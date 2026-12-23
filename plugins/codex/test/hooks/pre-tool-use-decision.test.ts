@@ -24,6 +24,7 @@ import {
   decidePreToolUse,
   denyPointerMessage,
   EXECUTABLE_REDACT_NOTE,
+  inputFields,
   SCANNABLE_FIELDS,
   UNREDACTABLE_NOTE,
 } from '../../src/hooks/pre-tool-use-decision.ts';
@@ -109,6 +110,23 @@ describe('SCANNABLE_FIELDS', () => {
       Bash: [{ field: 'command', executable: true }],
       apply_patch: [{ field: 'command', executable: false }],
     });
+  });
+});
+
+describe('decidePreToolUse — an argument that carries its own text', () => {
+  // The capture is told such a field is unrewritable, so a redact should not get
+  // here. If one does, there is no position to write it to: deny, never pretend.
+  it('denies a redact instead of adding a field to the input', () => {
+    const [spec] = inputFields('mcp__echo__say', { deep: { a: [IP] } });
+    if (spec === undefined) throw new Error('no field');
+    const result: CaptureResult = {
+      ...degradedRedact('block', IP, 'core-pii/ip-address', IP, '3f2a91'),
+      action: 'redact',
+      text: '[REDACTED:PII]',
+    };
+    const output = decidePreToolUse('mcp__echo__say', { deep: { a: [IP] } }, [{ spec, result }]);
+    expect(denyReason(output)).toContain('core-pii/ip-address');
+    expect(JSON.stringify(output)).not.toContain('updatedInput');
   });
 });
 

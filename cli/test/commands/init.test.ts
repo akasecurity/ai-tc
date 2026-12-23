@@ -24,7 +24,12 @@ import {
   managedPluginInstall,
   writeCache,
 } from '@akasecurity/local-ops';
-import { applyOnboarding, keysDir, openLocalDatabase } from '@akasecurity/persistence';
+import {
+  applyOnboarding,
+  keysDir,
+  openLocalDatabase,
+  readModPolicySnapshot,
+} from '@akasecurity/persistence';
 import { coworkRoot } from '@akasecurity/plugin-runtime';
 import { bundledDetections, dataDir, dbPath, settingsDir } from '@akasecurity/plugin-sdk';
 import type { DetectionDetail } from '@akasecurity/schema';
@@ -143,6 +148,16 @@ function documentedModes(home: string): [path: string, mode: number][] {
 }
 
 describe('plugin-install offer identity', () => {
+  it('gives the mod every bundled rule, regex rules included', async () => {
+    await runInit(['--home', dir]);
+
+    const written = new Set(readModPolicySnapshot(dataDir(dir))?.rules?.map(({ id }) => id));
+    const missing = bundledDetections()
+      .flatMap(({ rules }) => rules)
+      .filter(({ id }) => !written.has(id));
+    expect(missing.map(({ id }) => id)).toEqual([]);
+  });
+
   it('emits offer copy carrying the canonical product name and tagline', async () => {
     const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
 

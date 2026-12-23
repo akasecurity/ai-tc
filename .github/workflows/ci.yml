@@ -1380,7 +1380,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code@2.1.294
+        run: npm install -g @anthropic-ai/claude-code@2.1.357
 
       - name: Build plugin
         run: pnpm --filter @akasecurity/ai-tc-claude-code build

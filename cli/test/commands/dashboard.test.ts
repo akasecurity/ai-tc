@@ -4,6 +4,8 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
+import { readModPolicySnapshot } from '@akasecurity/persistence';
+import { bundledDetections } from '@akasecurity/plugin-sdk';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { removeTree } from '../../../test/helpers/remove-tree.ts';
@@ -49,6 +51,16 @@ it('pre-launch mirror refresh records the bundled inventory on a healthy store',
   const packs = (raw.prepare('SELECT count(*) AS n FROM available_packs').get() as { n: number }).n;
   raw.close();
   expect(packs).toBeGreaterThan(0); // the bundled packs landed in the mirror
+});
+
+it('pre-launch mirror refresh gives the mod every bundled rule, regex rules included', () => {
+  refreshUpdateMirror(dir);
+
+  const written = new Set(readModPolicySnapshot(dir)?.rules?.map(({ id }) => id));
+  const missing = bundledDetections()
+    .flatMap(({ rules }) => rules)
+    .filter(({ id }) => !written.has(id));
+  expect(missing.map(({ id }) => id)).toEqual([]);
 });
 
 // The `__dashboard-server` subcommand boots the standalone server IN-PROCESS via a

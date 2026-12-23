@@ -39,13 +39,13 @@ import { blockMessage, exceptionPointer, tooLargeToScanMessage } from '../except
 // wording of the deny and gates the vault-pointer pre-check, which only ever
 // fires on text the host is about to run.
 //
-// UNVERIFIED AGAINST A LIVE HOST: the arg names below come from Antigravity's
-// published tool reference (`run_command` takes `CommandLine`; `write_to_file`
-// takes `TargetFile`/`CodeContent`; `replace_file_content` takes
-// `TargetFile`/`TargetContent`/`ReplacementContent`) rather than from an
-// observed payload — the hook contract documents the envelope but not the
-// per-tool arg schemas. A name that turns out to be wrong scans nothing and
-// denies nothing: it degrades to allow, never to a false block.
+// `run_command` (`CommandLine`), `write_file` (`Path`/`Content`) and `edit_file`
+// (`Path` with `Target`/`Replacement`, or with an `Edits` list of such pairs)
+// match the hook payloads Antigravity CLI 1.6.3 sends. Versions up to 1.4.0 have
+// `write_to_file` (`TargetFile`/`CodeContent`) and `replace_file_content`
+// (`TargetFile`/`TargetContent`/`ReplacementContent`) instead, so both stay. A
+// name that is wrong or missing here scans nothing and denies nothing: it
+// degrades to allow, never to a false block.
 //
 // `multi_replace_file_content` is deliberately ABSENT: its args nest the edits
 // in a list whose shape is not documented, and a guessed field name on a
@@ -58,17 +58,42 @@ import { blockMessage, exceptionPointer, tooLargeToScanMessage } from '../except
 // carry a secret — that is PostToolUse's job (see tool-response.ts).
 export interface ScannableField {
   field: string;
+  /** The argument holding a list of entries, when `field` is a key of each. */
+  list?: string;
   executable: boolean;
 }
 
 export const SCANNABLE_FIELDS: Record<string, readonly ScannableField[]> = {
   run_command: [{ field: 'CommandLine', executable: true }],
+  write_file: [{ field: 'Content', executable: false }],
+  // Only the text that LANDS on disk, here and in `replace_file_content`.
+  // `Target` and `TargetContent` are the text being replaced — already in the
+  // file, and flagging it would fire on exactly the edit that REMOVES a secret.
+  edit_file: [
+    { field: 'Replacement', executable: false },
+    { field: 'Replacement', list: 'Edits', executable: false },
+  ],
   write_to_file: [{ field: 'CodeContent', executable: false }],
-  // Only the text that LANDS on disk. `TargetContent` is the text being
-  // replaced — already in the file, and flagging it would fire on exactly the
-  // edit that REMOVES a secret.
   replace_file_content: [{ field: 'ReplacementContent', executable: false }],
 };
+
+/**
+ * The texts a call carries for one spec, empty ones left out. Each entry of a
+ * list is a text of its own: joined, a rule could match across two unrelated
+ * edits, and an entry late in a long list could fall past what a rule reads.
+ */
+export function fieldTexts(args: Record<string, unknown>, spec: ScannableField): string[] {
+  const list = spec.list === undefined ? [args] : args[spec.list];
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((entry: unknown) =>
+      typeof entry === 'object' && entry !== null
+        ? (entry as Record<string, unknown>)[spec.field]
+        : undefined,
+    )
+    .filter((value) => typeof value === 'string')
+    .filter((value) => value !== '');
+}
 
 // One scanned field: its spec plus the runtime's decision for the field text.
 export interface ScannedField {
@@ -121,10 +146,10 @@ export function decideInputPointerDeny(
   args: Record<string, unknown>,
   fields: readonly ScannableField[],
 ): PreToolUseOutput | null {
-  const denies = fields.some((spec) => {
-    const value = args[spec.field];
-    return spec.executable && typeof value === 'string' && pointerTokenScanner().test(value);
-  });
+  const denies = fields.some(
+    (spec) =>
+      spec.executable && fieldTexts(args, spec).some((text) => pointerTokenScanner().test(text)),
+  );
   if (!denies) return null;
   return { decision: 'deny', reason: denyPointerMessage(toolName) };
 }

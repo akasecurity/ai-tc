@@ -121,6 +121,23 @@ export function readToolCall(input: Record<string, unknown>): ToolCall | undefin
   };
 }
 
+const FILE_URL = /^file:/i;
+
+/**
+ * The file a tool call names, as a path: `Path` on write_file and edit_file,
+ * `TargetFile` on the tools of older versions. The host also accepts a `file:`
+ * URL there. One that names no local path is returned as it came.
+ */
+export function targetPathOf(args: Record<string, unknown>): string | undefined {
+  const target = getString(args, 'Path') ?? getString(args, 'TargetFile');
+  if (target === undefined || !FILE_URL.test(target)) return target;
+  try {
+    return fileURLToPath(target);
+  } catch {
+    return target;
+  }
+}
+
 /**
  * First workspace path, the closest thing Antigravity's payload has to Claude
  * Code's `cwd`. The field is an array (a session can span several roots); repo
@@ -369,8 +386,9 @@ function workspaceRoots(input: Record<string, unknown>): string[] {
  *
  * A relative target is never resolved against the hook's own cwd except where
  * the payload names no root at all, and then the cwd stands in as the one root,
- * as it does for the slug. Whether the host sends `TargetFile` absolute is
- * unverified against a live host (see pre-tool-use-decision.ts).
+ * as it does for the slug. Antigravity CLI 1.6.3 refuses a relative path in its
+ * file tools and accepts a `file:` URL, which `targetPathOf` turns into a path.
+ * One that names no local path is still a URL here, and gets no key.
  *
  * The walk starts at the target ITSELF, not at its parent. The resolver climbs
  * by name and probes `<start>/.git` before it climbs, so one rule serves every
@@ -406,6 +424,7 @@ export function captureScopeKey(
     if (targetPath !== undefined && isAbsolute(targetPath)) {
       return resolveRepoAttribution(resolvePath(targetPath)).scopeKey;
     }
+    if (targetPath !== undefined && FILE_URL.test(targetPath)) return undefined;
     const named = workspaceRoots(input);
     const roots = named.length > 0 ? named : [process.cwd()];
     if (targetPath !== undefined && targetPath !== '') {

@@ -34,8 +34,8 @@
 //     call id and no begin/end pair, so `parseTranscriptToolCalls`'s
 //     `exec_command_begin`/`exec_command_end` correlation matches nothing here
 //     either.
-//   - TOOL ARGUMENTS as scan input. `run_command` carries `CommandLine` and
-//     `write_to_file` carries `CodeContent`; a secret pasted into either is
+//   - TOOL ARGUMENTS as scan input. `run_command` carries `CommandLine`, and
+//     the file tools carry the text they write; a secret pasted into either is
 //     therefore NOT seen by the historical secret scan, which reads only the
 //     message text below. Live PreToolUse capture does see tool input.
 //

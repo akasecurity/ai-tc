@@ -210,6 +210,43 @@ function writeTo(home: string, workspacePaths: readonly string[], targetFile: st
   });
 }
 
+// The file tools of current Antigravity. Each write must be scanned and recorded
+// under the file it names, through the built hook.
+describe('pre-tool-use built hook: write_file and edit_file', () => {
+  it.each([
+    ['write_file', 1, { Content: 'export const answer = 42;\n' }],
+    ['edit_file', 1, { Target: 'a', Replacement: 'export const answer = 42;' }],
+    [
+      'edit_file with a list',
+      2,
+      {
+        Edits: [
+          { Target: 'a', Replacement: 'export const answer = 42;' },
+          { Target: 'b', Replacement: 'export const question = 6;' },
+        ],
+      },
+    ],
+  ])('records every text %s writes (%i), keyed by the file it names', (label, count, args) => {
+    withTempHome((home) => {
+      const work = checkout(home, 'work', WORK_REMOTE);
+      const run = runHook(home, {
+        toolCall: {
+          name: label.split(' ')[0],
+          args: { ...args, Path: join(work, 'src', 'index.ts') },
+        },
+        stepIdx: 0,
+        conversationId: 'conv-file-tools',
+        // No root holds the file, so only its own path can give the key.
+        workspacePaths: [join(home, 'elsewhere')],
+      });
+      expect(decisionOf(run).decision).toBe('allow');
+      expect(capturedRows(home)).toEqual(
+        Array.from({ length: count }, () => ({ kind: 'code_change', scopeKey: WORK_KEY })),
+      );
+    }, 'aka-antigravity-ptu-file-tools-');
+  });
+});
+
 describe('pre-tool-use built hook: the scope key follows the target, not a root', () => {
   it('keys a write inside the SECOND root by that root', () => {
     withTempHome((home) => {

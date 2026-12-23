@@ -26,6 +26,7 @@ import {
   ALLOW,
   decideInputPointerDeny,
   decidePreToolUse,
+  fieldTexts,
   SCANNABLE_FIELDS,
 } from './pre-tool-use-decision.ts';
 import {
@@ -36,6 +37,7 @@ import {
   readStdin,
   readToolCall,
   runHookFailOpen,
+  targetPathOf,
 } from './shared.ts';
 import {
   claimStoreDegradedWarning,
@@ -104,9 +106,9 @@ async function main(): Promise<unknown> {
   const kind = call.name === 'run_command' ? 'tool_use' : 'code_change';
   const metadata = baseMetadata(input) ?? {};
   metadata.toolName = call.name;
-  // Both file-writing tools name their target the same way, so the finding
-  // carries the path it was written to. Absent on run_command.
-  const targetFile = getString(call.args, 'TargetFile');
+  // The path a file tool writes to, so the finding carries it. Absent on
+  // run_command.
+  const targetFile = targetPathOf(call.args);
   if (targetFile) metadata.filePath = targetFile;
   // A target is keyed by the checkout that holds it, whatever root it sits under
   // or none, never by the first root the slug above comes from; a relative one
@@ -118,10 +120,10 @@ async function main(): Promise<unknown> {
 
   const scanned: ScannedField[] = [];
   try {
-    for (const spec of fields) {
-      const value = call.args[spec.field];
-      if (typeof value !== 'string' || value === '') continue;
-
+    const texts = fields.flatMap((spec) =>
+      fieldTexts(call.args, spec).map((value) => ({ spec, value })),
+    );
+    for (const { spec, value } of texts) {
       const result = await runtime.capture(
         { kind, sourceTool: SOURCE_TOOL.Antigravity, text: value, metadata, scopeKey },
         {

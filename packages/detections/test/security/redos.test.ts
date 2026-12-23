@@ -504,6 +504,32 @@ describe('ssh-private-key pays its END-marker tail once per header', () => {
   });
 });
 
+// `env-key-value` looks ahead for a regular expression literal after a spaced
+// `=`. The shared corpora hold no unclosed literal, where a lookahead that can
+// split the run at every metacharacter rereads the rest of it each time.
+describe('env-key-value reads an unclosed regular expression once', () => {
+  it.each(['|', '*', '$', '?a'])('costs about what plain text costs on a run of %s', (unit) => {
+    const rule = bundled.find((r) => r.id === 'secrets-infra/env-key-value');
+    if (rule === undefined) throw new Error('the env-key-value rule is missing');
+    const cost = (fill: string): number => {
+      const text = `secret = /${fill.repeat(Math.ceil(50_000 / fill.length))}(`;
+      let best = Infinity;
+      for (let i = 0; i < 4; i++) {
+        const start = performance.now();
+        scan(text, [rule]);
+        best = Math.min(best, performance.now() - start);
+      }
+      return best;
+    };
+    const plainMs = cost('a');
+    const runMs = cost(unit);
+    expect(
+      runMs,
+      `the rule took ${runMs.toFixed(1)}ms on the run against ${plainMs.toFixed(1)}ms on plain text`,
+    ).toBeLessThan(Math.max(plainMs, 1) * 50);
+  });
+});
+
 function parseRegexRule(pattern: string) {
   return Rule.safeParse({
     specVersion: 1,

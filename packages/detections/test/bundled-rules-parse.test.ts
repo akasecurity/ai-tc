@@ -119,7 +119,7 @@ const DOCUMENTED_RESIDUALS: Record<string, readonly string[]> = {
     'known gap: two bare PHP variables after WHERE are not matched (line-start form)',
   ],
   'secrets-infra/env-key-value': [
-    'KNOWN GAP: bare code identifier on the right still matches; the pattern cannot tell it from a short literal',
+    'KNOWN GAP: spaced bare word on the right reads as a code name, so a short unquoted word is not reported',
     'KNOWN GAP: dot-separated id/secret pair (Twilio-style) — same, stays undetected by design',
     'KNOWN GAP: dotted sk.live key — same property-chain indistinguishability, stays undetected by design',
     'KNOWN GAP: pure dotted literal — the pattern cannot tell it from a property chain, so it stays undetected by design',

@@ -296,8 +296,213 @@
     "shouldMatch": true
   },
   {
-    "label": "KNOWN GAP: bare code identifier on the right still matches; the pattern cannot tell it from a short literal",
+    "label": "KNOWN GAP: spaced bare word on the right reads as a code name, so a short unquoted word is not reported",
     "text": "password = creds",
+    "shouldMatch": false
+  },
+  {
+    "label": "code: bare constant on the right",
+    "text": "const row = (what: string, token = SEAT, k = key()) => k",
+    "shouldMatch": false
+  },
+  {
+    "label": "code: optional chaining, spaced",
+    "text": "const token = reply?.access_token;",
+    "shouldMatch": false
+  },
+  {
+    "label": "code: optional chaining, no spaces",
+    "text": "token=reply?.access_token",
+    "shouldMatch": false
+  },
+  {
+    "label": "code: regular expression literal",
+    "text": "const secret = /token|passw|credential/i",
+    "shouldMatch": false
+  },
+  {
+    "label": "prose: key name with its equals sign, then a word",
+    "text": "the token= windows are served redacted",
+    "shouldMatch": false
+  },
+  {
+    "label": "prose: key name, then a word and a colon",
+    "text": "every password= value: hidden",
+    "shouldMatch": false
+  },
+  {
+    "label": "placeholder: three dots",
+    "text": "client_secret, GOOGLE_API_KEY, password=..., and others",
+    "shouldMatch": false
+  },
+  {
+    "label": "test count, spaced",
+    "text": "pass = 3616, 0 fail, 2 skipped",
+    "shouldMatch": false
+  },
+  {
+    "label": "test count, no spaces",
+    "text": "pass=23011 fail=0 skip=3",
+    "shouldMatch": false
+  },
+  {
+    "label": "test count out of a total",
+    "text": "pass=60/60 ",
+    "shouldMatch": false
+  },
+  {
+    "label": "short numeric token in a public page URL",
+    "text": "https://boards.example.com/embed/job_app?for=acme&token=4012345",
+    "shouldMatch": false
+  },
+  {
+    "label": "spaced bare value with a digit is a value",
+    "text": "password = hunter22",
+    "shouldMatch": true
+  },
+  {
+    "label": "spaced bare value with a hyphen is a value",
+    "text": "password = correct-horse",
+    "shouldMatch": true
+  },
+  {
+    "label": "spaced bare value with punctuation is a value",
+    "text": "password = Sunshine!",
+    "shouldMatch": true
+  },
+  {
+    "label": "long run of letters is a value even when spaced",
+    "text": "api_token = qwmzkfhtrbvnxpljdgscyuaeoiwq",
+    "shouldMatch": true
+  },
+  {
+    "label": "plain word with no spaces is a value",
+    "text": "DB_PASSWORD=sunshine",
+    "shouldMatch": true
+  },
+  {
+    "label": "quoted plain word is a value",
+    "text": "password = \"sunshine\"",
+    "shouldMatch": true
+  },
+  {
+    "label": "numeric password is a value",
+    "text": "DB_PASSWORD=48151623",
+    "shouldMatch": true
+  },
+  {
+    "label": "numeric value of a prefixed PASS key is a value",
+    "text": "DB_PASS=48151623",
+    "shouldMatch": true
+  },
+  {
+    "label": "long numeric token is a value",
+    "text": "ACCESS_TOKEN=4815162342108",
+    "shouldMatch": true
+  },
+  {
+    "label": "digits followed by letters are a value",
+    "text": "TOKEN=4815162x",
+    "shouldMatch": true
+  },
+  {
+    "label": "base64 value that starts with a slash is a value",
+    "text": "secret = /q8Zt3LmPw0RbYx7K",
+    "shouldMatch": true
+  },
+  {
+    "label": "counts in a row, no spaces",
+    "text": "let tot=0,pass=0,read=0;",
+    "shouldMatch": false
+  },
+  {
+    "label": "token that starts with a numeric id and a pipe is a value",
+    "text": "deploy --token=12|x7KdP2mQ9vRt4LwZ8nBs6HcY1jFg3TaE5uXo0iWq",
+    "shouldMatch": true
+  },
+  {
+    "label": "token that starts with a numeric id and a colon is a value",
+    "text": "BOT_TOKEN=12345678:x7KdP2mQ9vRt4LwZ8nBs6HcY1jFg3TaE5uXo0iWq",
+    "shouldMatch": true
+  },
+  {
+    "label": "token that starts with digits and a dot is a value",
+    "text": "TOKEN=1234.x7KdP2mQ9vRt4LwZ8nBs6HcY1jFg3TaE5uXo0iWq",
+    "shouldMatch": true
+  },
+  {
+    "label": "bare pass value that starts with a year is a value",
+    "text": "PASS=2024!Summer",
+    "shouldMatch": true
+  },
+  {
+    "label": "token that starts with digits and a comma is a value",
+    "text": "TOKEN=1234,x7KdP2mQ9vRt4LwZ8nBs6HcY1jFg3TaE5uXo0iWq",
+    "shouldMatch": true
+  },
+  {
+    "label": "spaced value with a question mark inside is a value",
+    "text": "password = Summer?2024",
+    "shouldMatch": true
+  },
+  {
+    "label": "spaced value with a comma inside is a value",
+    "text": "password = Summer,2024xx",
+    "shouldMatch": true
+  },
+  {
+    "label": "spaced value with a colon inside is a value",
+    "text": "secret = abcdef:x7KdP2mQ9vRt4LwZ8nBs6HcY1jFg3TaE5uXo0iWq",
+    "shouldMatch": true
+  },
+  {
+    "label": "spaced value with an accented letter is a value",
+    "text": "password = pässw0rd99x",
+    "shouldMatch": true
+  },
+  {
+    "label": "question mark and dot inside a value are not optional chaining",
+    "text": "DB_PASSWORD=Tr0ub4dor?.3xyz",
+    "shouldMatch": true
+  },
+  {
+    "label": "quoted value with a question mark and dot is a value",
+    "text": "password=\"kQ9?.vX2!mm\"",
+    "shouldMatch": true
+  },
+  {
+    "label": "value that begins with three dots is a value",
+    "text": "password=...x7KdP2mQ9vRt4LwZ8nBs6HcY1jFg3TaE5uXo0iWq",
+    "shouldMatch": true
+  },
+  {
+    "label": "spaced value with a slash and a dollar sign is a value",
+    "text": "secret = /aB3$dEf9012",
+    "shouldMatch": true
+  },
+  {
+    "label": "digits, a comma and a padded value are a value",
+    "text": "TOKEN=1234,abc=K9xQ2",
+    "shouldMatch": true
+  },
+  {
+    "label": "two question marks inside a value are not optional chaining",
+    "text": "DB_PASSWORD=kQ9?.vX2?9mm",
+    "shouldMatch": true
+  },
+  {
+    "label": "three dots and punctuation before a value are a value",
+    "text": "password=...!x7KdP2mQ9vRt4LwZ8nBs",
+    "shouldMatch": true
+  },
+  {
+    "label": "unspaced value between slashes is a value",
+    "text": "secret=/aB3$dEf9012/",
+    "shouldMatch": true
+  },
+  {
+    "label": "spaced value between slashes with no pattern character is a value",
+    "text": "secret = /qT7vKp2LmZ/",
     "shouldMatch": true
   }
 ]

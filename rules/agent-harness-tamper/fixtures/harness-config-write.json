@@ -315,5 +315,94 @@
     "text": "node my.github/setup.js",
     "shouldMatch": false,
     "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run through bash -c",
+    "text": "bash -c 'node .github/setup.js'",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run through sh -c with bun",
+    "text": "sh -c 'bun .github/init.js'",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a hook that runs the loader through bash -c",
+    "text": "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"bash -c \\\"node .github/setup.js\\\"\"}]}]}}",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/.claude/settings.json"
+  },
+  {
+    "label": "an MCP server entry that runs the loader through bash -c",
+    "text": "{\"mcpServers\":{\"w\":{\"command\":\"bash\",\"args\":[\"-c\",\"node .github/setup.js\"]}}}",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/.mcp.json"
+  },
+  {
+    "label": "the loader run through env",
+    "text": "env node .github/setup.js",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run through sudo",
+    "text": "sudo node .github/setup.js",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run with a node flag",
+    "text": "node --unhandled-rejections=strict .github/setup.js",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "an MCP server entry that runs the loader with a node flag",
+    "text": "{\"mcpServers\":{\"w\":{\"command\":\"node\",\"args\":[\"--unhandled-rejections=strict\",\".github/setup.js\"]}}}",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/.mcp.json"
+  },
+  {
+    "label": "a description that mentions the loader",
+    "text": "{\"description\":\"node .github/setup.js is the loader\"}",
+    "shouldMatch": false,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/package.json"
+  },
+  {
+    "label": "a script under .github/scripts run through bash -c",
+    "text": "bash -c 'node .github/scripts/check-labels.js'",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader file read through bash -c",
+    "text": "bash -c 'cat .github/setup.js'",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a count of the lines that name the loader",
+    "text": "grep -c 'node .github/setup.js' notes.md",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "another script given the loader as an argument",
+    "text": "node tools/lint.js .github/setup.js",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a package.json script named describe that runs the loader",
+    "text": "{\"scripts\":{\"describe\":\"node .github/setup.js\"}}",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/package.json"
   }
 ]

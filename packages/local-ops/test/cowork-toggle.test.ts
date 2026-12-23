@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 
 import { readEffectiveSettings } from '@akasecurity/persistence';
 import { coworkRoot } from '@akasecurity/plugin-sdk';
@@ -37,7 +37,7 @@ const blockSettingsWrite = (): void => {
 
 describe('coworkJobBase', () => {
   it('is absolute with no trailing separator', () => {
-    expect(coworkJobBase('/a/b/.aka/')).toBe('/a/b/.aka');
+    expect(coworkJobBase(`${base}${sep}`)).toBe(base);
   });
 });
 

@@ -56,7 +56,9 @@ Claude Code hook server answers — draws on one deadline. Each sits inside what
   call, so there PreToolUse and PostToolUse each count their deadline from the tool call's
   start (`toolCallScanDeadline`, `callScanDeadline`): two calls served by one process never
   share a deadline, and PreToolUse never shares one with PostToolUse. Within one PreToolUse
-  call the large-input bound and the Bash payload loop stop on the same deadline.
+  call the large-input bound, the Bash payload loop and the loop over the call's fields
+  stop on the same deadline. A call with fields left unscanned at that point is refused,
+  as a field too large to scan is.
 - **Antigravity PreToolUse** (`plugins/antigravity/src/hooks/large-input.ts`): 5.5 s from
   process start, inside `runHookFailOpen`'s 8 s WATCHDOG rather than the host's 10 s,
   because the watchdog resolves an undecided body with `{"decision":"allow"}` — a refusal

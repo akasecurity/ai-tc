@@ -36,7 +36,21 @@ export function findingId(
   ruleId: string,
   span: { start: number; end: number },
 ): string {
-  const textHash = createHash('sha256').update(text).digest('hex');
+  return findingIdIn(sessionId, kind, hashOf(text), ruleId, span);
+}
+
+function hashOf(text: string): string {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+// `findingId` over a text already hashed: a text can hold thousands of findings.
+function findingIdIn(
+  sessionId: string,
+  kind: string,
+  textHash: string,
+  ruleId: string,
+  span: { start: number; end: number },
+): string {
   return createHash('sha256')
     .update([sessionId, kind, ruleId, String(span.start), String(span.end), textHash].join('\0'))
     .digest('hex')
@@ -62,6 +76,8 @@ export function modFindingsFrom(input: {
 }): ModFinding[] {
   const at = (input.now ?? new Date()).toISOString();
   const enforced = input.result.enforcedFindings ?? input.result.findings;
+  if (enforced.length === 0) return [];
+  const textHash = hashOf(input.text);
   return enforced.map((f) => {
     const found = input.pointers?.get(findingKey(f));
     const action: ModFindingAction =
@@ -69,7 +85,7 @@ export function modFindingsFrom(input: {
     const shortName = labelOf(f.ruleId, input.result.ruleNames);
     return {
       v: 1,
-      id: findingId(input.sessionId, input.kind, input.text, f.ruleId, f.span),
+      id: findingIdIn(input.sessionId, input.kind, textHash, f.ruleId, f.span),
       at,
       ruleId: f.ruleId,
       ...(shortName === undefined ? {} : { shortName }),

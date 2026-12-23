@@ -217,9 +217,9 @@ changes. The gaps that exist today:
 - **Codex** fires its tool hooks per tool call, including each call a code-mode `exec`
   script makes (`exec_command` arrives as `Bash`, the web tool as `webrun`, MCP tools as
   `mcp__<server>__<tool>`); the script itself fires no hook. The plugin's PreToolUse
-  matcher is `Bash|apply_patch`, so inputs are scanned for shell commands and file
-  writes only. PostToolUse adds `webrun` and `mcp__*`, so web and MCP traffic is
-  scanned on the way out only. PostToolUse cannot rewrite output, so a redact there
+  matcher is `Bash|apply_patch|mcp__.*`, so inputs are scanned for shell commands, file
+  writes and MCP calls. PostToolUse adds `webrun`, so web traffic is scanned on the way
+  out only. PostToolUse cannot rewrite output, so a redact there
   withholds the whole result.
 - **Antigravity** is the most constrained and the most different. It has only five events —
   no `SessionStart` and no `UserPromptSubmit` — so the once-per-session inventory pass hangs

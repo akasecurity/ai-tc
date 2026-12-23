@@ -960,14 +960,15 @@ describe AKA's fail-open guarantee to a user as absolute; it covers every hook
 that gets a turn on the event loop, which is everything except a thread that is
 already blocked.
 
-**If the plugin's hooks do not seem to fire at all**, run
-`agy plugin validate ~/.gemini/config/plugins/aka-antigravity`. Plugin versions
-up to 0.9.28 have a `hooks.json` that Antigravity 1.1.28 and later reject, and
-then none of the hooks run; install a newer version of the plugin. If the file
-is fine, check `${PLUGIN_ROOT}` in `hooks.json`. Antigravity sets it from 1.5.3
-on; before that, each command falls back to the default CLI install location
-(`~/.gemini/config/plugins/aka-antigravity`). If the plugin was
-installed somewhere else, edit `hooks.json` and replace `${PLUGIN_ROOT:-…}` with
+**If the plugin's hooks do not seem to fire at all**, first install the newest
+version of the plugin: older ones have a `hooks.json` that Antigravity rejects,
+and then none of the hooks run. Then run
+`agy plugin validate ~/.gemini/config/plugins/aka-antigravity`, which names such a
+problem on Antigravity 1.4.6 and later; 1.1.28 and 1.2.17 answer `[ok]` for a file
+they reject. If the file is fine, check `${PLUGIN_ROOT}` in `hooks.json`.
+Antigravity sets it from 1.5.3 on; before that, each command falls back to the
+default CLI install location (`~/.gemini/config/plugins/aka-antigravity`). If the
+plugin was installed somewhere else, edit `hooks.json` and replace `${PLUGIN_ROOT:-…}` with
 the absolute path to the plugin directory.
 
 **On an Antigravity older than 1.1.10, the `Stop` hook never runs**, and that is

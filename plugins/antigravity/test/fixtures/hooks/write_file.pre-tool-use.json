@@ -1,0 +1,21 @@
+{
+  "artifactDirectoryPath": "/Users/dev/.gemini/antigravity-cli/brain/63ac024e-e869-4529-9939-e205ffe54794",
+  "conversationId": "63ac024e-e869-4529-9939-e205ffe54794",
+  "cwd": "/Users/dev/project",
+  "hookEventName": "PreToolUse",
+  "lastUserInput": "go",
+  "modelName": "<model>",
+  "rootConversationId": "63ac024e-e869-4529-9939-e205ffe54794",
+  "stepIdx": 2,
+  "toolCall": {
+    "args": {
+      "Content": "hello one",
+      "Overwrite": true,
+      "Path": "/Users/dev/project/a.txt"
+    },
+    "id": "a9e13a70-3bb5-4575-aab2-e9d3e28379f6",
+    "name": "write_file"
+  },
+  "transcriptPath": "/Users/dev/.gemini/antigravity-cli/brain/63ac024e-e869-4529-9939-e205ffe54794/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": ["/Users/dev/project"]
+}

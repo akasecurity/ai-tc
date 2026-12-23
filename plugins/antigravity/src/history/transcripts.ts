@@ -411,8 +411,9 @@ export function peekSessionOriginator(transcriptPath: string): string | undefine
 // pairs — a tool call rides inline on a single record as
 // `tool_calls: [{ name, args }]`, carries no call id, and reports completion
 // through that record's own `status` and `exit_code`. Observed names are
-// `view_file`, `run_command`, `list_dir`, `grep_search`, `write_to_file` and
-// `manage_task`; none of them is `apply_patch`, which is a Codex tool.
+// `view_file`, `run_command`, `list_dir`, `grep_search`, `manage_task`, and for
+// writing `write_file` and `edit_file` (`write_to_file` on versions up to
+// 1.4.0); none of them is `apply_patch`, which is a Codex tool.
 //
 // So every line here fails the `payload` test and the parse yields nothing.
 // Porting it is a separate change from the message parser: `ToolCallRecord`

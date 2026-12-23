@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
@@ -190,6 +190,22 @@ function capturedRows(home: string): CapturedRow[] {
   }
 }
 
+/** The file path each file write was recorded with. */
+function capturedPaths(home: string): (string | null)[] {
+  const db = new DatabaseSync(join(home, '.aka', 'data', 'aka.db'), { readOnly: true });
+  try {
+    const rows = db
+      .prepare(
+        `SELECT file_path AS path FROM audit_events
+         WHERE event_type = 'code_change'`,
+      )
+      .all() as unknown as { path: string | null }[];
+    return rows.map((row) => row.path);
+  } finally {
+    db.close();
+  }
+}
+
 // At least one row, and every row carries `expected`. The count is the positive
 // control: with no row the key assertion would pass vacuously.
 function expectEveryCapture(home: string, expected: CapturedRow): void {
@@ -243,7 +259,53 @@ describe('pre-tool-use built hook: write_file and edit_file', () => {
       expect(capturedRows(home)).toEqual(
         Array.from({ length: count }, () => ({ kind: 'code_change', scopeKey: WORK_KEY })),
       );
+      expect(new Set(capturedPaths(home))).toEqual(new Set([join(work, 'src', 'index.ts')]));
     }, 'aka-antigravity-ptu-file-tools-');
+  });
+
+  // Without a deadline over the whole list the hook scans on for as long as it
+  // takes and then allows the call. That the deadline lies inside the watchdog is
+  // checked in large-input.test.ts.
+  it('refuses an Edits list too long to scan in time', () => {
+    withTempHome((home) => {
+      const run = runHook(home, {
+        toolCall: {
+          name: 'edit_file',
+          args: {
+            Path: join(home, 'notes.md'),
+            Edits: Array.from({ length: 200_000 }, (_, i) => ({
+              Target: 'a',
+              Replacement: `line ${String(i)}`,
+            })),
+          },
+        },
+        stepIdx: 0,
+        conversationId: 'conv-long-list',
+        workspacePaths: [home],
+      });
+      expect(decisionOf(run)).toEqual({
+        decision: 'deny',
+        reason: expect.stringContaining(
+          'too large for AKA to scan within the time limit',
+        ) as string,
+      });
+    }, 'aka-antigravity-ptu-long-list-');
+  });
+
+  it('records no path for a file: URL that names none, and no key', () => {
+    withTempHome((home) => {
+      const work = checkout(home, 'work', WORK_REMOTE);
+      const url = pathToFileURL(join(work, 'a-b.txt')).href.replace('a-b.txt', 'a%2Fb.txt');
+      const run = runHook(home, {
+        toolCall: { name: 'write_file', args: { Path: url, Content: 'export const answer = 42;' } },
+        stepIdx: 0,
+        conversationId: 'conv-url',
+        workspacePaths: [work],
+      });
+      expect(decisionOf(run).decision).toBe('allow');
+      expectEveryCapture(home, { kind: 'code_change', scopeKey: null });
+      expect(capturedPaths(home)).toEqual([null]);
+    }, 'aka-antigravity-ptu-url-');
   });
 });
 

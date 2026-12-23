@@ -15,7 +15,12 @@ import { pathToFileURL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { baseMetadata, captureScopeKey, targetPathOf } from '../../src/hooks/shared.ts';
+import {
+  baseMetadata,
+  callMetadata,
+  captureScopeKey,
+  targetPathOf,
+} from '../../src/hooks/shared.ts';
 
 // The userinfo in an scp-style remote (`<user>@<host>:path`) reads as an email
 // address to a scanner, so the fixture builds it from parts.
@@ -312,6 +317,14 @@ describe('baseMetadata keeps the slug on the FIRST root', () => {
 });
 
 describe('targetPathOf: the file a call names, as a path', () => {
+  it('is recorded beside the tool that names it', () => {
+    expect(callMetadata({ conversationId: 'c' }, 'write_file', '/a/new.txt')).toMatchObject({
+      sessionId: 'c',
+      toolName: 'write_file',
+      filePath: '/a/new.txt',
+    });
+  });
+
   it('reads Path, then the TargetFile of older versions, then nothing', () => {
     expect(targetPathOf({ Path: '/a/new.txt', TargetFile: '/a/old.txt' })).toBe('/a/new.txt');
     expect(targetPathOf({ TargetFile: '/a/old.txt' })).toBe('/a/old.txt');
@@ -331,5 +344,7 @@ describe('targetPathOf: the file a call names, as a path', () => {
     const url = pathToFileURL(join(work, 'a-b.txt')).href.replace('a-b.txt', 'a%2Fb.txt');
     const path = targetPathOf({ Path: url });
     expect(captureScopeKey({ workspacePaths: [work] }, path)).toBeUndefined();
+    const metadata = callMetadata({ workspacePaths: [work] }, 'write_file', path);
+    expect(metadata).toEqual({ repo: 'work-repo', toolName: 'write_file' });
   });
 });

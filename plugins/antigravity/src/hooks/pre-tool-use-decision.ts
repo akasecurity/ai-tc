@@ -39,12 +39,18 @@ import { blockMessage, exceptionPointer, tooLargeToScanMessage } from '../except
 // wording of the deny and gates the vault-pointer pre-check, which only ever
 // fires on text the host is about to run.
 //
-// `run_command` (`CommandLine`), `write_file` (`Path`/`Content`) and `edit_file`
-// (`Path` with `Target`/`Replacement`, or with an `Edits` list of such pairs)
-// match the hook payloads Antigravity CLI 1.6.3 sends. Versions up to 1.4.0 have
-// `write_to_file` (`TargetFile`/`CodeContent`) and `replace_file_content`
-// (`TargetFile`/`TargetContent`/`ReplacementContent`) instead, so both stay. A
-// name that is wrong or missing here scans nothing and denies nothing: it
+// RECORDED: `write_file` (`Path`/`Content`) and `edit_file` (`Path` with
+// `Target`/`Replacement`, or with an `Edits` list of such pairs) are checked
+// against payloads Antigravity CLI 1.6.3 sent (test/fixtures/hooks/). The
+// release notes of 1.5.22 describe the list: "apply multiple non-overlapping
+// edits to a file in a single atomic call".
+//
+// NOT RECORDED: `write_to_file` (`TargetFile`/`CodeContent`) and
+// `replace_file_content` (`TargetFile`/`TargetContent`/`ReplacementContent`),
+// the names of versions up to 1.4.0. They stay for those versions and are
+// unverified against a live host.
+//
+// A name that is wrong or missing here scans nothing and denies nothing: it
 // degrades to allow, never to a false block.
 //
 // `multi_replace_file_content` is deliberately ABSENT: its args nest the edits
@@ -157,6 +163,8 @@ export function decideInputPointerDeny(
 export function decidePreToolUse(
   toolName: string,
   scanned: readonly ScannedField[],
+  /** Texts the time ran out for (scan-input.ts). */
+  unscanned = 0,
 ): PreToolUseOutput {
   // A field whose bounded scan did not finish denies the whole call, ahead of
   // every other outcome. It is a `block` with no findings, so the loop below
@@ -194,7 +202,12 @@ export function decidePreToolUse(
     if (result.blockedReferences) blockedReferences.push(...result.blockedReferences);
   }
 
-  if (blockedRules.size === 0) return ALLOW;
+  if (blockedRules.size === 0) {
+    // After the findings, which say more: part of the call was never looked at.
+    return unscanned > 0
+      ? { decision: 'deny', reason: tooLargeToScanMessage(`${toolName} call`) }
+      : ALLOW;
+  }
 
   return {
     decision: 'deny',

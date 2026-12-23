@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
 const PLUGIN_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RULES_ROOT = join(PLUGIN_ROOT, '..', '..', 'rules');
 const ENGINE_PATH = join(PLUGIN_ROOT, 'hooks', 'engine.js');
+const RULES_PATH = join(dirname(ENGINE_PATH), 'engine-rules.js');
 
 interface FixtureCase {
   label: string;
@@ -115,12 +116,17 @@ describe('mod engine parity', () => {
     expect(src).not.toMatch(/ZodError|\$ZodType|safeParse/);
   });
 
-  // An alarm for code that grows by accident, such as a dependency (zod, say)
-  // bundled into the engine. The rule data is in hooks/engine-rules.js and grows
-  // with the rules, so it is not counted here.
-  it('keeps the engine code under 120 KB', () => {
-    const src = readFileSync(ENGINE_PATH, 'utf8');
-    expect(statSizeKb(src)).toBeLessThan(120);
+  // The mod host loads both files in every session, so each has a ceiling. The
+  // code is about 24 KB: 40 KB leaves room for features and still trips on a
+  // dependency (zod, say) bundled by accident.
+  it('keeps the engine code under 40 KB', () => {
+    expect(statSizeKb(readFileSync(ENGINE_PATH, 'utf8'))).toBeLessThan(40);
+  });
+
+  // The rule data is about 100 KB and grows with every bundled rule: 120 KB, the
+  // ceiling the two had together, leaves room for about a fifth more.
+  it('keeps the rule data under 120 KB', () => {
+    expect(statSizeKb(readFileSync(RULES_PATH, 'utf8'))).toBeLessThan(120);
   });
 
   it('takes the rule data from its sibling module and inlines none of it', () => {

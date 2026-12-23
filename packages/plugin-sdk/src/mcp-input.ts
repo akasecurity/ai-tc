@@ -186,8 +186,8 @@ export function mcpInputFields(toolInput: Record<string, unknown>): McpInputFiel
         // An over-long key is dropped like an over-long value leaf.
         const keys = entries
           .map(([key]) => key)
-          .filter((key) => key.length > 0 && key.length <= MCP_MAX_LEAF_CHARS);
-        if (keys.length > 0) groups.push(keys);
+          .filter((key) => key !== '' && key.length <= MCP_MAX_LEAF_CHARS);
+        groups.push(keys);
         for (const key of keys) keyChars += key.length;
       }
       for (const [key, value] of entries) walk(value, [...path, key], depth + 1);
@@ -236,6 +236,7 @@ function mcpKeyChunks(groups: readonly string[][], budget: number): McpInputFiel
   const seenChunkText = new Set<string>();
   let remaining = budget;
   let current: string[] = [];
+  // The joined length of `current`, 0 only while it is empty: no key is ''.
   let currentLen = 0;
   // How many DEDICATED (one-object-per-chunk) chunks exist so far. Once this
   // reaches MCP_MAX_KEY_GROUPS, a later group no longer opens its own fresh
@@ -246,10 +247,10 @@ function mcpKeyChunks(groups: readonly string[][], budget: number): McpInputFiel
   // formula both the size-cap check and the budget charge read, so the two
   // can never drift apart the way recomputing each separately once did.
   const lengthWith = (key: string): number =>
-    current.length === 0 ? key.length : currentLen + MCP_KEY_JOIN.length + key.length;
+    currentLen === 0 ? key.length : currentLen + MCP_KEY_JOIN.length + key.length;
 
   const flush = (): void => {
-    if (current.length === 0) return;
+    if (currentLen === 0) return;
     const text = current.join(MCP_KEY_JOIN);
     current = [];
     currentLen = 0;
@@ -270,16 +271,15 @@ function mcpKeyChunks(groups: readonly string[][], budget: number): McpInputFiel
       dedicatedChunks = chunks.length;
     }
     for (const key of group) {
-      // Over-long key: dropped uncharged, like an over-long value leaf.
-      if (key.length > MCP_MAX_LEAF_CHARS) continue;
-      if (current.length > 0 && lengthWith(key) > MCP_MAX_LEAF_CHARS) flush();
+      // No key alone is over the cap: the walk collects none that long.
+      if (lengthWith(key) > MCP_MAX_LEAF_CHARS) flush();
       const grown = lengthWith(key);
       const cost = grown - currentLen;
       // Budget exhausted: halt entirely, like the value walk does at
-      // `remaining <= 0` — a later, smaller key fitting what's left would
+      // its own limit — a later, smaller key fitting what's left would
       // scan out of the encounter order every other bound in this file
       // respects.
-      if (remaining <= 0 || cost > remaining) break outer;
+      if (cost > remaining) break outer;
       remaining -= cost;
       current.push(key);
       currentLen = grown;

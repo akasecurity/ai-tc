@@ -9,16 +9,19 @@ const GIT_TIMEOUT_MS = 10_000;
 
 // The standard output of `git -C <dir> <args>`, or `undefined` when git could
 // not be run, failed, or timed out. The directory rides `-C`, so the spawn
-// itself never depends on the caller's working directory.
+// itself never depends on the caller's working directory. git is only ever
+// spawned as an executable: a plan that needs a shell runs nothing.
 function git(dir: string, args: readonly string[], deps: BareCommandDeps): string | undefined {
   try {
     const plan = planBareCommand('git', ['-C', dir, ...args], deps);
+    if (plan.viaShell) return undefined;
     const result = spawnSync(plan.file, [...plan.args], {
       encoding: 'utf8',
       timeout: GIT_TIMEOUT_MS,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'ignore'],
-      ...plan.options,
+      shell: false,
+      cwd: plan.options.cwd,
     });
     return result.status === 0 && typeof result.stdout === 'string' ? result.stdout : undefined;
   } catch {

@@ -161,3 +161,5 @@ export {
   managedPluginInstall,
   npmViewDistTags,
 } from './updates.ts';
+// For the dashboard, which reaches plugin-sdk only through this package.
+export { shippedRegexMatchers } from '@akasecurity/plugin-sdk';

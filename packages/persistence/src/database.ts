@@ -612,7 +612,7 @@ export interface OpenLocalDatabaseOptions {
    * own build, and never read back from the store: `available_packs` is a
    * mutable table any writer (another binary, a legacy writer) can fill, so
    * treating its contents as shipped would let an untimed pattern in. A caller
-   * that passes nothing (the CLI, the web-ui) gets an empty set: a snapshot
+   * that passes nothing gets an empty set: a snapshot
    * written on its store write admits a regex only on a cached `safe` verdict
    * or an earlier snapshot's vetting, which the plugin's own sync restores.
    */

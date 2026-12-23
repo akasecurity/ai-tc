@@ -73,6 +73,8 @@ Keep these package boundaries intact — a forbidden import across a package wal
                      path normalization, and the ReDoS gates the dashboard's folder
                      scan reuses — filterUnsafeRules + createGuardedScanner, see
                      src/guarded-scan.ts and Architecture principles §5; and
+                     shippedRegexMatchers, which the dashboard names when it opens
+                     the store; and
                      `@akasecurity/plugin-sdk/account`, the Claude Code and Codex
                      login views enrollment reads; and coworkRoot, the Claude
                      Desktop Cowork directory the Cowork toggle checks for)

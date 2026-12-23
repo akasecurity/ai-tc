@@ -8,6 +8,10 @@
 // deadline (up to two HOOK_SCAN_DEADLINE_MS phases, about 12 s) instead of the
 // 2 s default. That widens the margin a loaded machine has; it does not remove
 // the dependence on how fast the machine scans the fixture.
+// So nothing here shows that a scan fits the shipped budgets.
+//
+// The prompt case calls its handler directly. The server never hands a prompt of
+// this size to it: `declinedOnArrival` sends the client to the node hook first.
 // They live in their own file because a module mock applies to every case in
 // the file, and the neighboring cases keep the real budgets.
 import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
@@ -105,7 +109,7 @@ describe('the pre-tool-use hook server handler on a large tool input', () => {
   });
 });
 
-describe('the user-prompt-submit hook server handler on a large prompt', () => {
+describe('the user-prompt-submit handler, called directly with a large prompt', () => {
   let home: string;
 
   beforeEach(() => {

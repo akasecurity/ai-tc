@@ -180,7 +180,9 @@ export async function decidePreToolUse(
       let rewritten = result.text;
       const enforced = result.enforcedFindings ?? [];
       const reversible = new Set(result.reversibleFindings ?? []);
-      if (tokenizeField && enforced.length > 0) {
+      // A call with unscanned fields is refused below, so its rewrite would be
+      // thrown away, and each value it keeps costs a vault write before the answer.
+      if (tokenizeField && !unscanned && enforced.length > 0) {
         try {
           const tokenized = await tokenizeField(text, enforced, reversible);
           rewritten = tokenized.text;

@@ -733,4 +733,27 @@ describe('decidePreToolUse — passes the custody split to the tokenizer', () =>
     // recovered is recoverable-from; retaining one the policy said to destroy is not.
     expect(captured?.size).toBe(0);
   });
+
+  it('writes nothing to the vault for a call it refuses because part was not scanned', async () => {
+    let calls = 0;
+    const decision = await decidePreToolUse(
+      'MultiEdit',
+      { edits: [{ new_string: TEXT }, { new_string: 'not scanned' }] },
+      [
+        {
+          spec: { path: ['edits', 0, 'new_string'], executable: false },
+          result: mixedResult(),
+          text: TEXT,
+        },
+      ],
+      (text) => {
+        calls += 1;
+        return Promise.resolve({ text, pointers: [], degraded: [] });
+      },
+      undefined,
+      true,
+    );
+    expect(denyReason(decision?.output ?? null)).toBe(tooLargeToScanMessage('MultiEdit call'));
+    expect(calls).toBe(0);
+  });
 });

@@ -357,5 +357,59 @@
     "text": "rm -rf ~/work/demo;A=$B",
     "shouldMatch": false,
     "eventKind": "tool_use"
+  },
+  {
+    "label": "climbs back to home",
+    "text": "rm -rf ~/work/..",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "climbs above home",
+    "text": "rm -rf ~/work/../..",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "climbs back to an absolute home",
+    "text": "rm -rf /home/alice/Documents/..",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "climbs into another home folder",
+    "text": "rm -rf \"$HOME/work/demo/../../Documents\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "two dots inside a name",
+    "text": "rm -rf ~/work/demo-app/v1..v2",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "home with its output sent away",
+    "text": "rm -rf ~>/dev/null",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "home in backticks",
+    "text": "X=`rm -rf ~`",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "climbs home from a long path",
+    "text": "rm -rf ~/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/..",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "deep folder with its output sent away",
+    "text": "rm -rf ~/work/demo-app/build>/dev/null",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
   }
 ]

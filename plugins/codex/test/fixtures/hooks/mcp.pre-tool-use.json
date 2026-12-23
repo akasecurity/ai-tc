@@ -1,0 +1,12 @@
+{
+  "session_id": "01a2a1b6-0a66-72c2-9519-8c152e5ee0ea",
+  "turn_id": "01a2a1b6-0abb-78e3-bf7f-90bccee8190f",
+  "transcript_path": "/Users/dev/.codex/sessions/2026/12/22/rollout-2026-12-22T23-03-11-01a2a1b6-0a66-72c2-9519-8c152e5ee0ea.jsonl",
+  "cwd": "/Users/dev/project",
+  "hook_event_name": "PreToolUse",
+  "model": "<model>",
+  "permission_mode": "bypassPermissions",
+  "tool_name": "mcp__echo__say",
+  "tool_input": { "text": "S1", "deep": { "a": ["S2"] } },
+  "tool_use_id": "c1"
+}

@@ -8,6 +8,7 @@
 // against developers.openai.com/codex/hooks). Only SCANNABLE_FIELDS differs,
 // because Codex's built-in tool names/arguments differ from Claude Code's.
 import type { BlockedDetectionRef, CaptureResult } from '@akasecurity/plugin-sdk';
+import { mcpInputFields } from '@akasecurity/plugin-sdk/mcp-input';
 import { pointerTokenScanner } from '@akasecurity/schema';
 
 import { blockMessage, exceptionPointer, tooLargeToScanMessage } from '../exception-guidance.ts';
@@ -28,12 +29,57 @@ import { blockMessage, exceptionPointer, tooLargeToScanMessage } from '../except
 export interface ScannableField {
   field: string;
   executable: boolean;
+  /**
+   * The text itself, for one string or one group of keys inside an MCP call's
+   * arguments. `field` then only names it and is no key of the tool input, so it
+   * is never written back. Absent: the text is the string at `field`.
+   */
+  text?: string;
 }
 
 export const SCANNABLE_FIELDS: Record<string, readonly ScannableField[]> = {
   Bash: [{ field: 'command', executable: true }],
   apply_patch: [{ field: 'command', executable: false }],
 };
+
+// Names a field whose text came out of an MCP call's arguments.
+const MCP_ARGUMENT = '<mcp-argument>';
+
+/**
+ * The fields of a tool call to scan; none for a tool this hook does not cover.
+ *
+ * An MCP call names its own arguments, so every string in them is a field, and so
+ * are the object keys. What an argument means is the server's business, so none
+ * is ever rewritten: all are executable. Codex hands the hook the arguments as
+ * an object (codex-cli 0.177.1, test/fixtures/hooks/mcp.pre-tool-use.json).
+ */
+export function inputFields(
+  toolName: string,
+  toolInput: Record<string, unknown>,
+): readonly ScannableField[] {
+  if (toolName.startsWith('mcp__')) {
+    return mcpInputFields(toolInput).flatMap(({ path, text }) => {
+      const value = text ?? stringAt(toolInput, path);
+      return value === undefined ? [] : [{ field: MCP_ARGUMENT, executable: true, text: value }];
+    });
+  }
+  return Object.hasOwn(SCANNABLE_FIELDS, toolName) ? (SCANNABLE_FIELDS[toolName] ?? []) : [];
+}
+
+function stringAt(root: unknown, path: readonly (string | number)[]): string | undefined {
+  let current = root;
+  for (const segment of path) current = (current as Record<string | number, unknown>)[segment];
+  return typeof current === 'string' ? current : undefined;
+}
+
+/** The text a field addresses, or undefined when the input has no such string. */
+export function fieldText(
+  field: ScannableField,
+  toolInput: Record<string, unknown>,
+): string | undefined {
+  const value = field.text ?? toolInput[field.field];
+  return typeof value === 'string' ? value : undefined;
+}
 
 // One scanned field: its spec plus the runtime's decision for the field text.
 export interface ScannedField {
@@ -63,10 +109,11 @@ export const UNREDACTABLE_NOTE =
 // Bash command here, and executing one as literal text is never right. Same
 // posture as Claude Code's un-consented branch: deny, in every consent state.
 export function denyPointerMessage(toolName: string): string {
+  const what = toolName.startsWith('mcp__') ? 'call' : 'command';
   return (
-    `A vault pointer in a ${toolName} command cannot execute as text, and this plugin ` +
-    'never substitutes a pointer back to its raw value. Remove the pointer from the ' +
-    'command, or resolve the value yourself with `aka vault show` or the dashboard ' +
+    `A vault pointer in a ${toolName} ${what} cannot execute as text, and this plugin ` +
+    'never substitutes a pointer back to its raw value. Remove the pointer from it, ' +
+    'or resolve the value yourself with `aka vault show` or the dashboard ' +
     'Vault page and retype what you need.'
   );
 }
@@ -81,8 +128,8 @@ export function decideInputPointerDeny(
   fields: readonly ScannableField[],
 ): Extract<PreToolUseOutput, { hookSpecificOutput: { permissionDecision: 'deny' } }> | null {
   const denies = fields.some((spec) => {
-    const value = toolInput[spec.field];
-    return spec.executable && typeof value === 'string' && pointerTokenScanner().test(value);
+    const value = fieldText(spec, toolInput);
+    return spec.executable && value !== undefined && pointerTokenScanner().test(value);
   });
   if (!denies) return null;
   return {
@@ -116,6 +163,8 @@ export function decidePreToolUse(
   toolName: string,
   toolInput: Record<string, unknown>,
   scanned: readonly ScannedField[],
+  /** Fields the time ran out for (scan-input.ts). */
+  unscanned = 0,
 ): PreToolUseOutput | null {
   const blockedRules = new Set<string>();
   const warnedRules = new Set<string>();
@@ -163,7 +212,11 @@ export function decidePreToolUse(
     // untouched input under the "AKA redacted" systemMessage would send the
     // raw value and report it as masked, so that one still escalates here.
     if (result.redactDegradedTo === 'block') escalatedExecutable = true;
-    const unredactable = result.action === 'redact' && result.text === null;
+    // So does a redact on a field that carries its own text, which has no place in
+    // the input to write to. The capture declares those unrewritable, so none
+    // should arrive here.
+    const unredactable =
+      result.action === 'redact' && (result.text === null || spec.text !== undefined);
     if (unredactable) escalatedUnredactable = true;
     const action = unredactable ? 'block' : result.action;
 
@@ -196,6 +249,18 @@ export function decidePreToolUse(
               ? UNREDACTABLE_NOTE
               : undefined,
         }),
+      },
+    };
+  }
+
+  // After the findings, which say more, and before anything that lets the call
+  // run: part of it was never looked at.
+  if (unscanned > 0) {
+    return {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: tooLargeToScanMessage(`${toolName} call`),
       },
     };
   }

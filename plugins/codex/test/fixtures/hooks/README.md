@@ -1,6 +1,6 @@
 # Codex hook payloads — recorded shapes
 
-Each file here is the JSON one hook received on stdin from **codex-cli 0.160.0**
+The `apply_patch` files are the JSON one hook received on stdin from **codex-cli 0.160.0**
 (`codex --version`, 2026-10-04), in one `codex exec` session run under an
 isolated `$CODEX_HOME` whose only hooks were a PreToolUse and a PostToolUse
 entry with matcher `.*` that copied stdin to a file. The session was one turn:
@@ -17,6 +17,10 @@ still fired with `tool_name: "apply_patch"`.
 these files, and the e2e suite builds its `apply_patch` payload from the
 PreToolUse one. If a Codex release moves the patch text to another key, those
 tests fail here instead of the hook going quiet in a user's session.
+
+- `mcp.pre-tool-use.json`: a PreToolUse payload from **codex-cli 0.177.1**
+  (2026-12-22), in a separate `codex exec` session with one local MCP server
+  named `echo`. The arguments arrive as an object under `tool_input`.
 
 ## What was rewritten before commit
 

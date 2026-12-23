@@ -851,12 +851,17 @@ relayed to the user. If you summarized one instead of pasting it, paste it now.
 
 ## Known limitations
 
-Live scanning covers `Bash` shell calls and `apply_patch` file writes before
-they run, and the output of shell calls, Codex's web tool and MCP tools after
-they return. That includes the calls a code-mode `exec` makes: Codex fires the
-hooks for each tool the script calls (confirmed on codex-cli 0.160.0). The
-script itself fires no hook, so it is seen only through those calls, and web
-and MCP tool **inputs** are not scanned on the way in.
+Live scanning covers `Bash` shell calls, `apply_patch` file writes and the
+arguments of MCP tool calls before they run, and the output of shell calls,
+Codex's web tool and MCP tools after they return. That includes the calls a
+code-mode `exec` makes: Codex fires the hooks for each tool the script calls
+(confirmed on codex-cli 0.160.0). The script itself fires no hook, so it is seen
+only through those calls, and web tool **inputs** are not scanned on the way in.
+
+In an MCP call, some text is not scanned, and nothing says so: arguments nested
+more than six levels deep, strings past the first 2,000, a single string over
+1,000,000 characters, and everything past 5,000,000 characters in total. A call
+that takes too long to scan is blocked.
 
 The full text of every `apply_patch` call is **recorded in the local store**,
 with the values AKA detects masked, whether or not anything was found, the

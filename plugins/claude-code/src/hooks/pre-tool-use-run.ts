@@ -106,11 +106,15 @@ export interface PreToolUseRunOptions {
    */
   onScanned?: (scanned: readonly ScannedField[], vaulted: PointersByText) => void;
   /**
-   * The call's one scan deadline: the large-input bound and the Bash payload
-   * loop both stop on it. Measured from this call's start when omitted.
+   * The call's one scan deadline: the large-input bound, the Bash payload loop
+   * and the loop over the call's fields all stop on it. Measured from this call's start when omitted.
    */
   scanDeadline?: ScanDeadline;
 }
+
+// How long past the scan deadline the found values are still recorded for the
+// mod's widgets.
+const FINDINGS_LOG_GRACE_MS = 1_000;
 
 /** A large-input scan deadline measured from now, for a process that outlives one call. */
 export function toolCallScanDeadline(now: () => number = () => performance.now()): ScanDeadline {
@@ -400,6 +404,7 @@ export async function runPreToolUse(
   const scanned: ScannedField[] = [];
   const vaulted: PointersByText = new Map();
   const payloadScans: ScannedField[] = [];
+  let unscanned = false;
   try {
     // What a Bash command writes to a file is code: scan it as a code_change
     // under that file, where code_flaw rules apply. Not rewritable: it sits
@@ -447,6 +452,13 @@ export async function runPreToolUse(
     }
     const refused = payloadScans.some((f) => f.result.scanIncomplete !== undefined);
     for (const spec of refused ? [] : fields) {
+      // The host runs a call whose hook timed out, even one with a finding already
+      // made, and an MCP call can carry thousands of fields. The first field
+      // always runs: a large one has its own bound on the same deadline.
+      if (scanned.length > 0 && scanDeadline.now() > scanDeadline.at) {
+        unscanned = true;
+        break;
+      }
       // A joined-keys chunk (see pre-tool-use-fields.ts) carries its own
       // text, computed during the walk rather than addressable at spec.path
       // in the tool input — never a deref target, so effectiveInput (which
@@ -534,9 +546,12 @@ export async function runPreToolUse(
         }
       : undefined,
     remote ? new Map([[PROTECTED_PATH_RULE_ID, REMOTE_PROTECTED_PATH_NOTE]]) : undefined,
+    unscanned,
   );
   if (options.mode === 'hook' && sessionId !== undefined) {
     for (const { text, result } of scanned) {
+      // The widgets can miss a finding; the answer below cannot be late.
+      if (scanDeadline.now() > scanDeadline.at + FINDINGS_LOG_GRACE_MS) break;
       recordModFindings(config.dataDir, sessionId, {
         sessionId,
         kind,

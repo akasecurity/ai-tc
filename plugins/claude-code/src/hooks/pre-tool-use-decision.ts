@@ -88,6 +88,8 @@ export async function decidePreToolUse(
   scanned: readonly ScannedField[],
   tokenizeField?: FieldTokenizer,
   ruleNotes?: ReadonlyMap<string, string>,
+  /** Whether the scan deadline left some fields unscanned. */
+  unscanned = false,
 ): Promise<PreToolUseDecision | null> {
   // Rules grouped by the *field's* worst action — every rule flagged in a
   // blocked/redacted/warned field, not necessarily the single rule that drove
@@ -241,6 +243,21 @@ export async function decidePreToolUse(
                 .filter((n) => n !== undefined)
                 .join(' ') || undefined,
           }),
+        },
+      },
+      realized: null,
+    };
+  }
+
+  // After the findings, which say more, and before anything that lets the call
+  // run: part of it was never looked at.
+  if (unscanned) {
+    return {
+      output: {
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse',
+          permissionDecision: 'deny',
+          permissionDecisionReason: tooLargeToScanMessage(`${toolName} call`),
         },
       },
       realized: null,

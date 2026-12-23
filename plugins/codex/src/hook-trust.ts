@@ -34,28 +34,45 @@ const SCANNED = '.codex-screen-scanned';
 const FRESH_MS = 2 * 60 * 1000;
 
 /** The scripts that ask `hookState`, as a command line names them. */
-const SCREEN_SCRIPT =
-  /(?:^|[\s"'\\/])(?:query\.js["']?\s{1,8}(?:findings|health|recommend)|intro\.js|firstrun\.js)\b/;
+const SCREEN_SCRIPT = /(?:^|[\s"'\\/])(?:query|intro|firstrun)\.js\b/;
+
+const QUOTED = /'[^']*'|"(?:[^"\\]|\\[\s\S])*"/g;
+
+/** The same scripts, as the last part of a path. */
+const SCREEN_FILE = /(?:^|[\\/])((?:query|intro|firstrun)\.js)$/;
+
+/**
+ * `node <screen script> ... --session` as a command of its own, once quoted text
+ * is replaced. Variables may be set before it, and node may be named by its path.
+ */
+const SCREEN_RUN =
+  /(?:^|[;&|(\n])\s{0,16}(?:[A-Za-z_]\w{0,64}=[^\s;&|()<>]{0,256}\s{1,8}){0,8}(?:[^\s;&|()<>=]{0,256}[\\/])?node(?:\.exe)?\s{1,8}(?:[^\s;&|()<>]{0,1024}[\\/])?(?:query\.js\s{1,8}(?:findings|health|recommend)|intro\.js|firstrun\.js)(?=\s)[^;&|\n]*\s--session(?=\s|$)/;
 
 /** Far longer than any screen command. */
 const MAX_SCREEN_COMMAND = 4096;
 
 /**
- * Whether a command will ask `hookState`, and so remove the mark it leaves. One
- * that only names such a script must not match: its mark would be left for a
- * later command.
+ * What a command has to do with the screens that ask `hookState`:
+ *
+ * - `runs`: it runs one, which will use up the mark it leaves.
+ * - `names`: it names the script of one, in a form that is not known to run the
+ *   screen, as with `echo`, `cat`, a heredoc or `bash -c`. Only the first mark is
+ *   left for these, so a screen says that it could not check, and gives no score.
  *
  * PreToolUse asks this of every command before it scans it, so the work is
  * bounded by the length limit whatever the command holds.
  */
-export function isScreenCommand(toolName: string, command: unknown): boolean {
-  return (
-    toolName === 'Bash' &&
-    typeof command === 'string' &&
-    command.length <= MAX_SCREEN_COMMAND &&
-    command.includes('--session') &&
-    SCREEN_SCRIPT.test(command)
-  );
+export function screenCommand(toolName: string, command: unknown): 'runs' | 'names' | undefined {
+  if (toolName !== 'Bash' || typeof command !== 'string') return undefined;
+  if (command.length > MAX_SCREEN_COMMAND || !command.includes('--session')) return undefined;
+  if (!SCREEN_SCRIPT.test(command)) return undefined;
+  if (command.includes('<<')) return 'names';
+  const words = command
+    .replace(/\\\r?\n/g, ' ')
+    .replace(/^[ \t]*#[^\n]*$/gm, '')
+    .replace(QUOTED, (text) => SCREEN_FILE.exec(text.slice(1, -1))?.[1] ?? '_')
+    .replace(/(^|\s)#[^\n]*/g, '$1');
+  return !/["']/.test(words) && SCREEN_RUN.test(words) ? 'runs' : 'names';
 }
 
 /** Called by the PreToolUse hook for a screen command. Never throws. */
@@ -77,16 +94,22 @@ export function sessionArg(argv: readonly string[]): string | undefined {
 }
 
 /**
- * - `running`: PreToolUse has just scanned the command that is asking.
+ * - `running`: PreToolUse scanned a screen command of this session in the last
+ *   two minutes, and that mark was not used up yet.
  * - `missing`: it left no mark in this session.
  * - `unknown`: neither can be said. The session is not known, the marks cannot be
- *   read or removed, the hook could not scan, or it ran earlier in this session only.
+ *   read, the hook could not scan, or it saw only earlier commands or ones that
+ *   name a screen.
  */
 export type HookState = 'running' | 'missing' | 'unknown';
 
 /**
- * Uses up the scanned mark: one mark answers for one command. Codex keeps the
- * session id when a session is resumed, and trust can go in between.
+ * Uses up the scanned mark: one mark answers for one screen. Codex keeps the
+ * session id when a session is resumed, and trust can go in between. The skills
+ * run one screen per command; of two in one command the second gets `unknown`.
+ *
+ * A sandbox can let the command read the mark and not remove it. The mark still
+ * counts then, for as long as it is fresh.
  */
 export function hookState(dataDir: string, sessionId: string | undefined): HookState {
   if (sessionId === undefined) return 'unknown';
@@ -94,8 +117,13 @@ export function hookState(dataDir: string, sessionId: string | undefined): HookS
   try {
     const scanned = statSync(mark(SCANNED), { throwIfNoEntry: false });
     if (scanned !== undefined) {
-      unlinkSync(mark(SCANNED));
-      return Date.now() - scanned.mtimeMs < FRESH_MS ? 'running' : 'unknown';
+      if (!scanned.isFile()) return 'unknown';
+      try {
+        unlinkSync(mark(SCANNED));
+      } catch {
+        // Left in place: it goes stale by itself.
+      }
+      return Math.abs(Date.now() - scanned.mtimeMs) < FRESH_MS ? 'running' : 'unknown';
     }
     return statSync(mark(SEEN), { throwIfNoEntry: false }) === undefined ? 'missing' : 'unknown';
   } catch {
@@ -110,7 +138,7 @@ export function hookNotice(state: HookState): string | undefined {
       return undefined;
     case 'missing':
       return [
-        '! The hooks of aka-codex have not run in this Codex session, so it checks nothing here.',
+        "! Codex did not run aka-codex's PreToolUse hook for this command, so commands may go unchecked here.",
         '',
         '  1. Type /hooks in Codex, review the hooks of aka-codex and trust them.',
         '  2. Start a new Codex session.',
@@ -120,7 +148,7 @@ export function hookNotice(state: HookState): string | undefined {
       ].join('\n');
     case 'unknown':
       return [
-        '! Could not check whether the hooks of aka-codex have run in this Codex session.',
+        "! Could not check whether Codex runs aka-codex's PreToolUse hook in this session.",
         '',
         '  Type /hooks in Codex to see whether they are trusted.',
       ].join('\n');

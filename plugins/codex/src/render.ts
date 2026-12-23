@@ -472,7 +472,9 @@ export function renderFirstRun(s: FirstRunSummary, registry: readonly string[]):
       : undefined;
   const stats =
     s.findings === 0
-      ? "Nothing needs your attention — you're starting clean."
+      ? notice === undefined
+        ? "Nothing needs your attention — you're starting clean."
+        : 'No findings recorded yet.'
       : [warmSummary, statRow].filter((line): line is string => line !== undefined).join('\n');
 
   const trySkills = selectRegisteredSkills(TRY_SKILLS, registry);
@@ -674,8 +676,8 @@ function renderStatusBar(
       `${SHADE.medium}${String(u.medium)} ${SHADE.light}${String(u.low)}`;
     const health = {
       running: `health ${String(s.score)}/100`,
-      missing: 'hooks not running',
-      unknown: 'hooks not checked',
+      missing: 'PreToolUse hook not running',
+      unknown: 'PreToolUse hook not checked',
     }[opts.hooks ?? 'running'];
     return `▸▸ AKA   ${health}   ${unreviewed}   ⚑ ${String(s.openFindings)} open findings`;
   }

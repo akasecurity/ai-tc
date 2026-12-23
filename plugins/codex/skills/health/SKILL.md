@@ -20,9 +20,10 @@ This reads the local store at `~/.aka/data/aka.db` (detection activity, action
 breakdown, category coverage, last 7 days). It is read-only. If the store is
 empty, the script says so — relay that as-is.
 
-If the output says "The hooks of aka-codex have not run in this Codex session",
-your one sentence of context must repeat that this session is not being checked
-and that the user has to trust the hooks in `/hooks`. If it says "Could not check
-whether the hooks of aka-codex have run in this Codex session", say that instead.
+If the output says "Codex did not run aka-codex's PreToolUse hook for this
+command", your one sentence of context must repeat that commands may go unchecked
+in this session and that the user has to trust the hooks in `/hooks`. If it says
+"Could not check whether Codex runs aka-codex's PreToolUse hook in this session",
+say that instead.
 Do not call the setup healthy in either case. Only the user can trust hooks; do
 not try to do it for them.

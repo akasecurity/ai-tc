@@ -33,9 +33,12 @@ describe('skills that report on hooks pass the Codex session id', () => {
   it.each(['health', 'setup'])('%s quotes the notices as they are printed', (name) => {
     const text = skill(name).replace(/\s+/g, ' ');
     for (const state of ['missing', 'unknown'] as const) {
-      const first = hookNotice(state)?.split('\n')[0]?.replace(/^! /, '');
-      expect(first).toContain('aka-codex');
-      expect(text).toContain(first?.split(/ session\b/)[0]);
+      const first = hookNotice(state)
+        ?.split('\n')[0]
+        ?.replace(/^! /, '')
+        .split(/, so |\.$/)[0];
+      expect(first).toContain("aka-codex's PreToolUse hook");
+      expect(text).toContain(first);
     }
   });
 

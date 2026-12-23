@@ -334,12 +334,16 @@ describe('aka update — what is left to do afterwards', () => {
   it('codex: names Codex, and says changed hooks need trusting again', async () => {
     seams.report = { statuses: [cliRow(), behind('codex', 'Codex CLI')], availablePlugins: [] };
 
-    const { out } = await update(['--yes']);
+    const { out, err, code } = await update(['--yes']);
 
+    expect(code).toBe(0);
+    expect(err).toBe('');
     expect(seams.pluginApplied).toEqual(['codex']);
-    expect(out).toContain('Restart Codex CLI to load');
+    expect(out).toContain(
+      '↻ Restart Codex CLI to load the updated plugin(s).\n' +
+        '  ! If the update changed a hook, it stays off until you trust it again: type /hooks in Codex.\n',
+    );
     expect(out).not.toContain('Restart Claude Code');
-    expect(out).toContain('until you trust it again: type /hooks in Codex');
   });
 
   it('claude-code: names Claude Code only', async () => {
@@ -348,18 +352,23 @@ describe('aka update — what is left to do afterwards', () => {
       availablePlugins: [],
     };
 
-    const { out } = await update(['--yes']);
+    const { out, err, code } = await update(['--yes']);
 
+    expect(code).toBe(0);
+    expect(err).toBe('');
     expect(out).toContain('Restart Claude Code to load the updated plugin(s).');
     expect(out).not.toContain('/hooks');
   });
 
   it('names only the host whose update went through', async () => {
     seams.report = { statuses: [cliRow(), behind('codex', 'Codex CLI')], availablePlugins: [] };
-    seams.pluginResult = { ok: false, output: '' };
+    seams.pluginResult = { ok: false, output: 'codex refused' };
 
-    const { out } = await update(['--yes']);
+    const { out, err, code } = await update(['--yes']);
 
+    expect(code).toBe(1);
+    expect(err).toBe('  codex refused\n');
+    expect(out).toContain('✗ Codex CLI update failed.');
     expect(out).not.toContain('Restart');
     expect(out).not.toContain('/hooks');
   });

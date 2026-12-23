@@ -1,0 +1,120 @@
+import { mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { SOURCE_TOOL } from '@akasecurity/schema';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { removeTree } from '../../../../test/helpers/remove-tree.ts';
+import { isBareCommandUnsupported } from '../../src/bare-command.ts';
+import { handoffFilePath, writeHandoffFile } from '../../src/handoff/file.ts';
+import { handoffPrompt, planHandoffLaunch } from '../../src/handoff/launch.ts';
+
+const FILE = '/home/dev/.aka/data/handoff/claude-code-session-1.md';
+const REPO = '/work/payments';
+const prompt = handoffPrompt(FILE);
+
+describe('handoffPrompt', () => {
+  it('is one line that names the handoff file', () => {
+    expect(prompt).toContain(FILE);
+    expect(prompt).not.toContain('\n');
+  });
+});
+
+describe('planHandoffLaunch', () => {
+  const posix = { platform: 'linux' as const };
+
+  it.each([
+    [SOURCE_TOOL.ClaudeCode, 'claude', [prompt]],
+    [SOURCE_TOOL.Codex, 'codex', [prompt]],
+    [SOURCE_TOOL.Cursor, 'agent', [prompt]],
+    [SOURCE_TOOL.Copilot, 'copilot', ['-i', prompt]],
+    [SOURCE_TOOL.Antigravity, 'agy', ['-i', prompt]],
+  ] as const)('starts %s in the repository with the prompt', (target, file, args) => {
+    const plan = planHandoffLaunch(target, FILE, REPO, posix);
+    expect(plan.file).toBe(file);
+    expect(plan.args).toEqual(args);
+    expect(plan.options).toEqual({ cwd: REPO });
+  });
+
+  it('never puts the handoff document itself on the command line', () => {
+    const plan = planHandoffLaunch(SOURCE_TOOL.Codex, FILE, REPO, posix);
+    expect(plan.args.join(' ').length).toBeLessThan(400);
+  });
+
+  const WIN_REPO = 'C:\\work\\payments';
+  const WIN_FILE = 'C:\\Users\\dev\\.aka\\data\\handoff\\claude-code-s.md';
+  const windows = (resolved: string | undefined) => ({
+    platform: 'win32' as const,
+    home: 'C:\\Users\\dev',
+    resolve: () => resolved,
+  });
+
+  it('on Windows runs a real executable by its resolved path, in the repository', () => {
+    const exe = 'C:\\Users\\dev\\bin\\codex.exe';
+    const plan = planHandoffLaunch(SOURCE_TOOL.Codex, WIN_FILE, WIN_REPO, windows(exe));
+    expect(plan.file).toBe(exe);
+    expect(plan.args).toEqual([handoffPrompt(WIN_FILE)]);
+    expect(plan.options).toEqual({ cwd: WIN_REPO });
+  });
+
+  it('on Windows runs a batch shim by its resolved path, so the repository is never searched', () => {
+    const shim = 'C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd';
+    const plan = planHandoffLaunch(SOURCE_TOOL.Codex, WIN_FILE, WIN_REPO, windows(shim));
+    expect(plan.args).toEqual([]);
+    expect(plan.options).toEqual({ shell: true, cwd: WIN_REPO });
+    expect(plan.file.startsWith(`"${shim}" "`)).toBe(true);
+  });
+
+  it('on Windows refuses a command that resolves to nothing rather than search the repository', () => {
+    let thrown: unknown;
+    try {
+      planHandoffLaunch(SOURCE_TOOL.Codex, WIN_FILE, WIN_REPO, windows(undefined));
+    } catch (err) {
+      thrown = err;
+    }
+    expect(isBareCommandUnsupported(thrown)).toBe(true);
+  });
+
+  it('on Windows refuses a shim whose prompt cannot cross cmd.exe', () => {
+    const shim = 'C:\\Users\\dev\\AppData\\Roaming\\npm\\codex.cmd';
+    const hazardous = 'C:\\Users\\100%dev\\.aka\\data\\handoff\\s.md';
+    let thrown: unknown;
+    try {
+      planHandoffLaunch(SOURCE_TOOL.Codex, hazardous, WIN_REPO, windows(shim));
+    } catch (err) {
+      thrown = err;
+    }
+    expect(isBareCommandUnsupported(thrown)).toBe(true);
+  });
+});
+
+describe('the handoff file', () => {
+  let dir: string | undefined;
+  afterEach(() => {
+    if (dir !== undefined) removeTree(dir);
+    dir = undefined;
+  });
+
+  it('lives under the data directory, named for the source agent and session', () => {
+    expect(handoffFilePath('/home/dev/.aka/data', SOURCE_TOOL.ClaudeCode, 'session-1')).toBe(
+      join('/home/dev/.aka/data', 'handoff', 'claude-code-session-1.md'),
+    );
+  });
+
+  it('cannot be steered out of its directory by a session id', () => {
+    const path = handoffFilePath('/d', SOURCE_TOOL.Codex, '../../etc/passwd');
+    expect(path.startsWith(join('/d', 'handoff'))).toBe(true);
+    expect(path).not.toContain('..');
+  });
+
+  it.skipIf(process.platform === 'win32')('is written readable by its owner only', () => {
+    dir = mkdtempSync(join(tmpdir(), 'aka-handoff-'));
+    const path = handoffFilePath(dir, SOURCE_TOOL.ClaudeCode, 'session-1');
+    writeHandoffFile(path, 'first');
+    writeHandoffFile(path, 'second');
+    expect(readFileSync(path, 'utf8')).toBe('second');
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(statSync(join(dir, 'handoff')).mode & 0o777).toBe(0o700);
+  });
+});

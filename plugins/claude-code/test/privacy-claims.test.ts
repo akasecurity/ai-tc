@@ -884,6 +884,16 @@ const EGRESS_PATHS = [
     carriesUserData: true,
     inBundle: /CLAUDE_CODE_SKIP_PROMPT_HISTORY/,
   },
+  // A spawn of another vendor's agent, started by `aka handoff`, which reads the
+  // handoff file and sends it to its own model provider. The CLI's, so this
+  // package's bundle has nothing to hold it to.
+  {
+    name: 'handoff',
+    marker: /aka handoff/,
+    childProcess: true,
+    carriesUserData: true,
+    inBundle: undefined,
+  },
   // The first and only path the source itself opens a connection on. Its
   // `childProcess: false` is what makes the sub-count below mean something:
   // every other row is a spawn, and the footnote has to keep saying so.
@@ -1092,10 +1102,39 @@ describe('README.md aka-<name> dispatch disclosure', () => {
           'only one that does. Scope the claim (e.g. "the only one of those four") or say which.',
       ).not.toMatch(/the only path that carries your data/i);
     }
-    // And the scoped form has to name the right subset: the data-carrying paths
-    // that are child processes, which is what "those N" refers to.
-    const spawnedTotal = EGRESS_PATHS.filter((p) => p.childProcess).length;
-    expect(footnote).toMatch(new RegExp(`only one of those ${countWord(spawnedTotal)}`, 'i'));
+    // And the scoped form has to count the right subset: the data-carrying paths
+    // among the child processes, which is what "those N" refers to. One is
+    // stated as an exclusive; more than one is stated as a count.
+    const spawned = EGRESS_PATHS.filter((p) => p.childProcess);
+    const carryingSpawned = spawned.filter((p) => p.carriesUserData).length;
+    const those = `those ${countWord(spawned.length)}`;
+    if (carryingSpawned === 1) {
+      expect(footnote).toMatch(new RegExp(`only one of ${those}`, 'i'));
+    } else {
+      expect(footnote).not.toMatch(new RegExp(`only one of ${those}`, 'i'));
+      expect(footnote).toMatch(
+        new RegExp(`${countWord(carryingSpawned)} of ${those} carry your data`, 'i'),
+      );
+    }
+  });
+
+  /**
+   * The handoff carries the user's content to another vendor's model, so the
+   * footnote owes what crosses, what is masked and what is not, and how to
+   * stop short of sending. It also bounds what the judge may be called: the
+   * only path that sends a RAW value to a model, not the only path to one.
+   */
+  it('says what the handoff carries, to whom, and how to start nothing', () => {
+    expect(footnote).toMatch(/sends it to its own model provider/i);
+    expect(footnote).toMatch(/most recent ones/i);
+    expect(footnote).toMatch(/last replies/i);
+    expect(footnote).toMatch(/git status --short/);
+    expect(footnote).toMatch(/bundled detection rules find masked/i);
+    expect(footnote).toMatch(/everything else as it was written/i);
+    expect(footnote).toMatch(/aka handoff --print/);
+    expect(footnote).toMatch(/runs only when you type it/i);
+    expect(footnote).not.toMatch(/the only path anywhere that sends it to a model/i);
+    expect(footnote).toMatch(/only path anywhere that sends a raw, unmasked value to a model/i);
   });
 
   it('says the attached path is opt-in, and names where its client lives', () => {

@@ -20,6 +20,7 @@
 import { readFileSync } from 'node:fs';
 
 import { gatherReport } from '@akasecurity/local-ops';
+import { HANDOFF_AGENTS } from '@akasecurity/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 
 import { COMMAND_SPECS, GLOBAL_FLAGS } from '../src/command-manifest.ts';
@@ -137,6 +138,9 @@ const UPDATE_OPT_OUTS = GLOBAL_FLAGS.filter((flag) => flag.includes('update'));
 const CLI_EGRESS_PATHS = [
   { name: 'update notice', marker: /npm view/, childProcess: true },
   { name: 'package-manager shell-outs', marker: /aka plugins install/, childProcess: true },
+  // A spawn of another vendor's agent, which then reads the handoff file and
+  // sends it to its own model provider.
+  { name: 'handoff', marker: /aka handoff/, childProcess: true },
   // One of the two paths where this CLI's own source opens a connection. Their
   // `childProcess: false` is what gives the sub-count below meaning.
   { name: 'attached control plane', marker: /aka attach/, childProcess: false },
@@ -381,6 +385,36 @@ describe('cli/README.md CLI-owned egress disclosure', () => {
 
   it('disclaims knowledge of what the dispatched program does', () => {
     expect(footnote).toMatch(/does not bundle, pin or verify it/i);
+  });
+
+  /**
+   * The handoff is the one child process on this page that carries the user's
+   * content, so naming it is not enough. The footnote owes what crosses, to
+   * whom, what is masked and what is not, and how to stop short of sending.
+   */
+  it('says what the handoff carries, to whom, and how to start nothing', () => {
+    expect(footnote).toMatch(/sends it to its own model provider/i);
+    expect(footnote).toMatch(/one child process here that carries your content/i);
+    expect(footnote).toMatch(/most recent ones/i);
+    expect(footnote).toMatch(/last replies/i);
+    expect(footnote).toMatch(/git status --short/);
+    expect(footnote).toMatch(/bundled detection rules find masked/i);
+    // The boundary of the masking, stated rather than implied.
+    expect(footnote).toMatch(/everything else as it was written/i);
+    expect(footnote).toMatch(/aka handoff --print/);
+    expect(footnote).toMatch(/runs only when you type it/i);
+  });
+
+  // The command each target is started with, from the table the launcher reads.
+  it.each(Object.values(HANDOFF_AGENTS))('names the $command command it can start', (agent) => {
+    expect(footnote).toContain(`\`${agent.command}\``);
+  });
+
+  // The handoff sends masked text to a model, so the judge may be called the
+  // only path to a model only for what it alone sends: the raw value.
+  it('does not call the judge the only path that sends data to a model', () => {
+    expect(footnote).not.toMatch(/the one path that sends your data to a model/i);
+    expect(footnote).toMatch(/the one path that sends a raw, unmasked finding to a model/i);
   });
 
   /**

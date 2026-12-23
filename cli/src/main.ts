@@ -14,6 +14,7 @@ import { runEnroll, runUnenroll } from './commands/enroll.ts';
 import { runException } from './commands/exception.ts';
 import { hostChildScript, runExtension, runNativeHost } from './commands/extension.ts';
 import { runFindings } from './commands/findings.ts';
+import { runHandoff } from './commands/handoff.ts';
 import { runInit } from './commands/init.ts';
 import { runPlugins } from './commands/plugins.ts';
 import { runPrune } from './commands/prune.ts';
@@ -59,6 +60,7 @@ const COMMANDS: Record<string, (argv: string[]) => void | Promise<void>> = {
     await runUnenroll(argv);
   },
   findings: (argv) => runFindings(argv),
+  handoff: (argv) => runHandoff(argv),
   prune: (argv) => {
     runPrune(argv);
   },

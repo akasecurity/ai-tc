@@ -1,0 +1,47 @@
+import { spawnSync } from 'node:child_process';
+
+import type { BareCommandDeps } from '../bare-command.ts';
+import { planBareCommand } from '../bare-command.ts';
+import type { HandoffGitState } from './document.ts';
+
+// How long one git command may take before its answer is given up on.
+const GIT_TIMEOUT_MS = 10_000;
+
+// The standard output of `git -C <dir> <args>`, or `undefined` when git could
+// not be run, failed, or timed out. The directory rides `-C`, so the spawn
+// itself never depends on the caller's working directory.
+function git(dir: string, args: readonly string[], deps: BareCommandDeps): string | undefined {
+  try {
+    const plan = planBareCommand('git', ['-C', dir, ...args], deps);
+    const result = spawnSync(plan.file, [...plan.args], {
+      encoding: 'utf8',
+      timeout: GIT_TIMEOUT_MS,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      ...plan.options,
+    });
+    return result.status === 0 && typeof result.stdout === 'string' ? result.stdout : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The root of the git checkout `dir` is in, or `undefined` when it is in none. */
+export function gitTopLevel(dir: string, deps: BareCommandDeps = {}): string | undefined {
+  const root = git(dir, ['rev-parse', '--show-toplevel'], deps)?.trim();
+  return root === undefined || root === '' ? undefined : root;
+}
+
+/**
+ * `git status --short` and `git diff --stat` for the checkout `dir` is in, or
+ * `undefined` when either could not be read.
+ */
+export function readHandoffGitState(
+  dir: string,
+  deps: BareCommandDeps = {},
+): HandoffGitState | undefined {
+  const status = git(dir, ['status', '--short'], deps);
+  const diffStat = git(dir, ['diff', '--stat'], deps);
+  if (status === undefined || diffStat === undefined) return undefined;
+  return { status, diffStat };
+}

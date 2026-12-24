@@ -86,6 +86,19 @@ describe('what the skills say about the notice', () => {
     expect(store).toBeLessThan(text.indexOf('I could not confirm that Antigravity runs'));
   });
 
+  // A write can fail on a damaged store, so no scripted close may claim it on its own.
+  it('neither close that names the settings calls them saved without a write', () => {
+    const text = flat('setup/references/finish.md');
+    expect(text).not.toMatch(/close with:? "Your settings are saved/i);
+    for (const rest of [
+      'I could not read my records just now',
+      'I could not confirm that Antigravity runs the aka-antigravity hooks',
+    ]) {
+      const at = text.indexOf(rest);
+      expect(text.slice(at, at + 300)).toContain('"Your settings were not saved." if none did');
+    }
+  });
+
   it('health does not call an empty store fine', () => {
     expect(read('health/SKILL.md')).not.toContain('nothing is wrong');
   });

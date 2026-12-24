@@ -39,6 +39,16 @@ function configFor(dataDir: string): PluginConfig {
   };
 }
 
+// An untyped caller can leave the options out; the types rule that out here.
+describe('openGateway without its options', () => {
+  it('answers with the error rather than throwing', () => {
+    const open = openGateway as unknown as (config: PluginConfig) => ReturnType<typeof openGateway>;
+    const result = open(configFor(join(tmpdir(), 'aka-never-opened')));
+    expect(result.gateway).toBeNull();
+    expect('error' in result && result.error).toBeInstanceOf(TypeError);
+  });
+});
+
 describe('the store-health seam', () => {
   const sharedNames = Object.keys(shared.storeHealth).sort();
   const exported = seam as Record<string, unknown>;

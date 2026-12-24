@@ -14,6 +14,7 @@ import {
   parseSurfacedCount,
   runFirstRun,
   runFirstRunFailOpen,
+  storeUnavailable,
 } from '../src/firstrun-core.ts';
 import { readPostureBlock } from '../src/posture.ts';
 import { readFrameJsonBlock } from '../src/setup-frame-json.ts';
@@ -131,6 +132,7 @@ describe('runFirstRun — emits the handoff-offer payload alongside the card', (
     const out: string[] = [];
     try {
       await runFirstRun({
+        hooks: 'running',
         argv,
         gateway,
         readPosture: () => readPostureBlock(() => openLocalDatabase(cfg.dataDir)),
@@ -227,6 +229,7 @@ describe('runFirstRun — emits the handoff-offer payload alongside the card', (
     const out: string[] = [];
     try {
       await runFirstRun({
+        hooks: 'running',
         argv: [],
         gateway,
         readPosture: () => readPostureBlock(() => openLocalDatabase(cfg.dataDir)),
@@ -257,6 +260,7 @@ describe('runFirstRun — emits the handoff-offer payload alongside the card', (
     const out: string[] = [];
     try {
       await runFirstRun({
+        hooks: 'running',
         argv: ['--surfaced', '2'],
         gateway,
         // The posture opener throws (unopenable store). It degrades identically
@@ -321,6 +325,7 @@ describe('runFirstRun — emits the handoff-offer payload alongside the card', (
       // trace (card number === store number), not a hardcoded expectation.
       summaryFindings = (await gateway.healthSummary()).findings;
       await runFirstRun({
+        hooks: 'running',
         argv: [],
         gateway,
         readPosture: () => readPostureBlock(() => openLocalDatabase(cfg.dataDir)),
@@ -395,4 +400,8 @@ describe('runFirstRunFailOpen — degrades to the store-unavailable note on a st
     );
     expect(surface.status).not.toContain("I couldn't check my records just now");
   });
+});
+
+it('the store note does not take the hooks to be running when no state is given', () => {
+  expect(storeUnavailable()).toContain('Could not check whether Codex runs');
 });

@@ -115,16 +115,19 @@ only if a write on this run printed its `✓ Set all` line:
 `onboard.js --posture`. If none did, say instead that they were not saved.
 
 If the summary said "I couldn't check my records just now", whatever it says
-about the PreToolUse hook, close with: "Your settings are saved. I could not read
-my records just now; run the aka-health skill later."
+about the PreToolUse hook, close with "I could not read my records just now; run
+the aka-health skill later." Begin it with "Your settings are saved." if a write
+on this run printed its `✓ Set all` line, and with "Your settings were not
+saved." if none did.
 
 If the summary said "You're all set", end with one warm close: "That's it — I'm
 watching out for Antigravity going forward."
 
-Otherwise do not say that Antigravity is being watched. Close with: "Your
-settings are saved. I could not confirm that Antigravity runs the aka-antigravity
-hooks — they check nothing while it does not. The summary above says what to look
-at."
+Otherwise do not say that Antigravity is being watched. Close with "I could not
+confirm that Antigravity runs the aka-antigravity hooks — they check nothing while
+it does not. The summary above says what to look at." Begin it with "Your
+settings are saved." if a write on this run printed its `✓ Set all` line, and
+with "Your settings were not saved." if none did.
 
 Before you finish, confirm every AKA_SHOW region on the path you took was
 relayed to the user. If you summarized one instead of pasting it, paste it now.

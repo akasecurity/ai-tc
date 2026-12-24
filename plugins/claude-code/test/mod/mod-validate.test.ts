@@ -7,12 +7,12 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 import { planBareCommand } from '@akasecurity/plugin-sdk/bare-command';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { removeTree } from '../../../../test/helpers/remove-tree.ts';
 // @ts-expect-error build/engine.mjs is plain JavaScript
@@ -48,7 +48,7 @@ function claude(home: string, args: string[]): { status: number | null; output: 
 }
 
 // Whether the CLI on PATH is new enough, and what it said. Its folder is gone
-// when this returns: a skipped file runs no hook that could remove it.
+// when this returns.
 function probeCli(): { canTypeCheck: boolean; said: string } {
   const home = mkdtempSync(join(tmpdir(), 'aka-mod-validate-'));
   try {
@@ -65,14 +65,16 @@ function probeCli(): { canTypeCheck: boolean; said: string } {
   }
 }
 
-const cli = probeCli();
-
-describe.skipIf(!cli.canTypeCheck && !REQUIRED)('claude plugin validate --strict', () => {
-  let scratch: string;
+describe('claude plugin validate --strict', () => {
+  // Probed once the suite runs, so collecting the tests starts no process.
+  let cli: ReturnType<typeof probeCli>;
+  let scratch: string | undefined;
   let plugin: string;
   let home: string;
 
   beforeAll(async () => {
+    cli = probeCli();
+    if (!cli.canTypeCheck && !REQUIRED) return;
     scratch = mkdtempSync(join(tmpdir(), 'aka-mod-validate-'));
     plugin = join(scratch, 'plugin');
     home = join(scratch, 'home');
@@ -86,8 +88,12 @@ describe.skipIf(!cli.canTypeCheck && !REQUIRED)('claude plugin validate --strict
     });
   }, TIMEOUT_MS);
 
+  beforeEach((context) => {
+    context.skip(!cli.canTypeCheck && !REQUIRED);
+  });
+
   afterAll(() => {
-    removeTree(scratch);
+    if (scratch !== undefined) removeTree(scratch);
   });
 
   it('runs on a CLI new enough to type-check', () => {
@@ -108,7 +114,7 @@ describe.skipIf(!cli.canTypeCheck && !REQUIRED)('claude plugin validate --strict
     'fails when the engine has no declarations',
     () => {
       const declarations = join(plugin, 'hooks', 'engine.d.ts');
-      const kept = join(scratch, 'engine.d.ts');
+      const kept = join(dirname(plugin), 'engine.d.ts');
       copyFileSync(declarations, kept);
       rmSync(declarations);
       try {

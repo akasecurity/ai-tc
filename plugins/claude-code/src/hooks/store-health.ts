@@ -46,9 +46,10 @@ export {
  */
 export function openGateway(
   config: PluginConfig,
-  { readWhileLocked }: { readWhileLocked: boolean },
+  options: { readWhileLocked: boolean },
 ): GatewayOpen {
   try {
+    const { readWhileLocked } = options;
     if (reuseGateway) return { gateway: heldGatewayFor(config) };
     const gateway = resolveDataGateway(config, { readWhileLocked });
     openedGateways?.push(gateway);

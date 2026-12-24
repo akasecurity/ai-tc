@@ -13,11 +13,13 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 
+import { SQLITE_MIGRATIONS } from '@akasecurity/schema';
 import { describe, expect, it, vi } from 'vitest';
 
 import { openLocalDatabase } from '../../src/database.ts';
 import { sourceProjectId } from '../../src/ids.ts';
 import { failOpenTransaction } from '../../src/internal/transactions.ts';
+import { LEGACY_BACKFILL_MAX_ROWS_PER_CALL } from '../../src/migrations.ts';
 import { SqlitePoliciesRepository } from '../../src/repositories/policies.ts';
 import { captureEvent, captureFinding } from '../helpers/capture-fixtures.ts';
 import { errorFrom } from '../helpers/errors.ts';
@@ -299,6 +301,43 @@ describe('opening a store for reading while its write lock is held', () => {
 
     store.open().close();
     expect(seeds()).toEqual(seeded);
+  });
+
+  it('leaves the copy of legacy history to the next open', () => {
+    // A store from before the copy existed, holding one row more than an open copies.
+    const raw = store.openRaw();
+    raw.exec('PRAGMA synchronous = OFF');
+    for (const migration of SQLITE_MIGRATIONS) {
+      if (migration.tag === '0013_legacy_history_backfill_support') continue;
+      if (migration.tag === '0014_drop_legacy_events_findings') continue;
+      raw.exec(migration.sql);
+    }
+    const insert = raw.prepare(
+      `INSERT INTO events (id, source_tool, kind, occurred_at, content_hash, content)
+       VALUES (?, 'claude-code', 'prompt', ?, 'h', 'c')`,
+    );
+    raw.exec('BEGIN');
+    for (let i = 0; i <= LEGACY_BACKFILL_MAX_ROWS_PER_CALL; i += 1)
+      insert.run(`ev-${String(i)}`, i);
+    raw.exec('COMMIT');
+    store.open().close();
+    const copied = () => ({
+      legacy: raw.prepare('SELECT count(*) AS n FROM events').get(),
+      watermark: raw
+        .prepare("SELECT last_rowid AS r FROM legacy_copy_watermark WHERE source = 'events'")
+        .get(),
+    });
+    const before = copied();
+    expect(before).toEqual({
+      legacy: { n: LEGACY_BACKFILL_MAX_ROWS_PER_CALL + 1 },
+      watermark: { r: LEGACY_BACKFILL_MAX_ROWS_PER_CALL },
+    });
+
+    openPastLock();
+    expect(copied()).toEqual(before);
+
+    store.open().close();
+    expect(copied().watermark).toEqual({ r: LEGACY_BACKFILL_MAX_ROWS_PER_CALL + 1 });
   });
 
   it('still fails when the open has something to write', () => {

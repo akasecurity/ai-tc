@@ -710,6 +710,26 @@ describe('runJudge', () => {
       expect(existsSync(created)).toBe(false);
     });
 
+    it('leaves a new conversation with the run marker alone when the reported one is stored', () => {
+      const home = tempHome();
+      let reported = '';
+      let other = '';
+      runJudge([hit], {
+        // Both hold the run's prompt, so only the reported id tells them apart.
+        spawn: (_argv, _env, stdin) => {
+          reported = seedConversation(home, 'conv-judge');
+          writeFileSync(join(reported, 'transcript.jsonl'), stdin);
+          other = seedConversation(home, 'conv-other');
+          writeFileSync(join(other, 'transcript.jsonl'), stdin);
+          return streamJson(VERDICT_FENCE);
+        },
+        loadRubric: () => 'RUBRIC',
+        home,
+      });
+      expect(existsSync(reported)).toBe(false);
+      expect(existsSync(other)).toBe(true);
+    });
+
     it('leaves an AMBIGUOUS new conversation alone rather than risk deleting the user’s', () => {
       // Two conversations appear during the run: the judge's and one the user
       // started concurrently in another terminal. Nothing here can tell them

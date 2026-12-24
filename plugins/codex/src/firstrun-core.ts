@@ -145,7 +145,7 @@ export async function runFirstRun(deps: FirstRunDeps): Promise<void> {
 
 // What stands in for the card when the store cannot be read. The hooks are looked
 // up without the store, so their notice still holds.
-export function storeUnavailable(hooks: HookState = 'running'): string {
+export function storeUnavailable(hooks: HookState = 'unknown'): string {
   const notice = hookNotice(hooks);
   return notice === undefined
     ? STORE_UNAVAILABLE_NOTE

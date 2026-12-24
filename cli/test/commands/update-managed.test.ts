@@ -404,6 +404,11 @@ describe('aka update — what is left to do afterwards', () => {
 // never starts it.
 describe('commands that only report do not ask Codex about its hooks', () => {
   it('aka status', async () => {
+    // A Codex row to find, so a call made only when one is reported is caught too.
+    seams.report = {
+      statuses: [cliRow(), cliRow({ id: 'codex', name: 'Codex CLI', kind: 'plugin' })],
+      availablePlugins: [],
+    };
     const { out } = await capture(() =>
       runStatus([], { base: home, managedSettings: null, codexHome: join(home, 'codex') }),
     );

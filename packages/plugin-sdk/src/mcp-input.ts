@@ -141,7 +141,7 @@ const MCP_KEYS_PATH_SEGMENT = '<mcp-object-keys>';
  */
 export function mcpInputFields(toolInput: Record<string, unknown>): McpInputField[] {
   const fields: McpInputField[] = [];
-  // One entry per object visited, each holding that object's own string
+  // One entry per object with usable keys, each holding that object's own string
   // keys in encounter order — never merged with another object's.
   const groups: string[][] = [];
   let remaining = MCP_MAX_TOTAL_CHARS;
@@ -187,7 +187,7 @@ export function mcpInputFields(toolInput: Record<string, unknown>): McpInputFiel
         const keys = entries
           .map(([key]) => key)
           .filter((key) => key !== '' && key.length <= MCP_MAX_LEAF_CHARS);
-        groups.push(keys);
+        if (keys.length > 0) groups.push(keys);
         for (const key of keys) keyChars += key.length;
       }
       for (const [key, value] of entries) walk(value, [...path, key], depth + 1);

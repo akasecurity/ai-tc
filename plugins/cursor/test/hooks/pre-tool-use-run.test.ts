@@ -13,11 +13,16 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 
-import { LARGE_INPUT_THRESHOLD_CHARS } from '@akasecurity/plugin-sdk';
+import { openLocalDatabase } from '@akasecurity/persistence';
+import { LARGE_INPUT_THRESHOLD_CHARS, ruleProbeKey } from '@akasecurity/plugin-sdk';
 import { POINTER_TOKEN_ANCHORED } from '@akasecurity/schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CUSTOM_PACK, CUSTOM_VALUE } from '../../../../test/helpers/custom-pack.ts';
+import {
+  CUSTOM_PACK,
+  CUSTOM_VALUE,
+  trustCustomRule,
+} from '../../../../test/helpers/custom-pack.ts';
 import { tooLargeToScanMessage } from '../../src/exception-guidance.ts';
 import { denyPointerMessage } from '../../src/hooks/pre-tool-use-decision.ts';
 import { runPreToolUse } from '../../src/hooks/pre-tool-use-run.ts';
@@ -315,6 +320,12 @@ describe('runPreToolUse without the scan worker', () => {
     expect(counted).toEqual(['rules-skipped']);
 
     // The control: with its worker the rule finds the value, and nothing is counted.
+    const vetted = openLocalDatabase(join(store.akaHome, 'data'));
+    try {
+      trustCustomRule(vetted, ruleProbeKey);
+    } finally {
+      vetted.close();
+    }
     expect(await drive()).toBeDefined();
     expect(store.findingRules()).toEqual([CUSTOM_PACK.rules[0]?.id]);
     expect(counted).toEqual(['rules-skipped']);

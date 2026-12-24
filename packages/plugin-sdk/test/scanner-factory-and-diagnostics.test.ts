@@ -1009,7 +1009,7 @@ describe('ranWithoutRules', () => {
     expect(skipped).toEqual([PULLED.id]);
   });
 
-  it('is false for a rule that was quarantined, whose verdict is stored', async () => {
+  it('is false for a rule that this pass quarantined', async () => {
     const { factory } = scriptedFactory({
       probe: { status: 'ok', verdict: 'over-budget', worstMs: 900, corroboratedMs: 900 },
     });
@@ -1017,6 +1017,18 @@ describe('ranWithoutRules', () => {
     const seen = await skips(gateway, { isolatedScanner: factory });
     expect(seen).toEqual({ skipped: false, actions: ['log'] });
     expect([...gateway.verdicts.values()].map((v) => v.verdict)).toEqual(['quarantined']);
+  });
+
+  it('is false for a rule that was quarantined before, whose verdict is stored', async () => {
+    const { factory } = scriptedFactory();
+    const stored = new Map<string, RuleProbeVerdictEntry>([
+      [ruleProbeKey(PULLED) ?? '', { verdict: 'quarantined', worstProbeMs: 12 }],
+    ]);
+    const seen = await skips(fakeGateway(bundle([PULLED]), stored), {
+      isolatedScanner: factory,
+      blockRules: BLOCK,
+    });
+    expect(seen).toEqual({ skipped: false, actions: ['log'] });
   });
 
   it('is true when a scan lost its worker', async () => {

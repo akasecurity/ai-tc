@@ -5,9 +5,15 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { openLocalDatabase } from '@akasecurity/persistence';
+import { ruleProbeKey } from '@akasecurity/plugin-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CUSTOM_PACK, CUSTOM_VALUE } from '../../../../test/helpers/custom-pack.ts';
+import {
+  CUSTOM_PACK,
+  CUSTOM_VALUE,
+  trustCustomRule,
+} from '../../../../test/helpers/custom-pack.ts';
 import { runPostToolUse } from '../../src/hooks/post-tool-use-run.ts';
 import { expectNoEchoOf } from '../helpers/no-echo.ts';
 import type { StderrCapture } from '../helpers/stderr-capture.ts';
@@ -107,6 +113,12 @@ describe('runPostToolUse without the scan worker', () => {
     expect(counted).toEqual(['rules-skipped']);
 
     // The control: with its worker the rule finds the value, and nothing is counted.
+    const vetted = openLocalDatabase(join(store.akaHome, 'data'));
+    try {
+      trustCustomRule(vetted, ruleProbeKey);
+    } finally {
+      vetted.close();
+    }
     await drive();
     expect(store.findingRules()).toEqual([CUSTOM_PACK.rules[0]?.id]);
     expect(counted).toEqual(['rules-skipped']);

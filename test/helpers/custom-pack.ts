@@ -21,5 +21,21 @@ export const CUSTOM_PACK = {
   ],
 };
 
+/**
+ * Store a passed time check for the custom rule, for a control that needs the rule
+ * to run with its worker: measuring it there depends on how busy the machine is.
+ */
+export function trustCustomRule(
+  db: {
+    ruleProbeCache: {
+      setVerdict: (ruleKey: string, verdict: 'safe', worstProbeMs: number) => void;
+    };
+  },
+  ruleKey: (rule: (typeof CUSTOM_PACK.rules)[number]) => string | undefined,
+): void {
+  for (const rule of CUSTOM_PACK.rules)
+    db.ruleProbeCache.setVerdict(ruleKey(rule) ?? '', 'safe', 1);
+}
+
 /** A value {@link CUSTOM_PACK}'s rule matches and no bundled rule does. */
 export const CUSTOM_VALUE = 'ZQXJ12345678';

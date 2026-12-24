@@ -28,12 +28,17 @@ import {
   createPluginRuntime,
   LARGE_INPUT_THRESHOLD_CHARS,
   loadConfig,
+  ruleProbeKey,
 } from '@akasecurity/plugin-sdk';
 import type { BuiltinPolicyId } from '@akasecurity/schema';
 import { SOURCE_TOOL } from '@akasecurity/schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CUSTOM_PACK, CUSTOM_VALUE } from '../../../../test/helpers/custom-pack.ts';
+import {
+  CUSTOM_PACK,
+  CUSTOM_VALUE,
+  trustCustomRule,
+} from '../../../../test/helpers/custom-pack.ts';
 import { ISSUED_TWILIO_SID } from '../../../../test/helpers/issued-secret.ts';
 import { removeTrees } from '../../../../test/helpers/remove-tree.ts';
 import {
@@ -471,6 +476,12 @@ describe.each(DIALECTS)('runUserPromptSubmit without the scan worker on the $kin
     expect(counted).toEqual(['rules-skipped']);
 
     // The control: with its worker the rule finds the value, and nothing is counted.
+    const vetted = openLocalDatabase(join(akaHome, 'data'));
+    try {
+      trustCustomRule(vetted, ruleProbeKey);
+    } finally {
+      vetted.close();
+    }
     await drive();
     expect(findingRows().map((r) => r.rule_id)).toEqual([CUSTOM_PACK.rules[0]?.id]);
     expect(counted).toEqual(['rules-skipped']);

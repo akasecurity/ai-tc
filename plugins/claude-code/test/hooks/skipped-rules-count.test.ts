@@ -10,7 +10,11 @@ import { pathToFileURL } from 'node:url';
 
 import { openLocalDatabase } from '@akasecurity/persistence';
 import type * as PluginSdk from '@akasecurity/plugin-sdk';
-import { bundledDetections, readHookFailOpens } from '@akasecurity/plugin-sdk';
+import {
+  bundledDetections,
+  LARGE_INPUT_THRESHOLD_CHARS,
+  readHookFailOpens,
+} from '@akasecurity/plugin-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CUSTOM_PACK, CUSTOM_VALUE } from '../../../../test/helpers/custom-pack.ts';
@@ -20,6 +24,7 @@ import { runPostToolUse } from '../../src/hooks/post-tool-use-run.ts';
 import { runPreToolUse } from '../../src/hooks/pre-tool-use-run.ts';
 import type { HookOutput } from '../../src/hooks/shared.ts';
 import { runUserPromptSubmit } from '../../src/hooks/user-prompt-submit-run.ts';
+import { expectNoEchoOf } from '../helpers/no-echo.ts';
 
 vi.mock('@akasecurity/plugin-sdk', async (importOriginal) => {
   const sdk = await importOriginal<typeof PluginSdk>();
@@ -87,6 +92,12 @@ describe('a call that ran without a custom rule', () => {
     expect(reasons()).toBeNull();
   });
 
+  it('is not counted when it was too large to finish, and says so', async () => {
+    await call([CUSTOM_VALUE, 'x '.repeat(LARGE_INPUT_THRESHOLD_CHARS)], SPENT);
+    expect(JSON.stringify(outputs)).toContain('too large for AKA to scan');
+    expect(reasons()).toBeNull();
+  });
+
   it('is not counted when another rule refused it', async () => {
     await call([CUSTOM_VALUE, ISSUED_TWILIO_SID], IN_TIME);
     expect(JSON.stringify(outputs)).toContain('"permissionDecision":"deny"');
@@ -127,13 +138,13 @@ describe('a result that was scanned without a custom rule', () => {
   it('is counted when a field of it went on, even beside a withheld one', async () => {
     await result(CUSTOM_VALUE, ISSUED_TWILIO_SID);
     expect(JSON.stringify(outputs)).toContain(CUSTOM_VALUE);
-    expect(JSON.stringify(outputs)).not.toContain(ISSUED_TWILIO_SID);
+    expectNoEchoOf(JSON.stringify(outputs), ISSUED_TWILIO_SID);
     expect(reasons()).toEqual({ 'rules-skipped': 1 });
   });
 
   it('is not counted when all of it was withheld', async () => {
     await result(`${CUSTOM_VALUE} ${ISSUED_TWILIO_SID}`, '');
-    expect(JSON.stringify(outputs)).not.toContain(CUSTOM_VALUE);
+    expectNoEchoOf(JSON.stringify(outputs), CUSTOM_VALUE);
     expect(reasons()).toBeNull();
   });
 });

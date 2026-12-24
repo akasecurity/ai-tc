@@ -34,11 +34,16 @@ import {
   bundledDetections,
   LARGE_INPUT_THRESHOLD_CHARS,
   readHookFailOpens,
+  ruleProbeKey,
 } from '@akasecurity/plugin-sdk';
 import type { BuiltinPolicyId } from '@akasecurity/schema';
 import { describe, expect, it } from 'vitest';
 
-import { CUSTOM_PACK, CUSTOM_VALUE } from '../../../../test/helpers/custom-pack.ts';
+import {
+  CUSTOM_PACK,
+  CUSTOM_VALUE,
+  trustCustomRule,
+} from '../../../../test/helpers/custom-pack.ts';
 import { ISSUED_TWILIO_SID } from '../../../../test/helpers/issued-secret.ts';
 import { tooLargeToolText, tooLargeToScanMessage } from '../../src/exception-guidance.ts';
 import { expectNoEchoOf } from '../helpers/no-echo.ts';
@@ -801,6 +806,7 @@ describe('a field too large to scan in time is refused, not passed', () => {
         try {
           db.installedPacks.recordInventory([...bundledDetections(), CUSTOM_PACK]);
           db.installedPacks.setPolicy(CUSTOM_PACK.namespace, CUSTOM_PACK.packId, 'block');
+          if (scriptsDir === undefined) trustCustomRule(db, ruleProbeKey);
         } finally {
           db.close();
         }

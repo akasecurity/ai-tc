@@ -33,11 +33,16 @@ import {
   bundledDetections,
   LARGE_INPUT_THRESHOLD_CHARS,
   readHookFailOpens,
+  ruleProbeKey,
 } from '@akasecurity/plugin-sdk';
 import type { BuiltinPolicyId } from '@akasecurity/schema';
 import { describe, expect, it, vi } from 'vitest';
 
-import { CUSTOM_PACK, CUSTOM_VALUE } from '../../../../test/helpers/custom-pack.ts';
+import {
+  CUSTOM_PACK,
+  CUSTOM_VALUE,
+  trustCustomRule,
+} from '../../../../test/helpers/custom-pack.ts';
 import { ISSUED_TWILIO_SID } from '../../../../test/helpers/issued-secret.ts';
 import { removeTree } from '../../../../test/helpers/remove-tree.ts';
 import { tooLargeToScanMessage } from '../../src/exception-guidance.ts';
@@ -446,16 +451,18 @@ describe('pre-tool-use — a field too large to scan in time is denied, not allo
 // With no worker a custom rule cannot be time-checked, so it is left out and the
 // call goes on. The count is written by a detached process, so it is waited for.
 describe('pre-tool-use — a call that ran without a custom rule is counted', () => {
-  function drive(home: string, scriptsDir?: string): unknown {
+  function drive(home: string, scriptsDir?: string, extra = ''): unknown {
     const db = openLocalDatabase(join(home, '.aka', 'data'));
     try {
       db.installedPacks.recordInventory([...bundledDetections(), CUSTOM_PACK]);
       db.installedPacks.setPolicy(CUSTOM_PACK.namespace, CUSTOM_PACK.packId, 'block');
+      db.installedPacks.setPolicy('aka', 'secrets', 'block');
+      if (scriptsDir === undefined) trustCustomRule(db, ruleProbeKey);
     } finally {
       db.close();
     }
     const input = JSON.stringify({
-      toolCall: { name: 'run_command', args: { CommandLine: `echo ${CUSTOM_VALUE}` } },
+      toolCall: { name: 'run_command', args: { CommandLine: `echo ${CUSTOM_VALUE} ${extra}` } },
       stepIdx: 0,
       conversationId: 'conv-skipped-rule',
       workspacePaths: ['/tmp'],
@@ -481,6 +488,23 @@ describe('pre-tool-use — a call that ran without a custom rule is counted', ()
         },
         { timeout: 15_000, interval: 50 },
       );
+    } finally {
+      removeTree(dir);
+    }
+  }, 30_000);
+
+  it('with no worker, refused by another rule → nothing counted', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aka-agy-refused-rule-'));
+    try {
+      const scriptsDir = join(dir, 'scripts');
+      cpSync(SCRIPTS_DIR, scriptsDir, { recursive: true });
+      rmSync(join(scriptsDir, 'scan-worker.js'));
+      const home = join(dir, 'home');
+      mkdirSync(home);
+      expect(drive(home, scriptsDir, ISSUED_TWILIO_SID)).toMatchObject({ decision: 'deny' });
+      // A count is written by a detached process; this gives a wrong one time to land.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2_000);
+      expect(readHookFailOpens(join(home, '.aka', 'data'))).toBeNull();
     } finally {
       removeTree(dir);
     }

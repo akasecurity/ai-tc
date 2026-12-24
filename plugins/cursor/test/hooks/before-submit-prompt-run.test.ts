@@ -4,10 +4,15 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { LARGE_INPUT_THRESHOLD_CHARS } from '@akasecurity/plugin-sdk';
+import { openLocalDatabase } from '@akasecurity/persistence';
+import { LARGE_INPUT_THRESHOLD_CHARS, ruleProbeKey } from '@akasecurity/plugin-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CUSTOM_PACK, CUSTOM_VALUE } from '../../../../test/helpers/custom-pack.ts';
+import {
+  CUSTOM_PACK,
+  CUSTOM_VALUE,
+  trustCustomRule,
+} from '../../../../test/helpers/custom-pack.ts';
 import { tooLargeToScanMessage } from '../../src/exception-guidance.ts';
 import { runBeforeSubmitPrompt } from '../../src/hooks/before-submit-prompt-run.ts';
 import { expectNoEchoOf } from '../helpers/no-echo.ts';
@@ -116,6 +121,12 @@ describe('runBeforeSubmitPrompt without the scan worker', () => {
     expect(counted).toEqual(['rules-skipped']);
 
     // The control: with its worker the rule finds the value, and nothing is counted.
+    const vetted = openLocalDatabase(join(store.akaHome, 'data'));
+    try {
+      trustCustomRule(vetted, ruleProbeKey);
+    } finally {
+      vetted.close();
+    }
     expect(await drive()).toBeDefined();
     expect(store.findingRules()).toEqual([CUSTOM_PACK.rules[0]?.id]);
     expect(counted).toEqual(['rules-skipped']);

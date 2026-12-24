@@ -49,11 +49,13 @@ write. Do the following in order:
    node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/onboard.js" --posture '<changed-packs-json>'
    ```
 
-   Each write prints only `✓ Set all K detection categories` (the `--floor`
-   write appends ` — safe defaults`) — which is the honest confirmation here,
-   because nothing was scanned or suppressed. Show the `--floor` line to the
-   user. The `--posture` line counts only the changed packs, so do not show it:
-   name those packs and their new levels instead. If the `--posture` write
+   Each write prints `✓ Set all K detection categories` (the `--floor`
+   write appends ` — safe defaults`), and under it a line starting with `!` when
+   a detection pack stays at a lower level of its own. That is the honest
+   confirmation here, because nothing was scanned or suppressed. Show the
+   `--floor` line to the user. The `--posture` line counts only the changed packs,
+   so do not show it: name those packs and their new levels instead. Show a line
+   starting with `!` from either write. If the `--posture` write
    fails, say that the changes were not saved. Do **not** invent a dismissed
    count or any calibration counts.
 

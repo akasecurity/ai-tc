@@ -1,9 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 
-import type { ActionTaken, InstalledPackInput, UsedByItem } from '@akasecurity/schema';
+import type {
+  ActionTaken,
+  DetectionCategory,
+  InstalledPackInput,
+  UsedByItem,
+} from '@akasecurity/schema';
 import {
+  actionRank,
   BuiltinPolicyId,
+  builtinPolicyToAction,
   DEFAULT_PACK_POLICY_ID,
   KNOWN_BUILTIN_IDS,
   policyIdIsReversible,
@@ -491,7 +498,7 @@ export class SqliteInstalledPacksRepository implements InstalledPacksReadPort {
                      WHERE a.namespace = :namespace AND a.pack_id = :packId),
              rules_json = (SELECT a.rules_json FROM available_packs a
                            WHERE a.namespace = :namespace AND a.pack_id = :packId),
-             updated_at = :now
+             updated_at = MAX(:now, created_at + 1)
            WHERE namespace = :namespace AND pack_id = :packId
              AND EXISTS (SELECT 1 FROM available_packs a
                          WHERE a.namespace = :namespace AND a.pack_id = :packId)`,
@@ -764,9 +771,9 @@ export class SqliteInstalledPacksRepository implements InstalledPacksReadPort {
    * On an ATTACHED machine the organization's bundle is a floor this refuses to
    * write below, and a detection the organization has authored a policy for is
    * refused outright — see policy-floor.ts for both, and for why the refusal is
-   * a throw rather than a silently substituted value. This is the one device-local
-   * write path for the assignment, so the check belongs here rather than on any
-   * surface that offers the choice.
+   * a throw rather than a silently substituted value. This is the device-local
+   * write path for a chosen assignment, so the check belongs here rather than on
+   * any surface that offers the choice; `applyCategoryLevel` asks the same check.
    */
   setPolicy(namespace: string, packId: string, policyId: string | null): boolean {
     // Validate against the schema's canonical built-in enum — the single
@@ -787,12 +794,79 @@ export class SqliteInstalledPacksRepository implements InstalledPacksReadPort {
     }
     const res = this.db
       .prepare(
-        `UPDATE installed_packs SET policy_id = :policyId, updated_at = :now
+        `UPDATE installed_packs SET policy_id = :policyId, updated_at = MAX(:now, created_at + 1)
          WHERE namespace = :namespace AND pack_id = :packId`,
       )
       .run({ policyId, now: Date.now(), namespace, packId });
     if (Number(res.changes) > 0) this.onChange();
     return Number(res.changes) > 0;
+  }
+
+  /**
+   * Bring the packs of a category to a level chosen for that category, where the
+   * policy a pack shipped with would outrank the category's row. `shipped` holds
+   * those policies by "namespace/packId".
+   *
+   * Only a pack still as its first install wrote it is changed: that install
+   * writes created_at and updated_at equal, and `setPolicy`, `setEnabled` and
+   * `applyUpdate` always move updated_at past it. The write here does NOT move it,
+   * so the pack follows the next choice too. It never goes below the policy the
+   * pack shipped with. A pack with rules of another category is left alone, and so
+   * is one whose change `setPolicy` would refuse on an attached machine.
+   *
+   * The caller holds the transaction and reports the change once it stands.
+   *
+   * Returns the names of the enabled packs that stay weaker than the level and
+   * that the user can change.
+   */
+  applyCategoryLevel(
+    category: DetectionCategory,
+    level: BuiltinPolicyId,
+    shipped: ReadonlyMap<string, BuiltinPolicyId>,
+  ): string[] {
+    const action = builtinPolicyToAction(level);
+    const weaker = (policyId: string): boolean =>
+      actionRank(policyIdToAction(policyId)) < actionRank(action);
+    const packs = allRows<{
+      namespace: string;
+      packId: string;
+      name: string;
+      policyId: string;
+      enabled: number;
+      rulesJson: string;
+    }>(
+      this.db.prepare(
+        `SELECT namespace, pack_id AS packId, name, policy_id AS policyId, enabled,
+                rules_json AS rulesJson
+           FROM installed_packs WHERE policy_id IS NOT NULL ORDER BY name`,
+      ),
+    );
+    const assign = this.db.prepare(
+      `UPDATE installed_packs SET policy_id = :next
+        WHERE namespace = :namespace AND pack_id = :packId AND policy_id = :policyId
+          AND updated_at = created_at`,
+    );
+    const kept: string[] = [];
+    for (const { namespace, packId, name, policyId, enabled, rulesJson } of packs) {
+      const categories = new Set(parseRules(rulesJson).map((rule) => rule.category));
+      if (!categories.has(category)) continue;
+      const floor = this.policyFloor(namespace, packId);
+      if (floor?.locked) continue;
+      const own = shipped.get(`${namespace}/${packId}`);
+      let current = policyId;
+      if (own !== undefined && categories.size === 1) {
+        const next = weaker(own) ? level : own;
+        if (
+          next !== current &&
+          (floor === null || policyAssignmentRefusal(next, floor) === null) &&
+          Number(assign.run({ namespace, packId, policyId, next }).changes) > 0
+        ) {
+          current = next;
+        }
+      }
+      if (intToBool(enabled) && weaker(current)) kept.push(name);
+    }
+    return kept;
   }
 
   /**
@@ -818,7 +892,7 @@ export class SqliteInstalledPacksRepository implements InstalledPacksReadPort {
     }
     const res = this.db
       .prepare(
-        `UPDATE installed_packs SET enabled = :enabled, updated_at = :now
+        `UPDATE installed_packs SET enabled = :enabled, updated_at = MAX(:now, created_at + 1)
          WHERE namespace = :namespace AND pack_id = :packId`,
       )
       .run({ enabled: boolToInt(enabled), now: Date.now(), namespace, packId });

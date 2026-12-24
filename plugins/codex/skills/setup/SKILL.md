@@ -301,10 +301,11 @@ it.
      node "/<plugin-root>/scripts/onboard.js" --posture '<json>'
      ```
 
-     Either write prints only `✓ Set all K detection categories` (the `--floor`
-     write appends ` — safe defaults`) — which is the honest confirmation here,
-     because nothing was scanned or suppressed. Show that line to the user; do
-     **not** invent a dismissed count or any calibration counts.
+     Either write prints `✓ Set all K detection categories` (the `--floor`
+     write appends ` — safe defaults`), and under it a line starting with `!` when
+     a detection pack stays at a lower level of its own. That is the honest
+     confirmation here, because nothing was scanned or suppressed. Show what it
+     prints to the user; do **not** invent a dismissed count or any calibration counts.
 
   4. **Rejoin the spine at the installed summary (step 6).** Continue to step 6
      to show the installed summary and hand off to the dashboard, using honest
@@ -621,7 +622,10 @@ be LOWERED from a stronger existing setting` footer whenever a pick weakens
    the store now holds the adjusted posture. The overlay's own smaller
    `✓ Set all N detection categories` line (the count of just the changed packs)
    is bookkeeping — **do not show it**; the applying frame reports the full
-   8-pack posture. Then continue to step 6.
+   8-pack posture. If the spine or the overlay also prints a line starting with
+   `!`, **do show that line**: it names detection packs that stay at a lower level
+   than the one just applied. Leave out the spine's line only when the user just
+   lowered the categories of all the packs it names. Then continue to step 6.
 
    **On "Back to recommended"** — take the **Yes, apply** path instead: continue
    to step 5 and apply the previewed plan verbatim with no override.
@@ -654,7 +658,9 @@ node "/<plugin-root>/scripts/apply-suppressions.js" --confirmed --plan <path>
 
 The script prints the applying confirmation — `✓ Set all K detection categories
 · set aside N routine results · Ready: …` — with both counts threaded from the
-real write. Show that line to the user.
+real write. Show that line to the user. If it also prints a line starting with
+`!`, **do show that line**: it names detection packs that stay at a lower level
+than the one just applied.
 
 If `--plan` is missing or the file is unreadable/invalid, the adapter **fails loud
 (non-zero) and writes nothing** — it never falls back to a re-judge. Treat that

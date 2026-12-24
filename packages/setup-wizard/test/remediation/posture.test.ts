@@ -125,6 +125,17 @@ describe('writeStandingSecretPosture — standing posture write', () => {
   });
 });
 
+describe('writeStandingSecretPosture — packs with a policy of their own', () => {
+  it('reports the packs the level does not reach', () => {
+    const policies = { ...fakePolicies(), applyCategoryLevel: () => ['Team secrets'] };
+    expect(writeStandingSecretPosture('redact', policies)).toEqual({
+      persisted: true,
+      level: 'redact',
+      keptPacks: ['Team secrets'],
+    });
+  });
+});
+
 describe('writeStandingSecretPosture — fail-open on write failure', () => {
   it('catches an applyCategoryPosture write throw and does not propagate it', () => {
     expect(() => writeStandingSecretPosture('redact', throwingPolicies())).not.toThrow();

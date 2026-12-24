@@ -411,5 +411,89 @@
     "text": "rm -rf ~/work/demo-app/build>/dev/null",
     "shouldMatch": false,
     "eventKind": "tool_use"
+  },
+  {
+    "label": "climbs home from a path of more than 200 characters",
+    "text": "rm -rf ~/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/..",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "home of another user",
+    "text": "rm -rf ~alice",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder in the home of another user",
+    "text": "rm -rf ~alice/Documents",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "deep folder in the home of another user",
+    "text": "rm -rf ~alice/work/demo-app/dist",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "everything in a variable folder",
+    "text": "rm -rf ~/work/$DIR/*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "everything in two variable folders",
+    "text": "rm -rf \"$HOME/$A/$B\"/*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "two variables in one name",
+    "text": "rm -rf ~/work/${A}${B}",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder of home behind a doubled slash",
+    "text": "rm -rf $HOME//Documents/*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder of home behind a dot",
+    "text": "rm -rf ~/./Documents",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder of home with a doubled slash at the end",
+    "text": "rm -rf ~/Documents//",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "deep folder behind a doubled slash",
+    "text": "rm -rf ~//work/demo-app/dist",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "everything in a folder of home behind a doubled slash",
+    "text": "rm -rf ~/Documents//*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "absolute home behind a doubled slash",
+    "text": "rm -rf /home//alice/Documents",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "doubled slash inside a deep path",
+    "text": "rm -rf ~/work//demo-app/dist",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
   }
 ]

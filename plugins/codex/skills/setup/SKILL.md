@@ -78,7 +78,7 @@ mangles the `●` lines).
 node "${PLUGIN_ROOT}/scripts/intro.js" "${PLUGIN_ROOT}/.codex-plugin/plugin.json" --session "${CODEX_SESSION_ID}"
 ```
 
-If the card ends with "Codex did not run aka-codex's PreToolUse hook for this
+If the card ends with "Codex left no mark of aka-codex's PreToolUse hook for this
 command", the user has most likely not trusted the hooks yet, or an update changed
 one. "Could not check whether Codex runs aka-codex's PreToolUse hook in this session"
 means it is not known. Only the user can trust hooks, in `/hooks`. The card
@@ -844,8 +844,8 @@ declining keeps the plugin fully functional standalone.
 the installer fails for any reason — Node missing, network/registry error, a
 non-zero exit, or the checksum check rejecting a bad download — briefly report
 what happened, show the one-liner so they can retry later, and continue the
-wizard normally. The plugin does not need the CLI, so a failed CLI install changes
-nothing about its setup.
+wizard normally. The hooks and this setup work without the CLI; the dashboard needs
+it.
 
 **Close the wizard.** The first-run summary already confirmed the saved posture
 and pointed at the aka-dashboard and aka-scan skills. How to close does not depend

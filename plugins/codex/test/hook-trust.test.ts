@@ -25,6 +25,12 @@ describe('screenCommand', () => {
     `# show the user's health\nnode "/p/scripts/query.js" health ${SESSION}`,
     `node "C:\\p\\scripts\\query.js" health ${SESSION}`,
     'node /p/scripts/query.js health --session abc 2>&1 | cat',
+    `env node "/p/scripts/query.js" health ${SESSION}`,
+    `/usr/bin/env NO_COLOR=1 node "/p/scripts/query.js" health ${SESSION}`,
+    `cd /p && exec node "/p/scripts/firstrun.js" --surfaced 1 ${SESSION}`,
+    `LANG=C exec env NO_COLOR=1 node "/p/scripts/query.js" health ${SESSION}`,
+    `node --no-warnings --max-old-space-size=512 "/p/scripts/query.js" health ${SESSION}`,
+    `node --no-deprecation --trace-warnings --enable-source-maps "/p/scripts/query.js" health ${SESSION}`,
   ])('runs a screen: %s', (command) => {
     expect(screenCommand('Bash', command)).toBe('runs');
     expect(screenCommand('apply_patch', command)).toBeUndefined();
@@ -45,6 +51,15 @@ describe('screenCommand', () => {
     `node "/p/scripts/query.js" "health" ${SESSION}`,
     `Q="/p/scripts/query.js"; node "$Q" health ${SESSION}`,
     `node "/p/scripts/query.js" audit ${SESSION}`,
+    `node --check "/p/scripts/query.js" health ${SESSION}`,
+    `node --print "/p/scripts/query.js" health ${SESSION}`,
+    `echo env node /p/scripts/query.js health ${SESSION}`,
+    `exec NO_COLOR=1 node /p/scripts/query.js health ${SESSION}`,
+    `env exec node /p/scripts/query.js health ${SESSION}`,
+    `node --max-old-space-size=8 /p/scripts/query.js health ${SESSION}`,
+    `node --no-color /p/scripts/query.js health ${SESSION}`,
+    `node --disable-warning /p/scripts/query.js health ${SESSION}`,
+    `node --no-experimental-sqlite /p/scripts/query.js health ${SESSION}`,
   ])('only names one: %s', (command) => {
     expect(screenCommand('Bash', command)).toBe('names');
   });

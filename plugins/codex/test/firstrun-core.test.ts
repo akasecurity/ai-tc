@@ -84,7 +84,7 @@ describe('the note for a store that cannot be read', () => {
   }
 
   it('still says when the hooks are not running', async () => {
-    expect(await note('missing')).toContain("Codex did not run aka-codex's PreToolUse hook");
+    expect(await note('missing')).toContain("Codex left no mark of aka-codex's PreToolUse hook");
   });
 
   it('says nothing about them when they are', async () => {

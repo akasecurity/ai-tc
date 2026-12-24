@@ -13,7 +13,7 @@ import { runHook, tempHomeEnv, withTempHome } from '../helpers/run-hook.ts';
 
 const SESSION_ID = '01a2a170-6005-7e93-a907-a0c02592c4ea';
 const OTHER_SESSION_ID = '01a2a170-5cc6-7e20-8016-5f8dc0881ff6';
-const NOTICE = "Codex did not run aka-codex's PreToolUse hook for this command";
+const NOTICE = "Codex left no mark of aka-codex's PreToolUse hook for this command";
 const UNCHECKED = "Could not check whether Codex runs aka-codex's PreToolUse hook in this session";
 const HEALTH = 'node "/plugins/aka-codex/scripts/query.js" health --session "${CODEX_SESSION_ID}"';
 
@@ -152,7 +152,7 @@ describe('the health score', () => {
       sessionStart(home, SESSION_ID);
       const out = health(home);
       expect(out).toContain(NOTICE);
-      expect(out).toContain('PreToolUse hook not running');
+      expect(out).toContain('PreToolUse hook left no mark');
       expectNoScore(out);
     });
   });

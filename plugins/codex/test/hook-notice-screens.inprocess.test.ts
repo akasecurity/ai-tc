@@ -26,7 +26,7 @@ vi.mock('node:os', async (importActual) => {
 });
 
 const SESSION_ID = '01a2a170-6005-7e93-a907-a0c02592c4ea';
-const MISSING = "Codex did not run aka-codex's PreToolUse hook for this command";
+const MISSING = "Codex left no mark of aka-codex's PreToolUse hook for this command";
 const UNCHECKED = "Could not check whether Codex runs aka-codex's PreToolUse hook in this session";
 
 class Exit extends Error {

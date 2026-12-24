@@ -285,5 +285,65 @@
     "label": "the same command with no capture kind (folder scan) is out of scope",
     "text": "dd if=/dev/zero of=/dev/sda bs=1M",
     "shouldMatch": false
+  },
+  {
+    "label": "a shell with joined flags",
+    "text": "bash -ec \"mkfs.ext4 /dev/sda1\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "two wrappers",
+    "text": "nohup sudo dd if=/dev/zero of=/dev/sda",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "xz writing to a disk",
+    "text": "xz -dc x.img.xz > /dev/sda",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "zstd writing to a disk",
+    "text": "zstd -dc x.img.zst > /dev/sda",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "gzip writing to a disk",
+    "text": "gzip -dc x.img.gz > /dev/sda",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "unzip writing to a disk",
+    "text": "unzip -p x.zip > /dev/sda",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "gzip writing to a file",
+    "text": "gzip -dc x.img.gz > x.img",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a wipefs dry run",
+    "text": "wipefs -n -a /dev/sda",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a wipefs dry run with joined flags",
+    "text": "wipefs -an /dev/sda",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a wipefs dry run with the long flag",
+    "text": "wipefs --no-act -a /dev/sda",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
   }
 ]

@@ -537,5 +537,83 @@
     "text": "rm -rf ~.",
     "shouldMatch": false,
     "eventKind": "tool_use"
+  },
+  {
+    "label": "variable with a trimmed slash",
+    "text": "rm -rf \"$HOME/work/${DIR%/}\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "variable with a trimmed prefix",
+    "text": "rm -rf ~/work/demo/${DIR##*/}",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "backtick command ends the path",
+    "text": "rm -rf ~/work/demo/`cat name`",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "every folder two levels down",
+    "text": "rm -rf ~/Documents/*/*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "recursive glob",
+    "text": "rm -rf ~/Documents/**/*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "braces with dot files",
+    "text": "rm -rf ~/Documents/{*,.*}",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "dot files of a home folder",
+    "text": "rm -rf ~/.ssh/.*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "everything in a deeper folder",
+    "text": "rm -rf ~/work/demo/*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder in home on a continued line",
+    "text": "rm -rf ~/work/demo/build \\\n  ~/Documents",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder in home after many deep ones",
+    "text": "rm -rf ~/work/demo/b0 ~/work/demo/b1 ~/work/demo/b2 ~/work/demo/b3 ~/work/demo/b4 ~/work/demo/b5 ~/work/demo/b6 ~/work/demo/b7 ~/work/demo/b8 ~/Documents",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "wildcard above a named folder",
+    "text": "rm -rf ~/work/*/build",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "files by extension",
+    "text": "rm -rf ~/work/*.log",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "deep folder in backticks",
+    "text": "X=`rm -rf ~/work/demo/build`",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
   }
 ]

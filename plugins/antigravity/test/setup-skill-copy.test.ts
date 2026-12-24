@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { cleanupNotice } from '../src/triage/judge.ts';
 import { readSetupFile, readSetupSkill } from './helpers/setup-skill.ts';
 
 // The setup skill's consent surface is the disclosure the model-judge grant
@@ -54,6 +55,18 @@ describe('SKILL.md model-judge egress disclosure', () => {
   it('admits the cleanup is best effort and can leave the conversation behind', () => {
     expect(skillMd).toMatch(/best\s+effort/);
     expect(skillMd).toMatch(/killed|kills/);
+  });
+
+  it('quotes the start of each line the judge cleanup prints, and no other', () => {
+    const text = readSetupFile('references/calibrate.md').replace(/\s+/g, ' ');
+    const quoted = [...text.matchAll(/`(AKA [^`]+)`/g)].map((match) => match[1] ?? '');
+    for (const id of ['conv-1', undefined]) {
+      const lines = [cleanupNotice('left', id), cleanupNotice('not-found', id)];
+      expect(lines.map((line) => quoted.findIndex((start) => line.startsWith(start)))).toEqual([
+        0, 1,
+      ]);
+    }
+    expect(quoted).toHaveLength(2);
   });
 
   it('no longer claims the prompt rides the command line — it rides stdin', () => {

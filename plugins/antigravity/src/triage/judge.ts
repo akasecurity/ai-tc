@@ -36,8 +36,9 @@
  * conversations/<conversationId>.db beside it. This file therefore removes both
  * itself, in a finally. Removal is BEST EFFORT: a kill -9 between the write and
  * the cleanup leaves them on disk. A run says so on stderr when its conversation
- * could not be removed or was not found. Each prompt carries its own run marker,
- * so a run that reported no conversation id deletes only what holds that marker.
+ * could not be removed or was not found. Each prompt carries its own run marker:
+ * when a run reported no conversation id, or one with nothing on disk, only a new
+ * conversation that holds that marker is deleted.
  *
  * The verdict is read from the `result` event's `response` field; stderr is
  * captured and discarded, because run logging can echo raw content and must
@@ -125,7 +126,7 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 //
 // Enforced at the REMOVE and nowhere else, deliberately. Rejecting at adoption
 // as well reads like defence in depth and is worse than one guard: both sites
-// fall through to the same diff, so neither changes anything the other does not,
+// fall through to the same marker search, so neither changes anything the other does not,
 // and a test cannot tell them apart — measured, deleting the adoption check left
 // all 50 cases green because this one absorbed it. One guard, at the operation
 // that does the damage, is the version that can be proven to fire.
@@ -458,17 +459,23 @@ export type CleanupOutcome = 'removed' | 'left' | 'not-found';
 // is not symmetric: deleting a conversation the USER started is unrecoverable
 // data loss, while leaving a judge conversation behind merely re-surfaces the
 // user's own already-known secrets on the next scan. So:
-//   - if the run reported its conversation_id, remove exactly that one;
+//   - if the run reported its conversation_id and something is stored under it,
+//     remove exactly that one;
 //   - otherwise remove only a newly-appeared conversation that holds the run's
 //     marker. Being the one that appeared proves nothing: the user can start a
 //     session while the judge runs, or instead of a judge that never started.
 // Anything else is left on disk on purpose.
+//
+// `kept` comes with 'left' only: the id of a conversation that is still there,
+// which is not the reported one when the marker is what found it.
 export function cleanupConversation(
   conversationId: string | undefined,
   before: ReadonlySet<string>,
   home?: string,
   marker?: string,
-): CleanupOutcome {
+): { outcome: CleanupOutcome; kept?: string } {
+  const storedPaths = (id: string): string[] =>
+    conversationPaths(id, home).filter((path) => existsSync(path));
   // The same segment rule at the site that performs the delete, because this
   // function is exported and its `conversationId` argument is a caller's to
   // choose. An unusable id is DROPPED rather than returned on, so attribution
@@ -476,14 +483,12 @@ export function cleanupConversation(
   // observable behaviour and neither can stand in for the other.
   let targets =
     conversationId !== undefined && isConversationSegment(conversationId) ? [conversationId] : [];
-  if (targets.length === 0 && marker !== undefined) {
+  if (!targets.some((id) => storedPaths(id).length > 0) && marker !== undefined) {
     targets = [...brainConversationIds(home)].filter(
       (id) => !before.has(id) && isConversationSegment(id) && holdsMarker(id, marker, home),
     );
   }
-  const found = targets
-    .flatMap((id) => conversationPaths(id, home))
-    .filter((path) => existsSync(path));
+  const found = targets.flatMap(storedPaths);
   for (const path of found) {
     try {
       rmSync(path, { recursive: true, force: true });
@@ -493,8 +498,9 @@ export function cleanupConversation(
       // act on — with an fs error about a path the user can delete themselves.
     }
   }
-  if (found.length === 0) return 'not-found';
-  return found.some((path) => existsSync(path)) ? 'left' : 'removed';
+  if (found.length === 0) return { outcome: 'not-found' };
+  const kept = targets.find((id) => storedPaths(id).length > 0);
+  return kept === undefined ? { outcome: 'removed' } : { outcome: 'left', kept };
 }
 
 // The line for a cleanup that did not remove the run's conversation. Raw-free:
@@ -594,8 +600,9 @@ export function runJudge(hits: readonly TriageHit[], deps: JudgeDeps): TriageRec
   // the session; execFileSync's `input` closes it after the write.
   const stdin = `${JSON.stringify({ event: 'user', message: { content: fullPrompt } })}\n`;
 
-  // Snapshotted BEFORE the spawn so a run that dies without printing its
-  // conversation_id can still be attributed by difference.
+  // Snapshotted BEFORE the spawn, so a run that dies without printing its
+  // conversation_id, or prints one with nothing under it, can still be
+  // attributed: by the run marker, among the conversations that are new.
   const before = brainConversationIds(deps.home);
   let conversationId: string | undefined;
   let ran = false;
@@ -608,7 +615,7 @@ export function runJudge(hits: readonly TriageHit[], deps: JudgeDeps): TriageRec
       // above the split rather than below it. A run that printed its `init` line
       // and then died has already created the conversation on disk, and the id
       // is sitting in the error's captured stdout — so read it, or the raw-
-      // bearing transcript survives whenever the directory diff is ambiguous.
+      // bearing transcript survives whenever the marker search cannot find it.
       //
       // Only `conversation_id` is taken. The captured stdout itself is model
       // output and can echo raw hits, so it never reaches the thrown error, and
@@ -629,23 +636,25 @@ export function runJudge(hits: readonly TriageHit[], deps: JudgeDeps): TriageRec
     // `finally` needs to delete a transcript full of raw hits. Folding these two
     // back into one `parseEnvelope(stdout)` call re-opens the leak: every
     // malformed-stream throw would again skip the assignment, and cleanup would
-    // fall to the directory diff, which declines to act whenever it cannot
-    // attribute unambiguously.
+    // fall to the marker search, which finds only a new conversation whose files
+    // show the run marker as plain text.
     ran = true;
     const scan = scanEventStream(stdout);
     conversationId = scan.conversationId;
     return parseVerdict(envelopeFrom(scan).response);
   } finally {
-    const outcome = cleanupConversation(conversationId, before, deps.home, marker);
+    const { outcome, kept } = cleanupConversation(conversationId, before, deps.home, marker);
     // A run that answered or named its conversation saved one somewhere, so not
     // finding it is worth a line. A failed run that did neither may never have
     // started one, and a conversation that appeared meanwhile without the run's
-    // marker is not its own.
+    // marker is not its own. Such a run also prints nothing when a new
+    // conversation cannot be read for the marker as plain text: that is
+    // intended, since nothing ties the conversation to this run.
     const started = ran || conversationId !== undefined;
     if (outcome === 'left' || (outcome === 'not-found' && started)) {
       const warn = deps.warn ?? ((message: string) => process.stderr.write(message));
       try {
-        warn(cleanupNotice(outcome, conversationId));
+        warn(cleanupNotice(outcome, kept ?? conversationId));
       } catch {
         // A throw here would replace the verdict, or the error the try block is
         // throwing, with a fault of the warning.

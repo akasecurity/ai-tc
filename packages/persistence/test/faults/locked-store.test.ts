@@ -150,8 +150,8 @@ describe('opening a store whose write lock is held', () => {
 
     // `PRAGMA journal_mode = WAL`, the migration applier and the `ensure*`
     // passes all write, so a contended open is refused once `busy_timeout`
-    // runs out. For a hook that means no gateway at all — which is the one
-    // failure a caller can still turn into a message to the user.
+    // runs out. The caller has no store then — which is the one failure it can
+    // still turn into a message to the user.
     const err = errorFrom(() => openLocalDatabase(store.dataDir));
     lock.release();
 
@@ -183,14 +183,15 @@ describe('opening a store for reading while its write lock is held', () => {
     seed.close();
     const lock = lockStore(store.dbFile, { onCleanup: store.onCleanup });
 
+    const start = performance.now();
     const db = openToRead();
     const opened = performance.now();
     for (let i = 0; i < 5; i += 1) {
       const lost = captureEvent();
       db.recordCapture(lost, [captureFinding(lost.id)]);
     }
-    // Five full waits are ten seconds.
-    expect(performance.now() - opened).toBeLessThan(5_000);
+    // The open waited in full once. Five writes that did so would take five times as long.
+    expect(performance.now() - opened).toBeLessThan(2 * (opened - start));
     expect(await db.findings.recentFindings()).toHaveLength(1);
     lock.release();
 

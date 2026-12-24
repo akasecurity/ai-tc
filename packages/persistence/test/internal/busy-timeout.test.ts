@@ -25,9 +25,12 @@ describe('waitBrieflyForNow', () => {
 
   it('shortens the wait, and gives the full one back after ten seconds', () => {
     waitBrieflyForNow(db);
-    expect(wait()).toBe(50);
+    const short = Number(wait());
+    expect(short).toBeGreaterThan(0);
+    // A call that blocks a hundred values makes a hundred writes, one after the other.
+    expect(100 * short).toBeLessThan(BUSY_TIMEOUT_MS);
     vi.advanceTimersByTime(SHORT_WAIT_LASTS_MS - 1);
-    expect(wait()).toBe(50);
+    expect(wait()).toBe(short);
     vi.advanceTimersByTime(1);
     expect(wait()).toBe(BUSY_TIMEOUT_MS);
     db.close();

@@ -601,9 +601,8 @@ export interface OpenLocalDatabaseOptions {
    * holds the write lock throughout, and a default open writes on its way in, so
    * every other process that opens the store meanwhile waits out its busy
    * timeout and fails to open it, or with `readWhileLocked` drops what it would
-   * record. Opt in only from a pass that runs with no
-   * session live, never on a request path. A read that names one of those
-   * indexes has to work without it.
+   * record. Opt in only from a pass that runs with no session live, never on a
+   * request path. A read that names one of those indexes has to work without it.
    */
   applyDeferredMigrations?: boolean | undefined;
   /**
@@ -732,7 +731,8 @@ export function openLocalDatabase(
   // because nothing else will ever mark it. Two things sharpen that rather than
   // soften it:
   //
-  //   The loss is CORRELATED with the condition. busy_timeout is 2s and the
+  //   The loss is CORRELATED with the condition. busy_timeout is 2s, or 10ms
+  //   for a while after an open that waited out a lock (`readWhileLocked`), and the
   //   drain child holds the write lock across a batch, so contention peaks
   //   during exactly the outage that produces owed rows — many hooks marking
   //   while a drain runs — and each SQLITE_BUSY there turns a recoverable row

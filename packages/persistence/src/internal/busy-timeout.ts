@@ -3,8 +3,11 @@ import type { DatabaseSync } from 'node:sqlite';
 /** How long a statement on the store waits for another connection's lock. */
 export const BUSY_TIMEOUT_MS = 2_000;
 
-/** The wait that is left on a connection whose open already waited in full. */
-const SHORT_TIMEOUT_MS = 50;
+/**
+ * The wait that is left on a connection whose open already waited in full. One call
+ * can make a hundred writes and more, and each of them pays it.
+ */
+const SHORT_TIMEOUT_MS = 10;
 
 /** How long that connection keeps the short wait, for a process that keeps it open. */
 export const SHORT_WAIT_LASTS_MS = 10_000;

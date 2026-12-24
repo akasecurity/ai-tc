@@ -122,6 +122,13 @@ interface Replacement {
 
 const failClosed = { text: FAIL_CLOSED_MARKER };
 
+/**
+ * How long the vault is not opened again after an open that failed. A locked store
+ * holds the thread for its full busy timeout on each try, and a hook answers only
+ * after its captures are encoded.
+ */
+const VAULT_RETRY_AFTER_MS = 10_000;
+
 function readKeys(deps: OutboundEncoderDeps): SightingKeys | undefined {
   try {
     if (!deps.readSharing()) return undefined;
@@ -156,13 +163,25 @@ function valueReplacement(span: SecretSpan, keys: SightingKeys | undefined): Rep
  * the vault's audited fingerprint path to the token of its value.
  *
  * Fails closed and never throws: with no key, or on a fault resolving one span,
- * that span becomes {@link FAIL_CLOSED_MARKER}. When the effective rules cannot
+ * that span becomes {@link FAIL_CLOSED_MARKER}. After a vault that did not open,
+ * so does every pointer of the next ten seconds. When the effective rules cannot
  * be loaded, or the scan cannot start or finish, the capture is held instead.
  */
 export function createOutboundEncoder(deps: OutboundEncoderDeps): OutboundEncoder {
   const createScanner = deps.createScanner ?? ((p) => createSecretSpanScanner(p));
   // One scanner, and so at most one worker, for the encoder's whole life.
   let scanner: SecretSpanScanner | undefined;
+  let vaultRetryAt = 0;
+
+  function openVault(): ReturnType<OutboundEncoderDeps['openVault']> | undefined {
+    if (performance.now() < vaultRetryAt) return undefined;
+    try {
+      return deps.openVault();
+    } catch {
+      vaultRetryAt = performance.now() + VAULT_RETRY_AFTER_MS;
+      return undefined;
+    }
+  }
 
   async function loadScanner(): Promise<SecretSpanScanner | undefined> {
     try {
@@ -199,7 +218,8 @@ export function createOutboundEncoder(deps: OutboundEncoderDeps): OutboundEncode
         pointer: string,
       ): Promise<{ text: string; sighting?: CaptureSighting }> => {
         if (keys === undefined) return failClosed;
-        opened ??= deps.openVault();
+        opened ??= openVault();
+        if (opened === undefined) return failClosed;
         let aliases: string[] | undefined;
         const result = await opened.vault.fingerprintPointer(pointer, (raw) => {
           const tokens = sightingTokens(keys, raw);

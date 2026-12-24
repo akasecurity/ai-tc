@@ -313,6 +313,43 @@ describe('outbound encoder: vault pointers', () => {
     };
   }
 
+  it('opens a vault that failed to open once, and again only after ten seconds', async () => {
+    vi.useFakeTimers();
+    try {
+      const key = keyOf(3, 1);
+      const vault = fakeVault((_token, digest) =>
+        Promise.resolve({ digest: digest(vaulted), ruleId: 'secrets/vaulted' }),
+      );
+      let tries = 0;
+      let locked = true;
+      const encoder = encoderWith(key, {
+        openVault: () => {
+          tries += 1;
+          if (locked) throw new Error('database is locked');
+          return must(vault.deps.openVault)();
+        },
+      });
+      const text = `a ${secretPointer} b ${pointerOf('secret', 'B')}`;
+      const closed = `a ${FAIL_CLOSED_MARKER} b ${FAIL_CLOSED_MARKER}`;
+
+      expect((await encoder.encodeContent(text)).content).toBe(closed);
+      expect((await encoder.encodeContent(text)).content).toBe(closed);
+      expect(tries).toBe(1);
+
+      locked = false;
+      vi.advanceTimersByTime(9_999);
+      expect((await encoder.encodeContent(text)).content).toBe(closed);
+      expect(tries).toBe(1);
+
+      vi.advanceTimersByTime(1);
+      const token = expectedToken(key, vaulted);
+      expect((await encoder.encodeContent(text)).content).toBe(`a ${token} b ${token}`);
+      expect(tries).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('resolves a secret pointer through the vault to its token, once per capture', async () => {
     const key = keyOf(3, 1);
     const asked: string[] = [];

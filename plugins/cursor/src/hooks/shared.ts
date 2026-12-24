@@ -26,6 +26,7 @@ import { spawn } from 'node:child_process';
 import { isAbsolute, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { HookFailOpenReason } from '@akasecurity/plugin-sdk';
 import { resolveRepoAttribution } from '@akasecurity/plugin-sdk';
 import type { EventMetadata } from '@akasecurity/schema';
 
@@ -148,13 +149,14 @@ export function emit(output: HookOutput): Promise<void> {
  * A body that throws or outruns the watchdog has reached no verdict, so it
  * writes `failOpen` if one was given and nothing otherwise, and is counted in
  * the fail-open tally through a detached child so the count never holds the
- * hook up.
+ * hook up. `reason` is the name it is counted under.
  */
 export async function runHookFailOpen(
   main: () => Promise<HookOutput | undefined>,
+  reason: HookFailOpenReason,
   failOpen?: HookOutput,
   watchdogMs: number = WATCHDOG_MS,
-  countFailOpen: () => void = spawnFailOpenCount,
+  countFailOpen: (reason: HookFailOpenReason) => void = spawnFailOpenCount,
 ): Promise<never> {
   let output: HookOutput | undefined = failOpen;
   let failed = false;
@@ -182,7 +184,7 @@ export async function runHookFailOpen(
   }
   if (failed) {
     try {
-      countFailOpen();
+      countFailOpen(reason);
     } catch {
       // The tally is advisory.
     }
@@ -191,10 +193,11 @@ export async function runHookFailOpen(
 }
 
 export function spawnFailOpenCount(
+  reason: HookFailOpenReason,
   scriptUrl: URL = new URL(FAIL_OPEN_COUNT_SCRIPT_NAME, import.meta.url),
 ): void {
   try {
-    const child = spawn(process.execPath, [fileURLToPath(scriptUrl)], {
+    const child = spawn(process.execPath, [fileURLToPath(scriptUrl), reason], {
       detached: true,
       stdio: 'ignore',
     });
@@ -219,12 +222,15 @@ export interface HookHandlerOptions {
    */
   scanWorkerUrl?: URL | undefined;
   /** Counts one partial scan in the hook fail-open tally. */
-  countFailOpen?: (() => void) | undefined;
+  countFailOpen?: ((reason: HookFailOpenReason) => void) | undefined;
 }
 
-export function countFailOpen(count: () => void = spawnFailOpenCount): void {
+export function countFailOpen(
+  reason: HookFailOpenReason,
+  count: (reason: HookFailOpenReason) => void = spawnFailOpenCount,
+): void {
   try {
-    count();
+    count(reason);
   } catch {
     // The tally is advisory.
   }
@@ -240,8 +246,15 @@ export type HookHandler = (
   options?: HookHandlerOptions,
 ) => Promise<HookOutput | undefined>;
 
-export async function runHookEntry(handler: HookHandler): Promise<never> {
-  return runHookFailOpen(async () => answerAndRecord(handler, readEventName(), await readStdin()));
+/** `reason` is the name a run of this hook that fails open is counted under. */
+export async function runHookEntry(
+  handler: HookHandler,
+  reason: HookFailOpenReason,
+): Promise<never> {
+  return runHookFailOpen(
+    async () => answerAndRecord(handler, readEventName(), await readStdin()),
+    reason,
+  );
 }
 
 // ─── Capture attribution ─────────────────────────────────────────────────────

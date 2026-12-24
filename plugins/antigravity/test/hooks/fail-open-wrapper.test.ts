@@ -36,6 +36,8 @@ interface WrapperRun {
   exits: (number | undefined)[];
   /** Every write, fail-open count and exit, in the order the wrapper made them. */
   sequence: ('write' | 'count' | 'exit')[];
+  /** The reason given with each fail-open count, in order. */
+  reasons: string[];
 }
 
 /**
@@ -61,6 +63,7 @@ async function driveWrapper(
   const writes: string[] = [];
   const exits: (number | undefined)[] = [];
   const sequence: WrapperRun['sequence'] = [];
+  const reasons: string[] = [];
 
   // `process.exit` is declared to return `never`, which no stub can satisfy —
   // the cast is to a concrete signature rather than to `any`, so the argument
@@ -85,7 +88,8 @@ async function driveWrapper(
     });
 
   try {
-    await runHookFailOpen(main, failOpen, watchdogMs, () => {
+    await runHookFailOpen(main, 'stop-threw', failOpen, watchdogMs, (reason) => {
+      reasons.push(reason);
       sequence.push('count');
       count();
     });
@@ -94,7 +98,7 @@ async function driveWrapper(
     writeSpy.mockRestore();
     exitSpy.mockRestore();
   }
-  return { writes, exits, sequence };
+  return { writes, exits, sequence, reasons };
 }
 
 /**
@@ -218,6 +222,7 @@ describe('runHookFailOpen — counts a failed body once, between its payload and
     const run = await driveWrapper(() => Promise.reject(new Error('boom')), ALLOW);
     expect(soleDecision(run)).toEqual(ALLOW);
     expect(run.sequence).toEqual(['write', 'count', 'exit']);
+    expect(run.reasons).toEqual(['stop-threw']);
   });
 
   it('counts a body that throws synchronously', async () => {
@@ -226,12 +231,14 @@ describe('runHookFailOpen — counts a failed body once, between its payload and
     }, ALLOW);
     expect(soleDecision(run)).toEqual(ALLOW);
     expect(run.sequence).toEqual(['write', 'count', 'exit']);
+    expect(run.reasons).toEqual(['stop-threw']);
   });
 
   it('counts a body that outruns the watchdog, after its payload and before its exit', async () => {
     const run = await driveWrapper(() => new Promise<never>(() => undefined), ALLOW, 5);
     expect(soleDecision(run)).toEqual(ALLOW);
     expect(run.sequence).toEqual(['write', 'count', 'exit']);
+    expect(run.reasons).toEqual(['stop-threw']);
   });
 
   it('counts once when the body rejects after losing to the watchdog', async () => {
@@ -254,6 +261,7 @@ describe('runHookFailOpen — counts a failed body once, between its payload and
     );
     expect(soleDecision(run)).toEqual(ALLOW);
     expect(run.sequence).toEqual(['write', 'count', 'exit']);
+    expect(run.reasons).toEqual(['stop-threw']);
   });
 
   it('does not count a body that returns its own decision', async () => {
@@ -285,6 +293,7 @@ describe('runHookFailOpen — counts a failed body once, between its payload and
     );
     expect(soleDecision(run)).toEqual(ALLOW);
     expect(run.sequence).toEqual(['write', 'count', 'exit']);
+    expect(run.reasons).toEqual(['stop-threw']);
   });
 });
 

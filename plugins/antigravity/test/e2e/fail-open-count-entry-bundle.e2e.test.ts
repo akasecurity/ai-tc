@@ -9,20 +9,23 @@
  * the spawn fails on a later tick and its `error` handler swallows it, as
  * designed.
  *
- * A built hook cannot be driven into the wrapper's fail-open branch from outside
- * — no hostile stdin or broken store makes a body throw, as the built-hook
- * fail-open suite records — so this pins the two halves that chain rests on:
- * the child is emitted beside the hooks under the name the wrapper resolves, and
- * the built child counts.
+ * No hostile stdin or broken store makes a body throw, as the built-hook
+ * fail-open suite records. So this pins the two halves that chain rests on: the
+ * child is emitted beside the hooks under the name the wrapper resolves, and the
+ * built child counts. It then drives the whole chain with a preloaded module
+ * that makes stdin throw, and reads what each hook prints and the reason it is
+ * counted under.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { readHookFailOpens } from '@akasecurity/plugin-sdk';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { removeTree } from '../../../../test/helpers/remove-tree.ts';
 // Imported from the wrapper rather than re-declared: a local copy of the name
 // would prove the two copies agree and nothing else.
 import { FAIL_OPEN_COUNT_SCRIPT_NAME as CHILD_SCRIPT } from '../../src/hooks/shared.ts';
@@ -99,5 +102,48 @@ describe('the built fail-open counting child', () => {
       expect(run.stdout).toBe('');
       expect(run.stderr).toBe('');
     }, 'aka-agy-fail-open-count-blocked-');
+  });
+});
+
+/**
+ * Preloaded into a built hook so that its first use of stdin throws. The hook
+ * catches nothing there, so the throw reaches `runHookFailOpen`.
+ */
+const STDIN_THROWS =
+  'data:text/javascript,' +
+  encodeURIComponent("process.stdin.setEncoding = () => { throw new Error('no stdin'); };");
+
+describe('a built hook whose body throws', () => {
+  it.each([
+    ['pre-invocation', 'session-start-threw', '{}'],
+    ['pre-tool-use', 'pre-tool-use-threw', '{"decision":"allow"}'],
+    ['post-tool-use', 'post-tool-use-threw', '{}'],
+    ['stop', 'stop-threw', '{}'],
+  ])('%s is counted under %s and prints %s', async (hook, reason, printed) => {
+    const home = mkdtempSync(join(tmpdir(), 'aka-agy-fail-open-reason-'));
+    try {
+      const run = spawnSync(process.execPath, ['--import', STDIN_THROWS, built(`${hook}.js`)], {
+        env: { HOME: home, USERPROFILE: home },
+        input: '{}',
+        encoding: 'utf8',
+        timeout: 15_000,
+      });
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.stderr).toBe('');
+      // Printing nothing would be a deny on this host.
+      expect(run.stdout).toBe(printed);
+
+      // The count is written by a detached child the hook does not wait for.
+      await vi.waitFor(
+        () => {
+          const tally = readHookFailOpens(join(home, '.aka', 'data'));
+          expect(tally?.failOpens).toBe(1);
+          expect(tally?.reasons).toEqual({ [reason]: 1 });
+        },
+        { timeout: 10_000, interval: 50 },
+      );
+    } finally {
+      removeTree(home);
+    }
   });
 });

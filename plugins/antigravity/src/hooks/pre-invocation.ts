@@ -126,4 +126,5 @@ async function main(): Promise<unknown> {
   return CARRY_ON;
 }
 
-await runHookFailOpen(main, CARRY_ON);
+// Counted as a session start, the event this one stands in for.
+await runHookFailOpen(main, 'session-start-threw', CARRY_ON);

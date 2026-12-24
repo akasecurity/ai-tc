@@ -8,7 +8,7 @@
 // hook. And a spawn that fails costs nothing, whether the failure is thrown
 // from the call or reported on a later tick, since it runs between the payload
 // and the exit.
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -29,7 +29,7 @@ describe('spawnFailOpenCount', () => {
     removeTree(dir);
   });
 
-  it('returns without waiting on the child it starts', async () => {
+  it('returns without waiting on the child it starts, and hands it the reason', async () => {
     // The stand-in writes its marker only after a pause, so a spawn that waited
     // on its child would return with the marker already on disk.
     const finished = join(dir, 'finished');
@@ -37,10 +37,11 @@ describe('spawnFailOpenCount', () => {
     writeFileSync(
       child,
       `import { writeFileSync } from 'node:fs';\n` +
-        `setTimeout(() => writeFileSync(${JSON.stringify(finished)}, ''), 1500);\n`,
+        `const args = JSON.stringify(process.argv.slice(2));\n` +
+        `setTimeout(() => writeFileSync(${JSON.stringify(finished)}, args), 1500);\n`,
     );
 
-    spawnFailOpenCount(pathToFileURL(child));
+    spawnFailOpenCount('stop-threw', pathToFileURL(child));
 
     expect(existsSync(finished)).toBe(false);
     // The positive control: the child really started, and finishes on its own.
@@ -50,6 +51,9 @@ describe('spawnFailOpenCount', () => {
       },
       { timeout: 15_000, interval: 50 },
     );
+    await vi.waitFor(() => {
+      expect(readFileSync(finished, 'utf8')).toBe('["stop-threw"]');
+    });
   });
 
   it('never throws when the child cannot be started', () => {
@@ -57,7 +61,7 @@ describe('spawnFailOpenCount', () => {
     // exists — the shape of the spawn failures Node throws rather than emits.
     const nul = String.fromCharCode(0);
     expect(() => {
-      spawnFailOpenCount(pathToFileURL(join(dir, `fail-open-count${nul}.js`)));
+      spawnFailOpenCount('stop-threw', pathToFileURL(join(dir, `fail-open-count${nul}.js`)));
     }).not.toThrow();
   });
 
@@ -78,7 +82,7 @@ describe('spawnFailOpenCount', () => {
       const realExecPath = process.execPath;
       process.execPath = join(dir, 'missing-node-binary');
       try {
-        spawnFailOpenCount(pathToFileURL(join(dir, 'never-started.mjs')));
+        spawnFailOpenCount('stop-threw', pathToFileURL(join(dir, 'never-started.mjs')));
       } finally {
         process.execPath = realExecPath;
       }

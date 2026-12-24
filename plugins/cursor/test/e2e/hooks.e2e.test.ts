@@ -19,11 +19,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { openLocalDatabase } from '@akasecurity/persistence';
-import { bundledDetections } from '@akasecurity/plugin-sdk';
+import { bundledDetections, hookFailOpensPath, readHookFailOpens } from '@akasecurity/plugin-sdk';
 import type { BuiltinPolicyId } from '@akasecurity/schema';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { removeTrees } from '../../../../test/helpers/remove-tree.ts';
+import { removeTree, removeTrees } from '../../../../test/helpers/remove-tree.ts';
 import { OWNER_MARKER } from '../../src/install.ts';
 import { expectNoEchoOf } from '../helpers/no-echo.ts';
 import { withTempHome } from '../helpers/run-hook.ts';
@@ -244,6 +244,74 @@ describe('the built hooks enforce', () => {
       seedPolicy(home, 'block');
       const input = payload('preToolUse', { cwd: home });
       silent(runHook('pre-tool-use.js', 'preToolUse', home, JSON.stringify(input)));
+    });
+  });
+});
+
+/**
+ * Preloaded into a built hook so that its first use of stdin throws. The hook
+ * catches nothing there, so the throw reaches `runHookFailOpen`.
+ */
+const STDIN_THROWS =
+  'data:text/javascript,' +
+  encodeURIComponent("process.stdin.setEncoding = () => { throw new Error('no stdin'); };");
+
+describe('a built hook whose body throws', () => {
+  it.each([
+    ['session-start', 'session-start-threw'],
+    ['before-submit-prompt', 'user-prompt-submit-threw'],
+    ['pre-tool-use', 'pre-tool-use-threw'],
+    ['post-tool-use', 'post-tool-use-threw'],
+  ])('%s is counted under %s', async (hook, reason) => {
+    const home = mkdtempSync(join(tmpdir(), 'aka-cursor-fail-open-reason-'));
+    try {
+      const run = spawnSync(
+        process.execPath,
+        ['--import', STDIN_THROWS, join(SCRIPTS_DIR, `${hook}.js`)],
+        {
+          env: { HOME: home, USERPROFILE: home },
+          input: '{}',
+          encoding: 'utf8',
+          timeout: 15_000,
+        },
+      );
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.stderr).toBe('');
+
+      // The count is written by a detached child the hook does not wait for.
+      await vi.waitFor(
+        () => {
+          const tally = readHookFailOpens(join(home, '.aka', 'data'));
+          expect(tally?.failOpens).toBe(1);
+          expect(tally?.reasons).toEqual({ [reason]: 1 });
+        },
+        { timeout: 10_000, interval: 50 },
+      );
+    } finally {
+      removeTree(home);
+    }
+  });
+});
+
+describe('the built fail-open counting child', () => {
+  it('counts an argument it does not know without a reason, and never writes it down', () => {
+    withTempHome((home) => {
+      for (const args of [[], ['text that is no reason']]) {
+        const run = spawnSync(
+          process.execPath,
+          [join(SCRIPTS_DIR, 'fail-open-count.js'), ...args],
+          {
+            env: { HOME: home, USERPROFILE: home },
+            encoding: 'utf8',
+          },
+        );
+        expect(run.status, run.stderr).toBe(0);
+        expect(run.stdout + run.stderr).toBe('');
+      }
+      const dataDir = join(home, '.aka', 'data');
+      expect(readHookFailOpens(dataDir)?.failOpens).toBe(2);
+      expect(readHookFailOpens(dataDir)?.reasons).toBeUndefined();
+      expect(readFileSync(hookFailOpensPath(dataDir), 'utf8')).not.toContain('no reason');
     });
   });
 });

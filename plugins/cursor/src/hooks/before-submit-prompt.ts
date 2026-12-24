@@ -4,4 +4,4 @@
 import { runBeforeSubmitPrompt } from './before-submit-prompt-run.ts';
 import { runHookEntry } from './shared.ts';
 
-await runHookEntry(runBeforeSubmitPrompt);
+await runHookEntry(runBeforeSubmitPrompt, 'user-prompt-submit-threw');

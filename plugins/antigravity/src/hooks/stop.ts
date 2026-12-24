@@ -42,4 +42,4 @@ async function main(): Promise<unknown> {
   return CARRY_ON;
 }
 
-await runHookFailOpen(main, CARRY_ON);
+await runHookFailOpen(main, 'stop-threw', CARRY_ON);

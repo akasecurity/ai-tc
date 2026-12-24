@@ -4,4 +4,4 @@
 import { runPreToolUse } from './pre-tool-use-run.ts';
 import { runHookEntry } from './shared.ts';
 
-await runHookEntry(runPreToolUse);
+await runHookEntry(runPreToolUse, 'pre-tool-use-threw');

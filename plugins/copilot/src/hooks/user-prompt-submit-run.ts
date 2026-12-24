@@ -166,7 +166,8 @@ export const runUserPromptSubmit: HookHandler = async (event, stdin, options = {
 
   // A prompt whose scan did not finish and that was not refused was sent with
   // no verdict on it — counted like any fail-open. A refused one was stopped.
-  if (result.scanIncomplete !== undefined && !refuses) countFailOpen(options.countFailOpen);
+  if (result.scanIncomplete !== undefined && !refuses)
+    countFailOpen('input-unscanned', options.countFailOpen);
 
   const decision = promptDecision(capture.event, dialect, result);
   // Set only on a dialect whose stdout has no field to carry it, so this never

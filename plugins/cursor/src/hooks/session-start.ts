@@ -4,4 +4,4 @@
 import { runSessionStart } from './session-start-run.ts';
 import { runHookEntry } from './shared.ts';
 
-await runHookEntry(runSessionStart);
+await runHookEntry(runSessionStart, 'session-start-threw');

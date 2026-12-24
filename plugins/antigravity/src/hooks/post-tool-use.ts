@@ -54,4 +54,4 @@ async function main(): Promise<unknown> {
   return CARRY_ON;
 }
 
-await runHookFailOpen(main, CARRY_ON);
+await runHookFailOpen(main, 'post-tool-use-threw', CARRY_ON);

@@ -245,7 +245,7 @@ export async function runUpdate(argv: string[]): Promise<void> {
   if (updatedPlugins.length > 0) {
     const hosts = updatedPlugins.map((p) => p.name).join(' and ');
     out.write(`\n↻ Restart ${hosts} to load the updated plugin(s).\n`);
-    for (const p of updatedPlugins) out.write(hookTrustStep(findAgent(p.id)?.cliBin, 'update'));
+    for (const p of updatedPlugins) out.write(await hookTrustStep(findAgent(p.id), 'update'));
   }
   if (anyFailed) process.exitCode = 1;
 }

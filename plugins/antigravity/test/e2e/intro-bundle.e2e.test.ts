@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { removeTrees } from '../../../../test/helpers/remove-tree.ts';
+import { parseSurface } from '../../src/setup-show.ts';
 
 const PLUGIN_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const SHIPPED = join(PLUGIN_ROOT, 'plugin.json');
@@ -43,6 +44,23 @@ describe('the intro card of the built script', () => {
     writeFileSync(path, JSON.stringify(manifest));
     return card(path);
   };
+
+  // The wizard relays SHOW regions only, so the card and the notice have to be in one.
+  it('prints the card and the hook notice as a region the wizard relays', () => {
+    const home = mkdtempSync(join(tmpdir(), 'aka-intro-home-'));
+    dirs.push(home);
+    const run = spawnSync(
+      process.execPath,
+      [join(PLUGIN_ROOT, 'scripts/intro.js'), SHIPPED, '--session', 'abc'],
+      { encoding: 'utf8', env: { HOME: home, USERPROFILE: home } },
+    );
+    expect(run.status).toBe(0);
+    const { shows, status } = parseSurface(run.stdout);
+    expect(shows).toHaveLength(1);
+    expect(shows[0]).toContain('AKA Security');
+    expect(shows[0]).toContain("aka-antigravity's PreToolUse hook left no mark");
+    expect(status.trim()).toBe('');
+  });
 
   it('shows the version alone when the manifest names no publisher', () => {
     expect(cardOf({ version: '1.2.3' }).Version).toBe('1.2.3');

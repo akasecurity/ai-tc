@@ -56,6 +56,11 @@ describe('the files the mod loads', () => {
     expect((await modFiles()).filter((file) => !packed.has(file))).toEqual([]);
   });
 
+  // Not loaded at run time: `claude plugin validate` reads it to type-check the mod.
+  it('come with the engine’s declarations in the published package', () => {
+    expect(packedFiles()).toContain('hooks/engine.d.ts');
+  });
+
   it('are restored by Turbo when the build writes them', async () => {
     const { tasks } = readJson('turbo.json') as { tasks: { build: { outputs: string[] } } };
     const built = (await modFiles()).filter((file) => file.endsWith('.js'));

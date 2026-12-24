@@ -524,12 +524,12 @@ function openAndInitialize(
       if (modPolicy.current !== undefined)
         refreshModPolicySnapshot(dirname(file), modPolicy.current);
     };
-    const policies = new SqlitePoliciesRepository(db, onPolicyStateChange);
     // The layout base, so the pack-policy write path can see whether this
     // machine is attached and what its control plane requires. See
     // SqliteInstalledPacksRepository's constructor for why it is optional there
     // and threaded from here.
     const installedPacks = new SqliteInstalledPacksRepository(db, base, onPolicyStateChange);
+    const policies = new SqlitePoliciesRepository(db, onPolicyStateChange, installedPacks);
     const ruleProbeCache = new SqliteRuleProbeCacheRepository(db);
     const exceptions = new SqliteExceptionsRepository(db, undefined, onPolicyStateChange);
     const allowRules = new SqliteAllowRulesRepository(db, undefined, onPolicyStateChange);

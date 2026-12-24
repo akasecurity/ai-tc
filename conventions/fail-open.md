@@ -88,7 +88,7 @@ Claude Code hook server answers — draws on one deadline. Each sits inside what
   `permission: "deny"`, beforeSubmitPrompt with `continue: false`. preToolUse also counts MCP
   arguments left past the walk bounds in `plugins/cursor/src/hooks/tool-response.ts` in the
   hook fail-open tally, and reports them on stderr; it does not refuse the call for them,
-  and counts nothing for a call it refuses on a finding.
+  and counts nothing for a call it refuses.
 - **Cursor postToolUse** (the same bound and deadline): no refusal half, because the tool has
   already run. A field that comes back `scanIncomplete`, or tool output left past the walk
   bounds, is reported on stderr as unscanned and counted in the hook fail-open tally.
@@ -166,8 +166,7 @@ not merely the watchdog. Two blocking stretches sit on the capture path and comp
 per contended **statement** rather than once per open (so the reachable total is a multiple of
 2s; a hook that decides on a call opens with `readWhileLocked`, and once that open has waited
 out another writer, each statement after it on that connection waits at most 10 ms. Such a
-connection serves one hook: it skips the open's own seeding and upkeep, and the Claude Code hook
-server closes it after that hook), and §5's fast-path `scan()` is synchronous and in-process whenever the ruleset carries no
+connection serves one hook; see below), and §5's fast-path `scan()` is synchronous and in-process whenever the ruleset carries no
 pulled or custom regex rule. `emit` sits outside the race as well, so a stalled pipe has no
 deadline at all — and on that path the closing `process.exit(0)` is never reached either. This is §5's argument arriving at a second boundary — the fix for an unbounded stretch is
 to move it off the thread, never to lengthen the timer — and the consequence before 1.5.25 is
@@ -187,3 +186,12 @@ and drives all four built hooks against empty, malformed, truncated, scalar, bin
 oversized stdin plus an unopenable store. Every assertion there is a **presence** check —
 absence checks are the right shape on a host where silence is the answer and the wrong one here,
 where the adapter always prints one and `''` means that it did not.
+
+**`readWhileLocked` comes with a duty: a connection that opened past a lock is closed after the
+hook that opened it.** It skipped the open's own seeding and upkeep, and until it closes it gives
+up on any write that has to wait longer than those 10 ms. A process that runs one hook does its
+part by exiting. A process that runs several closes such a connection after each, as the Claude
+Code hook server does with `closingGateways`. A caller that keeps its gateway longer leaves the
+flag off. The shared `openGateway` in `@akasecurity/plugin-runtime` always sets it,
+`resolveDataGateway` sets it only when asked, and Claude Code's own `openGateway` makes every
+caller say which.

@@ -62,7 +62,8 @@ the per-category reasoning, the masked false positives it would suppress, any
 categories it skipped, and its notes.
 
 The command can also print a line on stderr about the conversation of a judgment
-run that AKA did not delete. Show the user every line, in full, that starts with
+run that AKA could not delete or did not find. Show the user every line, in full,
+that starts with
 `AKA could not delete the conversation` or `AKA found no saved conversation`.
 
 The preview also **persists that exact raw-free plan to a temp file and prints

@@ -3,6 +3,7 @@
 // the transcript several times under brain/<id>/.system_generated/logs, and a
 // database under conversations/.
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -138,6 +139,64 @@ describe('the judge cleanup', () => {
     }).toThrow(/exit 7/);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('AKA found no saved conversation nowhere of its');
+  });
+
+  // A run that reports an id with nothing under it, and saves its prompt under
+  // another name.
+  const savesElsewhere =
+    (saved: (stdin: string) => void): JudgeDeps['spawn'] =>
+    (_argv, _env, stdin) => {
+      saved(stdin);
+      return stream('nowhere');
+    };
+
+  it('removes the new conversation holding the run marker when the reported id has nothing', () => {
+    const home = tempHome();
+    let mine: string[] = [];
+    let theirs: string[] = [];
+    const warnings = judge(
+      home,
+      savesElsewhere((stdin) => {
+        mine = seedCopies(home, 'antigravity-cli', 'judge-run', stdin);
+        theirs = seedCopies(home, 'antigravity-cli', 'theirs', 'their own work');
+      }),
+    );
+    expect(mine.filter((p) => existsSync(p))).toEqual([]);
+    expect(theirs.filter((p) => !existsSync(p))).toEqual([]);
+    expect(warnings).toEqual([]);
+  });
+
+  it('keeps an older conversation that holds the run marker', () => {
+    const home = tempHome();
+    const older = seedCopies(home, 'antigravity-cli', 'theirs', 'their own work');
+    judge(
+      home,
+      savesElsewhere((stdin) => {
+        seedCopies(home, 'antigravity-cli', 'theirs', stdin);
+      }),
+    );
+    expect(older.filter((p) => !existsSync(p))).toEqual([]);
+  });
+
+  it('names the folder it could not delete, not the reported id', (ctx) => {
+    if (process.platform === 'win32' || process.getuid?.() === 0) {
+      ctx.skip('a removal is only refused here by POSIX mode bits');
+    }
+    const home = tempHome();
+    const folder = join(home, '.gemini', 'antigravity-cli', 'brain', 'judge-run');
+    try {
+      const warnings = judge(
+        home,
+        savesElsewhere((stdin) => {
+          seedFile(join(folder, 'transcript.jsonl'), stdin);
+          chmodSync(folder, 0o500);
+        }),
+      );
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain('AKA could not delete the conversation judge-run of its');
+    } finally {
+      chmodSync(folder, 0o700);
+    }
   });
 
   describe('when the warning itself throws', () => {

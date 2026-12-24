@@ -127,7 +127,7 @@ export async function runPostToolUse(
   // transcript record is guaranteed to belong to the running host.
   warnIfHostBelowFloor(config, getString(input, 'session_id'), getString(input, 'transcript_path'));
   const sessionId = getString(input, 'session_id');
-  const opened = openGateway(config);
+  const opened = openGateway(config, { readWhileLocked: true });
   // Opening the store is part of the hook: a store that will not open fails the
   // call open, as it always has.
   if (opened.gateway === null) throw opened.error;

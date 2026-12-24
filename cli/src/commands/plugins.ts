@@ -229,9 +229,10 @@ async function installPlugin(argv: string[], deps: InstallDeps): Promise<void> {
     process.stdout.write(
       `\n✓ Installed ${agent.name}.\n` +
         `  ↻ Restart ${agent.name} to load it.\n` +
-        hookTrustStep(cliBin, 'install') +
         `  Run \`aka init\` to scaffold your local store (if you haven't already).\n`,
     );
+    // Last, because Codex can take seconds to answer.
+    process.stdout.write(await hookTrustStep(agent, 'install'));
     return;
   }
   // Asked once more after a failure, so the fallback recipe below, which opens

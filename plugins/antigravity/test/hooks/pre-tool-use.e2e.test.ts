@@ -18,6 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { outOfTimeMessage } from '../../src/exception-guidance.ts';
 import { denyPointerMessage } from '../../src/hooks/pre-tool-use-decision.ts';
 import { withTempHome } from '../helpers/run-hook.ts';
 
@@ -37,10 +38,10 @@ interface HookRun {
 // Drive the real built hook against a throwaway ~/.aka home, feeding an
 // Antigravity PreToolUse payload on stdin. process.execPath is an absolute node
 // path, so the child needs no host PATH and inherits no ambient environment.
-function runHook(home: string, payload: unknown): HookRun {
+function runHook(home: string, payload: unknown, nodeOptions = ''): HookRun {
   try {
     const stdout = execFileSync(process.execPath, [HOOK_SCRIPT], {
-      env: { HOME: home, USERPROFILE: home },
+      env: { HOME: home, USERPROFILE: home, NODE_OPTIONS: nodeOptions },
       input: JSON.stringify(payload),
       encoding: 'utf8',
       maxBuffer: 16 * 1024 * 1024,
@@ -391,5 +392,38 @@ describe('pre-tool-use built hook: the scope key follows the target, not a root'
       expect(decisionOf(run).decision).toBe('allow');
       expectEveryCapture(home, { kind: 'code_change', scopeKey: null });
     }, 'aka-antigravity-ptu-scope-mixed-');
+  });
+});
+
+// Loaded into the hook ahead of its own code: each reading of the clock is ten
+// seconds after the one before, so the scan deadline has passed by the second text,
+// however fast the machine is.
+const LATE_CLOCK = `--import=data:text/javascript,${encodeURIComponent(`
+  const read = performance.now.bind(performance);
+  let readings = 0;
+  performance.now = () => read() + (readings += 1) * 10_000;
+`)}`;
+
+describe('pre-tool-use built hook — the scan deadline passes with small texts left', () => {
+  it('refuses the call for the time, and lets it through when there is time', () => {
+    withTempHome((home) => {
+      const payload = {
+        toolCall: {
+          name: 'edit_file',
+          args: {
+            TargetFile: '/tmp/a.ts',
+            Edits: [{ Replacement: 'one' }, { Replacement: 'two' }],
+          },
+        },
+        stepIdx: 0,
+        conversationId: 'conv-out-of-time',
+        workspacePaths: ['/tmp'],
+      };
+      expect(decisionOf(runHook(home, payload)).decision).toBe('allow');
+      expect(decisionOf(runHook(home, payload, LATE_CLOCK))).toEqual({
+        decision: 'deny',
+        reason: outOfTimeMessage('edit_file call'),
+      });
+    }, 'aka-antigravity-ptu-out-of-time-');
   });
 });

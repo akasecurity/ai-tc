@@ -447,7 +447,7 @@ describe('closingGateways', () => {
     await expect(
       closingGateways(() => {
         for (const label of ['a', 'b']) {
-          const opened = openGateway(loadConfig());
+          const opened = openGateway(loadConfig(), { readWhileLocked: true });
           if (opened.gateway === null) throw new Error('store did not open');
           const close = opened.gateway.close.bind(opened.gateway);
           opened.gateway.close = () => {
@@ -462,7 +462,7 @@ describe('closingGateways', () => {
   });
 
   it('does not track gateways opened outside it', async () => {
-    const opened = openGateway(loadConfig());
+    const opened = openGateway(loadConfig(), { readWhileLocked: true });
     if (opened.gateway === null) throw new Error('store did not open');
     const close = vi.spyOn(opened.gateway, 'close');
     await closingGateways(() => Promise.resolve());
@@ -487,11 +487,13 @@ describe('a held gateway', () => {
 
   it('is the same gateway for every open, and survives closingGateways', async () => {
     await reuseGateways(true);
-    const first = openGateway(loadConfig()).gateway;
-    const second = await closingGateways(() => Promise.resolve(openGateway(loadConfig()).gateway));
+    const first = openGateway(loadConfig(), { readWhileLocked: true }).gateway;
+    const second = await closingGateways(() =>
+      Promise.resolve(openGateway(loadConfig(), { readWhileLocked: true }).gateway),
+    );
     expect(first).not.toBeNull();
     expect(second === first).toBe(true);
-    expect(openGateway(loadConfig()).gateway === first).toBe(true);
+    expect(openGateway(loadConfig(), { readWhileLocked: true }).gateway === first).toBe(true);
   });
 
   it('is not kept past the hook when it opened past a held lock', async () => {
@@ -504,12 +506,14 @@ describe('a held gateway', () => {
     };
     try {
       const lock = lockStore(dbPath, { onCleanup });
-      const first = await closingGateways(() => Promise.resolve(openGateway(loadConfig()).gateway));
+      const first = await closingGateways(() =>
+        Promise.resolve(openGateway(loadConfig(), { readWhileLocked: true }).gateway),
+      );
       lock.release();
       expect(first).not.toBeNull();
 
       await closingGateways(async () => {
-        const next = openGateway(loadConfig()).gateway;
+        const next = openGateway(loadConfig(), { readWhileLocked: true }).gateway;
         if (next === null) throw new Error('store did not open');
         // Compared by identity, not with toBe: a failed toBe prints the closed gateway.
         expect(next === first).toBe(false);
@@ -538,10 +542,10 @@ describe('a held gateway', () => {
 
   it('ignores the close a hook runtime makes, so the next hook finds it open', async () => {
     await reuseGateways(true);
-    const lent = openGateway(loadConfig()).gateway;
+    const lent = openGateway(loadConfig(), { readWhileLocked: true }).gateway;
     if (lent === null) throw new Error('store did not open');
     await lent.close();
-    const again = openGateway(loadConfig()).gateway;
+    const again = openGateway(loadConfig(), { readWhileLocked: true }).gateway;
     expect(again === lent).toBe(true);
     // Still usable: a closed handle would throw here.
     await expect(again?.getPolicyBundle()).resolves.toMatchObject({ version: 'local' });
@@ -550,12 +554,12 @@ describe('a held gateway', () => {
   it('is replaced when the store file is not the one it opened', async () => {
     await reuseGateways(true);
     const config = loadConfig();
-    const first = openGateway(config).gateway;
+    const first = openGateway(config, { readWhileLocked: true }).gateway;
     await dropHeldGateway();
     rmSync(config.dbPath, { force: true });
     rmSync(`${config.dbPath}-wal`, { force: true });
     rmSync(`${config.dbPath}-shm`, { force: true });
-    const second = openGateway(config).gateway;
+    const second = openGateway(config, { readWhileLocked: true }).gateway;
     expect(second).not.toBeNull();
     // Compared by identity, not with toBe: a failed toBe prints the closed gateway.
     expect(second === first).toBe(false);
@@ -567,10 +571,10 @@ describe('a held gateway', () => {
     async () => {
       await reuseGateways(true);
       const config = loadConfig();
-      const first = openGateway(config).gateway;
+      const first = openGateway(config, { readWhileLocked: true }).gateway;
       rmSync(config.dbPath, { force: true });
       writeFileSync(config.dbPath, '');
-      const second = openGateway(config).gateway;
+      const second = openGateway(config, { readWhileLocked: true }).gateway;
       // Compared by identity, not with toBe: a failed toBe prints the closed gateway.
       expect(second === first).toBe(false);
     },
@@ -578,12 +582,12 @@ describe('a held gateway', () => {
 
   it('is closed when reuse is turned off, and opens are tracked again', async () => {
     await reuseGateways(true);
-    const held = openGateway(loadConfig()).gateway;
+    const held = openGateway(loadConfig(), { readWhileLocked: true }).gateway;
     await reuseGateways(false);
     const close = held === null ? undefined : vi.spyOn(held, 'close');
     const closed: string[] = [];
     await closingGateways(() => {
-      const opened = openGateway(loadConfig()).gateway;
+      const opened = openGateway(loadConfig(), { readWhileLocked: true }).gateway;
       if (opened === null) throw new Error('store did not open');
       const original = opened.close.bind(opened);
       opened.close = () => {

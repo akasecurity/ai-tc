@@ -1344,7 +1344,8 @@ jobs:
   # Claude Code mod runtime: the redaction mod ships as hooks/mod.ts plus a
   # bundled engine, and only Claude Code itself can say whether it loads and
   # rewrites a prompt. `claude plugin test` runs the fixture plugin that
-  # test/mod-runtime/prepare.mjs stages from the BUILT plugin.
+  # test/mod-runtime/prepare.mjs stages from the BUILT plugin. The same script then
+  # runs `claude plugin validate --strict`, which type-checks hooks/mod.ts.
   #
   # The CLI is pinned exactly: a mod-runtime contract that moves under us would
   # turn this red for a reason no commit here caused. Bump it deliberately.
@@ -1387,6 +1388,9 @@ jobs:
 
       # An empty config dir, so nothing on the runner can leak into the run.
       - name: Mod runtime tests
+        env:
+          # The CLI is installed here, so its absence fails instead of skipping.
+          AKA_MOD_VALIDATE_TEST: '1'
         run: |
           CLAUDE_CONFIG_DIR="$(mktemp -d)"
           export CLAUDE_CONFIG_DIR

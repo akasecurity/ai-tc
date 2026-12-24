@@ -22,7 +22,7 @@ import { readFileSync } from 'node:fs';
 import { loadConfig } from '@akasecurity/plugin-sdk';
 
 import { hookNotice, hookState, sessionArg } from './hook-trust.ts';
-import { fenced } from './present.ts';
+import { fenced, show } from './present.ts';
 import { renderSetupIntro } from './render.ts';
 
 // Product copy. Not in the manifest because it's marketing wording, not a fact
@@ -64,19 +64,18 @@ try {
   // The card is worth showing without it.
 }
 
-process.stdout.write(
-  `${fenced(
-    renderSetupIntro({
-      name: NAME,
-      tagline: TAGLINE,
-      repository: repoLabel(text(manifest.homepage) || text(listing.websiteUrl)),
-      version: text(manifest.version),
-      publisher:
-        text(manifest.author) || text(fields(manifest.author).name) || text(listing.developerName),
-      adds: ADDS,
-    }) + notice,
-  )}\n`,
-);
+const card = renderSetupIntro({
+  name: NAME,
+  tagline: TAGLINE,
+  repository: repoLabel(text(manifest.homepage) || text(listing.websiteUrl)),
+  version: text(manifest.version),
+  publisher:
+    text(manifest.author) || text(fields(manifest.author).name) || text(listing.developerName),
+  adds: ADDS,
+});
+
+// A SHOW region, so the wizard relays the card and the notice.
+process.stdout.write(show(fenced(card + notice)));
 
 // Match the other adapter scripts (query.js, onboard.js) which hard-exit on
 // completion so no stray handle can keep the process alive.

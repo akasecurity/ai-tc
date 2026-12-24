@@ -290,7 +290,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
   {
     packId: 'command-risk',
     name: 'Risky agent commands',
-    version: '0.5.0',
+    version: '0.5.1',
     defaultPolicy: 'warn',
     rawRules: [
       commandRiskPkillBroad,

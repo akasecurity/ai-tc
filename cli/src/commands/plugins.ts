@@ -226,10 +226,11 @@ async function installPlugin(argv: string[], deps: InstallDeps): Promise<void> {
   );
   const { ok, output } = installAgentPlugin(agent.id, 'inherit');
   if (ok) {
+    const trustStep = await hookTrustStep(agent, 'install');
     process.stdout.write(
       `\n✓ Installed ${agent.name}.\n` +
         `  ↻ Restart ${agent.name} to load it.\n` +
-        hookTrustStep(cliBin, 'install') +
+        trustStep +
         `  Run \`aka init\` to scaffold your local store (if you haven't already).\n`,
     );
     return;

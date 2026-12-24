@@ -1,9 +1,9 @@
 /**
  * Whether this plugin's hooks are on in the Codex session a script was started from.
  *
- * Codex keeps a plugin's hooks off until the user trusts them in /hooks, asks
- * again when an update changes a hook, and prints nothing about it under
- * `codex exec`. An installed plugin can therefore be checking nothing.
+ * Codex keeps a plugin's hooks off until the user trusts them in /hooks, can
+ * turn them off again when the plugin is updated, and prints nothing about it
+ * under `codex exec`. An installed plugin can therefore be checking nothing.
  *
  * The screens that ask are commands a skill runs, so when the PreToolUse hook is
  * on it sees that very command first. It leaves two marks under the session's id:
@@ -147,8 +147,8 @@ export function hookNotice(state: HookState): string | undefined {
         '  1. Type /hooks in Codex, review the hooks of aka-codex and trust them.',
         '  2. Start a new Codex session.',
         '',
-        '  Codex keeps hooks off until you trust them, and asks again after an update',
-        '  that changes one. `codex exec` skips untrusted hooks without a message.',
+        '  Codex keeps hooks off until you trust them, and an update of the plugin can',
+        '  turn them off again. `codex exec` skips untrusted hooks without a message.',
       ].join('\n');
     case 'unknown':
       return [

@@ -10,7 +10,7 @@
 // Regenerate after adding/removing a rule or pack under rules/:
 //   pnpm --filter @akasecurity/plugin-sdk gen:bundled-packs
 //
-// 10 packs / 151 rules.
+// 10 packs / 155 rules.
 /* eslint-disable simple-import-sort/imports */
 import type { BuiltinPolicyId } from '@akasecurity/schema';
 import agentEgressAgentProbeHost from '../../../rules/agent-egress/agent-probe-host.json';
@@ -132,6 +132,7 @@ import secretsInfraApiKeyHeader from '../../../rules/secrets-infra/api-key-heade
 import secretsInfraBasicAuthHeader from '../../../rules/secrets-infra/basic-auth-header.json';
 import secretsInfraBasicAuthUrl from '../../../rules/secrets-infra/basic-auth-url.json';
 import secretsInfraBearerToken from '../../../rules/secrets-infra/bearer-token.json';
+import secretsInfraDbClientPassword from '../../../rules/secrets-infra/db-client-password.json';
 import secretsInfraDbConnectionString from '../../../rules/secrets-infra/db-connection-string.json';
 import secretsInfraDockerConfigAuth from '../../../rules/secrets-infra/docker-config-auth.json';
 import secretsInfraEnvKeyValue from '../../../rules/secrets-infra/env-key-value.json';
@@ -153,12 +154,15 @@ import secretsDiscordToken from '../../../rules/secrets/discord-token.json';
 import secretsGcpServiceAccountKey from '../../../rules/secrets/gcp-service-account-key.json';
 import secretsGithubPat from '../../../rules/secrets/github-pat.json';
 import secretsGitlabToken from '../../../rules/secrets/gitlab-token.json';
+import secretsGoogleApiKey from '../../../rules/secrets/google-api-key.json';
+import secretsGoogleOauthToken from '../../../rules/secrets/google-oauth-token.json';
 import secretsHerokuApiKey from '../../../rules/secrets/heroku-api-key.json';
 import secretsNpmToken from '../../../rules/secrets/npm-token.json';
 import secretsOpenaiApiKey from '../../../rules/secrets/openai-api-key.json';
 import secretsPulumiAccessToken from '../../../rules/secrets/pulumi-access-token.json';
 import secretsSendgridKey from '../../../rules/secrets/sendgrid-key.json';
 import secretsSlackToken from '../../../rules/secrets/slack-token.json';
+import secretsSlackWebhookUrl from '../../../rules/secrets/slack-webhook-url.json';
 import secretsStripeLiveKey from '../../../rules/secrets/stripe-live-key.json';
 import secretsTailscaleKey from '../../../rules/secrets/tailscale-key.json';
 import secretsTerraformCloudToken from '../../../rules/secrets/terraform-cloud-token.json';
@@ -483,7 +487,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
   {
     packId: 'secrets',
     name: 'Secrets & Credentials',
-    version: '0.2.2',
+    version: '0.3.0',
     defaultPolicy: 'warn',
     rawRules: [
       secretsAwsAccessKey,
@@ -508,6 +512,9 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       secretsGithubPat,
       secretsGcpServiceAccountKey,
       secretsTailscaleKey,
+      secretsGoogleApiKey,
+      secretsGoogleOauthToken,
+      secretsSlackWebhookUrl,
     ],
     shortNames: {
       'secrets/aws-access-key': 'AWS access key',
@@ -532,12 +539,15 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'secrets/github-pat': 'GitHub token',
       'secrets/gcp-service-account-key': 'GCP service account key',
       'secrets/tailscale-key': 'Tailscale key',
+      'secrets/google-api-key': 'Google API key',
+      'secrets/google-oauth-token': 'Google OAuth token',
+      'secrets/slack-webhook-url': 'Slack webhook URL',
     },
   },
   {
     packId: 'secrets-infra',
     name: 'Infrastructure Secrets',
-    version: '0.2.3',
+    version: '0.3.0',
     rawRules: [
       secretsInfraSshPrivateKey,
       secretsInfraDbConnectionString,
@@ -553,6 +563,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       secretsInfraKubeconfigToken,
       secretsInfraApiKeyHeader,
       secretsInfraGenericHighEntropySecret,
+      secretsInfraDbClientPassword,
     ],
     shortNames: {
       'secrets-infra/ssh-private-key': 'SSH private key',
@@ -569,6 +580,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'secrets-infra/api-key-header': 'API key header',
       'secrets-infra/generic-high-entropy-secret': 'High-entropy secret',
       'secrets-infra/secret-config-value': 'Secret config value',
+      'secrets-infra/db-client-password': 'Database client password',
     },
   },
 ];

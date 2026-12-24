@@ -552,6 +552,31 @@ describe('the schema rejects catastrophic patterns that can match empty', () => 
   });
 });
 
+// `db-client-password` skips the escaping in front of a value it refuses. The
+// shared corpora put no long run of backslashes where a password is expected.
+describe('db-client-password reads a run of backslashes once', () => {
+  it.each(['MYSQL_PWD=', 'mysql -u a -p', 'redis-cli -a '])('after %s', (lead) => {
+    const rule = bundled.find((r) => r.id === 'secrets-infra/db-client-password');
+    if (rule === undefined) throw new Error('the db-client-password rule is missing');
+    const cost = (fill: string): number => {
+      const text = lead + fill.repeat(4_000);
+      let best = Infinity;
+      for (let i = 0; i < 4; i++) {
+        const start = performance.now();
+        scan(text, [rule]);
+        best = Math.min(best, performance.now() - start);
+      }
+      return best;
+    };
+    const plainMs = cost('a');
+    const runMs = cost('\\');
+    expect(
+      runMs,
+      `the rule took ${runMs.toFixed(1)}ms on the run against ${plainMs.toFixed(1)}ms on plain text`,
+    ).toBeLessThan(Math.max(plainMs, 1) * 50);
+  });
+});
+
 describe('the probe battery itself', () => {
   // Without this, the suite above passes trivially if the probes stop being
   // adversarial (a refactor drops the terminator, shrinks the lengths, …) —

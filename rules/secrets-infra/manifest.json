@@ -2,7 +2,7 @@
   "specVersion": 1,
   "id": "secrets-infra",
   "name": "Infrastructure Secrets",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "rules": [
     "ssh-private-key",
     "db-connection-string",
@@ -17,6 +17,7 @@
     "docker-config-auth",
     "kubeconfig-token",
     "api-key-header",
-    "generic-high-entropy-secret"
+    "generic-high-entropy-secret",
+    "db-client-password"
   ]
 }

@@ -1135,9 +1135,10 @@ function postureLines(dataDir: string, nowMs: number): string[] {
  * field did not finish or could not run. "failed open" is the right
  * word for both — each is content the host received with no verdict on it —
  * so the first line counts them together, with the hook server's timeouts, a mod
- * helper that gave no answer and faults in the session account handling. The line
- * below it gives the counts by reason. "no known reason" covers a fail-open
- * recorded without one and one whose name only a newer plugin has.
+ * helper that gave no answer and faults in the session account handling. Where at
+ * least one reason is known, the line below it gives the counts by reason. Its "no
+ * known reason" covers a fail-open recorded without one and one whose name only a
+ * newer plugin has.
  *
  * A fail-open is silent by contract — no output, exit 0, the session never
  * notices — so a machine whose hooks throw on every call reads exactly like

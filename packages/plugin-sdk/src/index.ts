@@ -237,6 +237,8 @@ export {
   SOURCE_EXTENSIONS,
 } from './scan-files.ts';
 export { scopeKeyMemo, sessionRootScopeKey, toolCallScopeKey } from './scope-key.ts';
+export type { HookState, ScreenMarkStep } from './screen-marks.ts';
+export { leaveScreenMark, screenCommand, screenHookState, sessionArg } from './screen-marks.ts';
 export type { SecretSightings } from './secret-sightings.ts';
 export { secretSightingsOf } from './secret-sightings.ts';
 export type { SecretSpan, SecretSpanScanner } from './secret-spans.ts';

@@ -41,6 +41,12 @@ const spawned = vi.hoisted(() => ({
   // What the stubbed shared apply does and returns. A case replaces it to stand
   // in for a refusal the shared path makes on its own, before any spawn.
   apply: (): { ok: boolean; output: string } => ({ ok: true, output: '' }),
+  // What Codex answers about the plugin's hooks, and which plugin was asked for.
+  trust: null as LocalOps.CodexHookTrust | null,
+  asked: [] as string[],
+  // What the command has printed so far, and what it had printed when Codex was asked.
+  printed: '',
+  printedWhenAsked: '',
 }));
 
 vi.mock('@akasecurity/local-ops', async (importActual) => {
@@ -55,6 +61,12 @@ vi.mock('@akasecurity/local-ops', async (importActual) => {
       spawned.calls.push(agentId);
       return spawned.apply();
     },
+    // Never the real one, which would start the developer's own codex.
+    codexHookTrust: (ref: string) => {
+      spawned.asked.push(ref);
+      spawned.printedWhenAsked = spawned.printed;
+      return Promise.resolve(spawned.trust);
+    },
   };
 });
 
@@ -62,10 +74,12 @@ const { runPlugins } = await import('../../src/commands/plugins.ts');
 
 async function captureAsync(fn: () => void | Promise<void>): Promise<string> {
   let out = '';
+  spawned.printed = '';
   const spy = vi
     .spyOn(process.stdout, 'write')
     .mockImplementation((chunk: string | Uint8Array): boolean => {
       out += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+      spawned.printed = out;
       return true;
     });
   try {
@@ -92,6 +106,9 @@ let home: string;
 
 beforeEach(() => {
   spawned.calls = [];
+  spawned.asked = [];
+  spawned.printedWhenAsked = '';
+  spawned.trust = null;
   spawned.available = true;
   spawned.apply = () => ({ ok: true, output: '' });
   process.exitCode = undefined;
@@ -582,10 +599,38 @@ describe('what is left to do after a Codex install', () => {
     expect(process.exitCode).toBeUndefined();
   });
 
+  it('codex: names the hooks that are off when Codex says which', async () => {
+    spawned.trust = { running: ['SessionStart'], off: ['PreToolUse', 'Stop'] };
+    const out = await captureAsync(() => runPlugins(['install', 'codex'], NO_HOST_VERSION));
+    expect(spawned.asked).toEqual(['aka-codex@ai-tc']);
+    expect(out).toContain(
+      '  ! Codex does not run these aka-codex hooks yet: PreToolUse, Stop.\n' +
+        '    Type /hooks in Codex to trust them, or to switch them on.\n',
+    );
+    expect(out).not.toContain('SessionStart');
+  });
+
+  // Codex can take seconds to answer, and the install is done by then.
+  it('codex: confirms the install before it asks Codex', async () => {
+    const out = await captureAsync(() => runPlugins(['install', 'codex'], NO_HOST_VERSION));
+    expect(spawned.printedWhenAsked).toContain('✓ Installed Codex CLI.\n');
+    expect(spawned.printedWhenAsked).toContain('Run `aka init`');
+    // Only the step itself comes after the answer.
+    expect(out.slice(spawned.printedWhenAsked.length)).toMatch(/^ {2}! Then type \/hooks .*\n$/);
+  });
+
+  it('codex: gives no step when every hook is trusted already', async () => {
+    spawned.trust = { running: ['SessionStart', 'PreToolUse'], off: [] };
+    const out = await captureAsync(() => runPlugins(['install', 'codex'], NO_HOST_VERSION));
+    expect(out).toContain('  ✓ Codex trusts all 2 aka-codex hooks.\n');
+    expect(out).not.toContain('/hooks');
+  });
+
   it('claude-code: does not mention a step that host does not have', async () => {
     const out = await captureAsync(() => runPlugins(['install', 'claude-code'], NO_HOST_VERSION));
     expect(out).toContain('✓ Installed');
     expect(out).not.toContain('/hooks');
+    expect(spawned.asked).toEqual([]);
     expect(process.exitCode).toBeUndefined();
   });
 
@@ -593,6 +638,7 @@ describe('what is left to do after a Codex install', () => {
     spawned.apply = () => ({ ok: false, output: '' });
     const { out, err } = await captureBoth(() => runPlugins(['install', 'codex'], NO_HOST_VERSION));
     expect(out).not.toContain('/hooks');
+    expect(spawned.asked).toEqual([]);
     expect(out).not.toContain('✓ Installed');
     expect(err).toContain('✗ Install failed');
     expect(process.exitCode).toBe(1);

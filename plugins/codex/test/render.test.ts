@@ -1154,3 +1154,16 @@ describe('renderFindings — variable name', () => {
     expect(out).toContain(`${name} = AKIA…MPLE`);
   });
 });
+
+// The card cannot see whether a settings write succeeded.
+it.each(['missing', 'unknown'] as const)(
+  'the first-run card does not say the settings were saved while the hook is %s',
+  (hooks) => {
+    const out = renderFirstRun(
+      { calibration: 'floor', health: 100, findings: 0, recommendations: 0, hooks },
+      readRegisteredSkills(),
+    );
+    expect(out).not.toContain('settings are saved');
+    expect(out.startsWith('! ')).toBe(true);
+  },
+);

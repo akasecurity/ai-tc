@@ -391,6 +391,24 @@ describe('performTriageWriteback', () => {
     expect(res.categoriesWritten).toBe(8);
   });
 
+  it('names each pack the posture does not reach once, over the evidence and the floor', async () => {
+    const fake = fakeWriters();
+    const plan = planTriageWriteback([hit()], rec([{ action: 'redact' }]));
+    const res = await performTriageWriteback(
+      plan,
+      {
+        ...fake.writers,
+        policies: {
+          ...fake.writers.policies,
+          applyCategoryLevel: (c: DetectionCategory) =>
+            c === 'secret' ? ['Mixed', 'Team secrets'] : c === 'pii' ? ['Mixed'] : [],
+        },
+      },
+      { createdBy: 'me', now: 0, floor: severityFloorPosture() },
+    );
+    expect(res.keptPacks).toEqual(['Mixed', 'Team secrets']);
+  });
+
   it('does not write any suppression when the plan resolved none', async () => {
     // fpIds point at an id absent from the join, so nothing resolves regardless
     // of the relaxed count check.

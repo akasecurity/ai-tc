@@ -11,9 +11,12 @@
  * A raw handle sets no `busy_timeout` at all and is refused immediately, which
  * is why the code-level assertions use one.
  */
+import { DatabaseSync } from 'node:sqlite';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import { openLocalDatabase } from '../../src/database.ts';
+import { sourceProjectId } from '../../src/ids.ts';
 import { failOpenTransaction } from '../../src/internal/transactions.ts';
 import { SqlitePoliciesRepository } from '../../src/repositories/policies.ts';
 import { captureEvent, captureFinding } from '../helpers/capture-fixtures.ts';
@@ -232,6 +235,70 @@ describe('opening a store for reading while its write lock is held', () => {
       .prepare("SELECT action FROM policies WHERE json_extract(target, '$.category') = 'secret'")
       .get();
     expect(row).toEqual({ action: 'warn' });
+  });
+
+  // Opens past a held lock that ends the moment the open has waited for it in vain.
+  // The rest of the open could write then, so what it leaves alone it has skipped.
+  const openPastLock = (): void => {
+    const lock = lockStore(store.dbFile, { onCleanup: store.onCleanup });
+    const prototype: { exec: (sql: string) => void } = DatabaseSync.prototype;
+    const exec = prototype.exec;
+    let refused = 0;
+    const spy = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (
+      this: DatabaseSync,
+      sql: string,
+    ) {
+      try {
+        exec.call(this, sql);
+      } catch (error) {
+        refused += 1;
+        lock.release();
+        throw error;
+      }
+    });
+    try {
+      const db = openToRead();
+      expect(db.openedWhileLocked).toBe(true);
+      db.close();
+    } finally {
+      spy.mockRestore();
+      lock.release();
+    }
+    expect(refused).toBe(1);
+  };
+
+  it('leaves the repair of project ids to the next open', () => {
+    store.open().close();
+    const raw = store.openRaw();
+    const url = 'https://github.com/acme/app.git';
+    raw
+      .prepare(
+        `INSERT INTO source_project (id, url, name, attributes, first_seen, last_seen)
+         VALUES ('earlier-id', ?, 'app', '{}', 100, 200)`,
+      )
+      .run(url);
+    const ids = () => raw.prepare('SELECT id FROM source_project').all();
+
+    openPastLock();
+    expect(ids()).toEqual([{ id: 'earlier-id' }]);
+
+    store.open().close();
+    expect(ids()).toEqual([{ id: sourceProjectId(url) }]);
+  });
+
+  it('leaves the seeding of the categories to the next open', () => {
+    store.open().close();
+    const raw = store.openRaw();
+    const seeds = () => raw.prepare('SELECT target, action FROM policies ORDER BY target').all();
+    const seeded = seeds();
+    expect(seeded).not.toEqual([]);
+    raw.exec('DELETE FROM policies');
+
+    openPastLock();
+    expect(seeds()).toEqual([]);
+
+    store.open().close();
+    expect(seeds()).toEqual(seeded);
   });
 
   it('still fails when the open has something to write', () => {

@@ -77,6 +77,13 @@ and 1.6.3, followed by a `run_command` call:
   path".
 - `PLUGIN_ROOT` is empty in the shell of `run_command` (1.6.3).
 
+## The conversation id in a command
+
+A command that `run_command` starts has the environment variable
+`ANTIGRAVITY_CONVERSATION_ID`. It equals the `conversationId` that `PreToolUse` gets on
+stdin, and `PreToolUse` runs before the command (1.1.28, 1.2.17, 1.3.6, 1.4.12, 1.5.21
+and 1.6.3).
+
 ## `hooks.json` in the log
 
 For a file it rejects, the CLI writes a line "failed to parse hooks for plugin" with

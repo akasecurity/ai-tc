@@ -35,9 +35,9 @@
  * brain/<conversationId>/, a tree ../history/transcripts.ts sweeps, and in
  * conversations/<conversationId>.db beside it. This file therefore removes both
  * itself, in a finally. Removal is BEST EFFORT: a kill -9 between the write and
- * the cleanup leaves them on disk. A run whose conversation could not be removed
- * says so on stderr. Each prompt carries its own run marker, so a run that
- * reported no conversation id deletes only what holds that marker.
+ * the cleanup leaves them on disk. A run says so on stderr when its conversation
+ * could not be removed or was not found. Each prompt carries its own run marker,
+ * so a run that reported no conversation id deletes only what holds that marker.
  *
  * The verdict is read from the `result` event's `response` field; stderr is
  * captured and discarded, because run logging can echo raw content and must
@@ -448,6 +448,10 @@ function holdsMarker(conversationId: string, marker: string, home?: string): boo
   });
 }
 
+// 'left' means something was found for the run's conversation and at least part
+// of it is still there; 'not-found' means there was nothing to remove.
+export type CleanupOutcome = 'removed' | 'left' | 'not-found';
+
 // Remove the conversation this judge run created.
 //
 // Attribution is deliberately conservative, because the cost of the two errors
@@ -459,15 +463,12 @@ function holdsMarker(conversationId: string, marker: string, home?: string): boo
 //     marker. Being the one that appeared proves nothing: the user can start a
 //     session while the judge runs, or instead of a judge that never started.
 // Anything else is left on disk on purpose.
-//
-// Returns true only when something was found for the run's conversation and all
-// of it is gone.
 export function cleanupConversation(
   conversationId: string | undefined,
   before: ReadonlySet<string>,
   home?: string,
   marker?: string,
-): boolean {
+): CleanupOutcome {
   // The same segment rule at the site that performs the delete, because this
   // function is exported and its `conversationId` argument is a caller's to
   // choose. An unusable id is DROPPED rather than returned on, so attribution
@@ -492,19 +493,32 @@ export function cleanupConversation(
       // act on — with an fs error about a path the user can delete themselves.
     }
   }
-  return found.length > 0 && !found.some((path) => existsSync(path));
+  if (found.length === 0) return 'not-found';
+  return found.some((path) => existsSync(path)) ? 'left' : 'removed';
 }
 
-// Raw-free: fixed text, plus the id only when it is a plain folder name.
-function leftBehindWarning(conversationId: string | undefined): string {
+// The line for a cleanup that did not remove the run's conversation. Raw-free:
+// fixed text, plus the id only when it is a plain folder name. The setup skill
+// quotes the start of both lines (skills/setup/references/calibrate.md).
+export function cleanupNotice(
+  outcome: Exclude<CleanupOutcome, 'removed'>,
+  conversationId: string | undefined,
+): string {
   const which =
     conversationId !== undefined && isConversationSegment(conversationId)
       ? ` ${conversationId}`
       : '';
+  if (outcome === 'left') {
+    return (
+      `AKA could not delete the conversation${which} of its judge run. It can hold the raw ` +
+      'values: delete it yourself from the brain/ and conversations/ folders under ' +
+      '~/.gemini/antigravity-cli/ (or ~/.gemini/antigravity/).\n'
+    );
+  }
   return (
-    `AKA could not delete the conversation${which} of its judge run. If one was saved, it can ` +
-    'hold the raw values: delete it yourself from the brain/ and conversations/ folders under ' +
-    '~/.gemini/antigravity-cli/ (or ~/.gemini/antigravity/).\n'
+    `AKA found no saved conversation${which} of its judge run under ~/.gemini/antigravity-cli/ ` +
+    'or ~/.gemini/antigravity/. If it was saved in another folder, or in a form AKA does not ' +
+    'recognize, it can hold the raw values: delete it yourself.\n'
   );
 }
 
@@ -524,7 +538,7 @@ export interface JudgeDeps {
   // Override the OS home root when locating the brain store for cleanup.
   // Supplied only by tests/harnesses; no production call site passes it.
   home?: string;
-  // Where the could-not-delete warning goes; stderr when not given.
+  // Where the line of cleanupNotice goes; stderr when not given.
   warn?: (message: string) => void;
 }
 
@@ -622,15 +636,20 @@ export function runJudge(hits: readonly TriageHit[], deps: JudgeDeps): TriageRec
     conversationId = scan.conversationId;
     return parseVerdict(envelopeFrom(scan).response);
   } finally {
-    const removed = cleanupConversation(conversationId, before, deps.home, marker);
-    // A spawn that never started a conversation has nothing to report.
-    const saved =
-      ran ||
-      conversationId !== undefined ||
-      [...brainConversationIds(deps.home)].some((id) => !before.has(id));
-    if (!removed && saved) {
+    const outcome = cleanupConversation(conversationId, before, deps.home, marker);
+    // A run that answered or named its conversation saved one somewhere, so not
+    // finding it is worth a line. A failed run that did neither may never have
+    // started one, and a conversation that appeared meanwhile without the run's
+    // marker is not its own.
+    const started = ran || conversationId !== undefined;
+    if (outcome === 'left' || (outcome === 'not-found' && started)) {
       const warn = deps.warn ?? ((message: string) => process.stderr.write(message));
-      warn(leftBehindWarning(conversationId));
+      try {
+        warn(cleanupNotice(outcome, conversationId));
+      } catch {
+        // A throw here would replace the verdict, or the error the try block is
+        // throwing, with a fault of the warning.
+      }
     }
   }
 }

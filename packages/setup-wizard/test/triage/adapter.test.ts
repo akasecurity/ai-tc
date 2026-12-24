@@ -335,6 +335,65 @@ describe('runApply — the confirm drift refusal rides the presenter seam', () =
   });
 });
 
+describe('runApply — the applied confirmation', () => {
+  const confirm = async (keptPacks: string[]): Promise<string[]> => {
+    const shown: string[] = [];
+    const plan: PersistedPlan = {
+      version: PLAN_FILE_VERSION,
+      posture: { secret: 'block' },
+      entries: [],
+      showcase: [],
+      join: [],
+      notes: '',
+      current: {},
+    };
+    const code = await runApply({
+      present: {
+        ...sentinelPresenter().present,
+        show: (text) => {
+          shown.push(text);
+          return text;
+        },
+      },
+      argv: ['--confirmed', '--plan', PLAN_PATH],
+      readStream: (): never => {
+        throw new Error('confirm must not read the stream');
+      },
+      runJudge: (): never => {
+        throw new Error('confirm must not run the judge');
+      },
+      modelJudgeConsent: () => true,
+      openDb: () => ({
+        policies: {
+          getCategoryAction: () => undefined,
+          upsertCategoryAction: vi.fn(),
+          applyCategoryLevel: (category) => (category === 'secret' ? keptPacks : []),
+        },
+        exceptions: { create: () => Promise.resolve() },
+        close: vi.fn(),
+      }),
+      now: () => 0,
+      createdBy: () => 'tester',
+      stdout: vi.fn(),
+      stderr: vi.fn(),
+      planIO: { write: () => PLAN_PATH, read: () => plan, delete: vi.fn() },
+    });
+    expect(code).toBe(0);
+    return shown;
+  };
+
+  it('is the presenter line alone when the posture reaches every pack', async () => {
+    expect(await confirm([])).toEqual(['<<APPLIED:8:0>>']);
+  });
+
+  it('names the packs it does not reach in the same block', async () => {
+    expect(await confirm(['Team secrets'])).toEqual([
+      '<<APPLIED:8:0>>\n! Still at a lower level of their own: Team secrets. ' +
+        'Change that on the Detections page of `aka dashboard`.',
+    ]);
+  });
+});
+
 describe('runApply — the store-unavailable note rides the presenter seam', () => {
   it('leads the gate with the presenter note when the store cannot be opened, still exit 0', async () => {
     const { code, out } = await drive({

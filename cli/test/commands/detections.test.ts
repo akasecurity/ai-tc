@@ -15,9 +15,8 @@ import { renderDetectionsTable, runDetections } from '../../src/commands/detecti
 
 // The refusal itself is proven against a real contended store one layer down
 // (packages/persistence/test/repositories/rule-probe-cache.test.ts, via
-// lockStore). That helper does not cross the package wall, and what is left to
-// prove here is the CLI's three-way branch — so this forces the shape the
-// repository returns on a swallowed write instead of re-rolling the harness.
+// lockStore). What is left to prove here is the CLI's three-way branch, so this
+// forces the shape the repository returns on a swallowed write and locks nothing.
 const refuse = vi.hoisted(() => ({ clear: false }));
 vi.mock('@akasecurity/persistence', async (importOriginal) => {
   const actual = await importOriginal<typeof Persistence>();

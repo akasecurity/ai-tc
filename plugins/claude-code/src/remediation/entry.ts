@@ -54,6 +54,7 @@ import {
 } from '@akasecurity/schema';
 import { presentBatchedRemediation, routeRemediationOption } from '@akasecurity/setup-wizard';
 import { resolveRemediationDeliverable } from '@akasecurity/setup-wizard';
+import { keptPacksNote } from '@akasecurity/setup-wizard';
 import { type StandingPostureResult, writeStandingSecretPosture } from '@akasecurity/setup-wizard';
 import { renderRedactionOutcome } from '@akasecurity/setup-wizard';
 
@@ -126,10 +127,15 @@ function present(frameText: string): void {
 
 // The posture confirmation line both the redact routes' post-redact posture
 // write and the 'set-secret-redact' shortcut print.
-function postureConfirmation(result: StandingPostureResult): string {
-  return result.persisted
-    ? `✓ From now on, I'll treat secrets like these as ${result.level}.\n`
-    : "I couldn't save that detection level just now — my records weren't reachable.\n";
+export function postureConfirmation(result: StandingPostureResult): string {
+  if (!result.persisted) {
+    return "I couldn't save that detection level just now — my records weren't reachable.\n";
+  }
+  const note = keptPacksNote(result.keptPacks ?? []);
+  return (
+    `✓ From now on, I'll treat secrets like these as ${result.level}.\n` +
+    (note === '' ? '' : `${note}\n`)
+  );
 }
 
 // Persist the chosen standing 'secret' posture to the policies store, opening

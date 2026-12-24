@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { hookNotice } from '../src/hook-trust.ts';
+import { renderCategoriesTuned } from '../src/render.ts';
 
 // The scripts can only tell whether hooks ran if the skill hands them the
 // session id, so the command line in each SKILL.md is half of the feature.
@@ -42,6 +43,16 @@ describe('skills that report on hooks pass the Codex session id', () => {
     }
   });
 
+  // Codex turns every hook of the plugin off after an update, not only a changed one.
+  it('the notice and the setup skill say that an update can turn the hooks off', () => {
+    expect(hookNotice('missing')?.replace(/\s+/g, ' ')).toContain(
+      'Codex keeps hooks off until you trust them, and an update of the plugin can turn them off again.',
+    );
+    expect(skill('setup').replace(/\s+/g, ' ')).toContain(
+      'the user has most likely not trusted the hooks yet, or an update turned them off again.',
+    );
+  });
+
   it('setup summary', () => {
     expect(skill('setup')).toContain(
       'node "/<plugin-root>/scripts/firstrun.js" --surfaced <count> --live-keys <count> --session "${CODEX_SESSION_ID}"',
@@ -52,6 +63,18 @@ describe('skills that report on hooks pass the Codex session id', () => {
     const text = skill('setup').replace(/\s+/g, ' ');
     expect(text).toContain(
       `If the summary said "You're all set", end with one warm close: "That's it — I'm watching out for Codex going forward."`,
+    );
+  });
+
+  it('setup looks for unread records first, and claims saved settings only after a write confirmed it', () => {
+    const text = skill('setup').replace(/\s+/g, ' ');
+    const store = text.indexOf(`If the summary said "I couldn't check my records just now"`);
+    expect(store).toBeGreaterThan(-1);
+    expect(store).toBeLessThan(text.indexOf('Type /hooks in Codex to see whether the aka-codex'));
+    // Every write that saves the settings on some path of the wizard.
+    expect(renderCategoriesTuned(8)).toContain('✓ Set all');
+    expect(text).toContain(
+      'only if a write on this run printed its `✓ Set all` line: `apply-suppressions.js --confirmed`, `onboard.js --floor` or `onboard.js --posture`',
     );
   });
 

@@ -199,7 +199,9 @@ function sweepStrandedTemps(realPath: string): void {
 /**
  * Redact every in-scope leaked-key occurrence in place and report the real count of
  * keys actually redacted (a key counts only when its raw value was present, struck,
- * and the rewrite persisted) plus exactly which of the input targets were struck.
+ * the rewrite persisted, and no copy of the transcript that may still hold it was
+ * left, one outside the scope roots included) plus exactly which of the input
+ * targets were struck.
  * Targets outside the scope roots are skipped and their files never written.
  * Targets against the same file are folded into a single read/rewrite. Each file is
  * handled best-effort: a read or write failure on one artifact is skipped so the
@@ -209,6 +211,11 @@ export function redactLeakedKeysDetailed(
   targets: readonly RedactionTarget[],
   scope: RedactionScope = platformRedactionScope(),
 ): RedactionDetail {
+  // A target counts when at least one file was rewritten without its value and no
+  // file that may still hold it was left as it was.
+  const rewritten = new Set<RedactionTarget>();
+  const left = new Set<RedactionTarget>();
+
   // Group the in-scope targets (keeping each target's identity, not just its raw
   // value) by the real path of the file they strike, so a file with several leaked
   // keys is read and rewritten once.
@@ -217,17 +224,20 @@ export function redactLeakedKeysDetailed(
     if (target.rawValue === '') continue;
     const artifactPath = resolveRedactableArtifact(target.where.filePath, scope);
     if (artifactPath === null) continue;
-    for (const path of new Set([artifactPath, ...transcriptCopies(artifactPath)])) {
+    for (const copy of new Set([artifactPath, ...transcriptCopies(artifactPath)])) {
+      const path = resolveRedactableArtifact(copy, scope);
+      if (path === null) {
+        // Outside the scope, or gone since the listing: not opened, so it may
+        // still hold the value.
+        left.add(target);
+        continue;
+      }
       const existing = byFile.get(path);
       if (existing === undefined) byFile.set(path, [target]);
       else existing.push(target);
     }
   }
 
-  // A target counts when at least one file was rewritten without its value and no
-  // file that may still hold it was left as it was.
-  const rewritten = new Set<RedactionTarget>();
-  const left = new Set<RedactionTarget>();
   for (const [filePath, fileTargets] of byFile) {
     let content: string;
     let mode: number;

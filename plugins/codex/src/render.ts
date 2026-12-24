@@ -450,11 +450,10 @@ export function renderFirstRun(s: FirstRunSummary, registry: readonly string[]):
   // cause-neutral rather than naming a failure that may not have happened.
   const notice = hookNotice(s.hooks ?? 'running');
   const heading =
-    notice !== undefined
-      ? `Your settings are saved.\n\n${notice}`
-      : s.calibration === 'scan'
-        ? "✓ You're all set — tuned to this machine."
-        : "✓ You're all set — I've started you on safe defaults. Rerun the aka-setup skill anytime to calibrate from Codex's activity.";
+    notice ??
+    (s.calibration === 'scan'
+      ? "✓ You're all set — tuned to this machine."
+      : "✓ You're all set — I've started you on safe defaults. Rerun the aka-setup skill anytime to calibrate from Codex's activity.");
 
   // Nothing-surfaced degradation: with no findings in the store the numeric
   // Health/detections/recommendations triple would read as a scan tally over an

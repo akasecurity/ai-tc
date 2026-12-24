@@ -859,14 +859,25 @@ what happened, show the one-liner so they can retry later, and continue the
 wizard normally. The hooks and this setup work without the CLI; the dashboard needs
 it.
 
-**Close the wizard.** The first-run summary already confirmed the saved posture
-and pointed at the aka-dashboard and aka-scan skills. How to close does not depend
-on the CLI offer, whether they installed it, declined, or the install failed.
+**Close the wizard.** When the first-run summary could read the records, it showed
+the posture and pointed at the aka-dashboard and aka-scan skills. How to close does
+not depend on the CLI offer, whether they installed it, declined, or the install
+failed.
+
+Take the first of these that fits. In each, say that the settings are saved
+only if a write on this run printed its `✓ Set all` line:
+`apply-suppressions.js --confirmed`, `onboard.js --floor` or
+`onboard.js --posture`. If none did, say instead that they were not saved.
+
+If the summary said "I couldn't check my records just now", close with: "Your
+settings are saved. I could not read my records just now; run the aka-health
+skill later." If the summary also carries a notice about the PreToolUse hook, do
+not say that Codex is being watched.
 
 If the summary said "You're all set", end with one warm close: "That's it — I'm
 watching out for Codex going forward."
 
-If it did not, do not say that Codex is being watched. Close with: "Your settings
+Otherwise do not say that Codex is being watched. Close with: "Your settings
 are saved. Type /hooks in Codex to see whether the aka-codex hooks are trusted —
 they check nothing while they are not."
 

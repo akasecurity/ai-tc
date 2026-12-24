@@ -63,6 +63,6 @@ write. Do the following in order:
    [finish.md](finish.md) and continue with step 6 to show the installed summary
    and hand off to the dashboard, using honest no-scan copy. No scan ran, so
    there is **no surfaced count** — call
-   `firstrun.js` with **no `--surfaced` flag** (the same floor-fallback rule
-   step 6 already follows when no calibration frame was emitted). Step 7
-   then runs as written.
+   `firstrun.js` with **no `--surfaced` flag**, but still with `--session` (the same
+   floor-fallback rule step 6 already follows when no calibration frame was
+   emitted). Step 7 then runs as written.

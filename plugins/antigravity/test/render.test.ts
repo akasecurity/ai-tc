@@ -46,6 +46,7 @@ import {
   renderRecommend,
   renderRecommendedPosture,
   renderStartLight,
+  renderStatusLine,
   runQuery,
   topFindings,
 } from '../src/render.ts';
@@ -483,6 +484,7 @@ describe('renderFirstRun — installed card', () => {
   const populated = (over: Partial<Parameters<typeof renderFirstRun>[0]> = {}): string =>
     renderFirstRun(
       {
+        hooks: 'running',
         calibration: 'scan',
         posture: renderPosture([
           { category: 'secret', action: 'redact' },
@@ -624,6 +626,7 @@ describe('renderFirstRun — installed card', () => {
     // dashboard handoff is withheld (never a fabricated '0 worth a look').
     const out = renderFirstRun(
       {
+        hooks: 'running',
         calibration: 'scan',
         posture: renderPosture([{ category: 'secret', action: 'redact' }]),
         health: 40,
@@ -1073,6 +1076,75 @@ describe('read-surface footers name skills this host can actually invoke', () =>
   });
 });
 
+// With findings in the store these screens are full, and the notice must not be
+// left to the empty ones.
+const LOG = '~/.gemini/antigravity-cli/log/';
+describe.each([
+  { hooks: 'missing', footer: 'PreToolUse hook left no mark' },
+  { hooks: 'unknown', footer: 'PreToolUse hook not checked' },
+] as const)('screens with content while the hooks are $hooks', ({ hooks, footer }) => {
+  const status = {
+    score: 100,
+    unreviewed: { critical: 0, high: 0, medium: 0, low: 1 },
+    openFindings: 1,
+  };
+
+  it.each([
+    ['findings', () => renderFindings([finding()], status, undefined, hooks)],
+    ['recommend', () => renderRecommend(buildRecommendations([finding()]), status, hooks)],
+  ])('%s says where to look and gives no score', (_name, render) => {
+    const out = render();
+    expect(out).toContain(LOG);
+    expect(out).toContain(footer);
+    expect(out).not.toContain('/100');
+  });
+
+  it('the setup summary says where to look, gives no score and does not say all set', () => {
+    const out = renderFirstRun(
+      {
+        calibration: 'scan',
+        health: 100,
+        findings: 3,
+        recommendations: 1,
+        worthALook: 1,
+        topFindings: [finding()],
+        hooks,
+      },
+      readRegisteredSkills(),
+    );
+    expect(out).toContain(LOG);
+    expect(out).toContain('3 detections');
+    expect(out).not.toContain('/100');
+    expect(out).not.toContain("You're all set");
+  });
+
+  it('the setup summary does not call an empty store clean', () => {
+    const out = renderFirstRun(
+      { calibration: 'floor', health: 100, findings: 0, recommendations: 0, hooks },
+      readRegisteredSkills(),
+    );
+    expect(out).toContain(LOG);
+    expect(out).toContain('No findings recorded yet.');
+    expect(out).not.toContain('Nothing needs your attention');
+    expect(out).not.toContain('starting clean');
+  });
+});
+
+it.each(['running', 'missing', 'unknown'] as const)(
+  'an empty findings screen names the level it was filtered to, hooks %s',
+  (hooks) => {
+    const status = {
+      score: 72,
+      unreviewed: { critical: 1, high: 0, medium: 0, low: 0 },
+      openFindings: 1,
+    };
+    const out = renderFindings([], status, 'low', hooks);
+    expect(out).toContain('No low findings recorded yet');
+    expect(out.includes(LOG)).toBe(hooks !== 'running');
+    expect(out).not.toContain('/100');
+  },
+);
+
 describe('renderFindings — variable name', () => {
   it('shows the variable a secret was assigned to beside its masked match', () => {
     const ansi = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
@@ -1086,3 +1158,53 @@ describe('renderFindings — variable name', () => {
     expect(out).toContain(`${name} = AKIA…MPLE`);
   });
 });
+
+describe('renderStatusLine', () => {
+  const summary: HealthSummary = {
+    findings: 0,
+    byAction: { block: 0, redact: 0, warn: 0, allow: 0, log: 0 },
+    bySeverity: { critical: 0, high: 0, medium: 0, low: 0 },
+    coverage: 1,
+  };
+
+  it('prints the score when the hook runs', () => {
+    expect(visible(renderStatusLine(summary, 'running'))).toMatch(/health \d+\/100/);
+  });
+
+  it.each([
+    ['missing', 'PreToolUse hook left no mark'],
+    ['unknown', 'PreToolUse hook not checked'],
+  ] as const)('gives no score while the hook is %s', (hooks, words) => {
+    const out = visible(renderStatusLine(summary, hooks));
+    expect(out).toContain(words);
+    expect(out).not.toContain('/100');
+  });
+});
+
+it('the first-run card gives no score when it is told nothing about the hook', () => {
+  const out = renderFirstRun(
+    { calibration: 'floor', health: 100, findings: 0, recommendations: 0 },
+    readRegisteredSkills(),
+  );
+  expect(out).toContain('Could not check whether Antigravity runs');
+  expect(out).not.toContain("You're all set");
+});
+
+// The status line is coloured; the words are what is asserted.
+function visible(text: string): string {
+  // eslint-disable-next-line no-control-regex -- matching the ANSI CSI escape
+  return text.replace(/\x1b\[[0-9;]*m/g, '');
+}
+
+// The card cannot see whether a settings write succeeded.
+it.each(['missing', 'unknown'] as const)(
+  'the first-run card does not say the settings were saved while the hook is %s',
+  (hooks) => {
+    const out = renderFirstRun(
+      { calibration: 'floor', health: 100, findings: 0, recommendations: 0, hooks },
+      readRegisteredSkills(),
+    );
+    expect(out).not.toContain('settings are saved');
+    expect(out.startsWith('! ')).toBe(true);
+  },
+);

@@ -12,8 +12,8 @@
 // range: it omitted plugin-bundled hooks until 1.2.3, and AKA's are
 // plugin-bundled.
 //
-// What it cannot degrade into is a DENIAL. This host reads a hook that ran
-// and said nothing as a `deny`, but a dropped or unreachable entry spawns no
+// What it cannot degrade into is a DENIAL. Before 1.5.25 this host reads a
+// hook that ran and failed as a `deny`, but a dropped or unreachable entry spawns no
 // process at all, so there is no exit code to misread and the tool call follows
 // the host's own permission flow. The failure is absence, not a wedged session.
 //

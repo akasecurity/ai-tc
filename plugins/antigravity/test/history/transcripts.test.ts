@@ -20,7 +20,7 @@ import {
   parseTranscriptToolCalls,
   parseTranscriptUsage,
   peekSessionOriginator,
-  transcriptsDir,
+  transcriptsDirs,
 } from '../../src/history/transcripts.ts';
 
 function line(obj: unknown): string {
@@ -971,36 +971,28 @@ describe('iterateHistory — which of a conversations two transcript files is re
   });
 });
 
-describe('transcriptsDir — the brain root', () => {
-  // This package shipped `~/.gemini/antigravity-cli/brain` twice: once carried
-  // over from the Codex template, once as a correction that was still wrong.
-  // Both times every unit test passed, because a test that spells the same
-  // literal as the implementation agrees with it whatever it says. So the
-  // assertion that can actually fail on a wrong constant is the one below that
-  // consults the filesystem — the two here only pin the known-wrong values out.
-  it('is under ~/.gemini and is not the editor store or the -cli path', () => {
-    const dir = transcriptsDir();
-    expect(dir.startsWith(join(homedir(), '.gemini'))).toBe(true);
-    expect(dir).not.toContain('antigravity-cli');
-    expect(dir).not.toContain('antigravity-ide');
-  });
-
-  it('honours the home override so no suite depends on the real home', () => {
-    expect(transcriptsDir('/tmp/fake-home')).toBe(
+describe('transcriptsDirs — the brain roots', () => {
+  // A test that spells the same literal as the implementation agrees with it
+  // whatever it says, so the assertion that can fail on a wrong constant is the
+  // one below that consults the filesystem.
+  it('names the CLI folder first, then the other, and not the editor store', () => {
+    expect(transcriptsDirs('/tmp/fake-home')).toEqual([
+      join('/tmp/fake-home', '.gemini', 'antigravity-cli', 'brain'),
       join('/tmp/fake-home', '.gemini', 'antigravity', 'brain'),
-    );
+    ]);
+    expect(transcriptsDirs().every((dir) => dir.startsWith(join(homedir(), '.gemini')))).toBe(true);
   });
 
-  // The guard with teeth: where Antigravity is actually installed, the root
-  // this module names must be a directory that exists. Skips where it is not
-  // installed (CI, a contributor without it), so it never turns into a flake —
-  // but on any machine that has run the CLI it goes red the moment the path
-  // literal drifts from where the host really writes.
+  // Where Antigravity is installed, one of the roots this module names must be a
+  // directory that exists. Skips where it is not installed.
   it('names a directory that exists wherever Antigravity is installed', (ctx) => {
-    if (!existsSync(join(homedir(), '.gemini'))) {
+    const installed = ['antigravity-cli', 'antigravity'].some((app) =>
+      existsSync(join(homedir(), '.gemini', app)),
+    );
+    if (!installed) {
       ctx.skip('Antigravity is not installed on this machine');
       return;
     }
-    expect(existsSync(transcriptsDir())).toBe(true);
+    expect(transcriptsDirs().some((dir) => existsSync(dir))).toBe(true);
   });
 });

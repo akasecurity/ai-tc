@@ -355,7 +355,7 @@ export function renderSetupIntro(meta: PluginMeta): string {
 
   const details = defList([
     ['Repository', meta.repository],
-    ['Version', `${meta.version} · ${meta.publisher}`],
+    ['Version', [meta.version, meta.publisher].filter((part) => part !== '').join(' · ')],
     ['Adds', meta.adds],
   ]);
 

@@ -4,8 +4,9 @@
 // place this hook denies because it could not decide. Without it a large
 // enough field keeps the in-process scan busy past the watchdog, and what the
 // call gets then is a race: the watchdog's allow for a field nothing finished
-// scanning, or the host's kill, which this host reads as a deny with no reason
-// attached. The refusal is a decision instead, and it says why.
+// scanning, or the host's kill, after which the call runs (from Antigravity 1.5.25
+// on) or is denied with no reason attached (before). The refusal is a decision
+// instead, and it says why.
 //
 // Pure (no I/O) so it unit-tests without a hook process: hook entry files run
 // main() on import and must NEVER be imported by tests.

@@ -15,7 +15,7 @@ If the user asked for a specific port, pass `--port <N>` through unchanged;
 otherwise run it with no arguments.
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/dashboard.js" [--port <N>]
+node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/dashboard.js" [--port <N>]
 ```
 
 This mirrors the `aka dashboard` CLI command: it serves the OSS web-ui against

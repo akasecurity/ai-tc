@@ -31,8 +31,7 @@
  * child is detached + unref, so a burst of tool calls produces at most one
  * background pass plus the one worker that runs when the window closes.
  *
- * Fail-open on a fail-closed host: `runHookFailOpen` always writes `{}` and
- * exits 0 — see shared.ts.
+ * Fail-open: `runHookFailOpen` always writes `{}` and exits 0 — see shared.ts.
  */
 import { loadConfig } from '@akasecurity/plugin-sdk';
 

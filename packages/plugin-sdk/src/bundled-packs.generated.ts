@@ -10,7 +10,7 @@
 // Regenerate after adding/removing a rule or pack under rules/:
 //   pnpm --filter @akasecurity/plugin-sdk gen:bundled-packs
 //
-// 10 packs / 142 rules.
+// 10 packs / 155 rules.
 /* eslint-disable simple-import-sort/imports */
 import type { BuiltinPolicyId } from '@akasecurity/schema';
 import agentEgressAgentProbeHost from '../../../rules/agent-egress/agent-probe-host.json';
@@ -60,23 +60,32 @@ import codeFlawsXssDangerouslySet from '../../../rules/code-flaws/xss-dangerousl
 import codeFlawsXssInnerHtml from '../../../rules/code-flaws/xss-inner-html.json';
 import codeFlawsXssUnescapedRender from '../../../rules/code-flaws/xss-unescaped-render.json';
 import commandRiskAlibabaOssHost from '../../../rules/command-risk/alibaba-oss-host.json';
+import commandRiskBrowserStoreRead from '../../../rules/command-risk/browser-store-read.json';
 import commandRiskCloudTokenStash from '../../../rules/command-risk/cloud-token-stash.json';
 import commandRiskCredentialFileAccess from '../../../rules/command-risk/credential-file-access.json';
 import commandRiskCredentialFileGrep from '../../../rules/command-risk/credential-file-grep.json';
 import commandRiskCredentialFileRead from '../../../rules/command-risk/credential-file-read.json';
+import commandRiskCredentialFileRemoteCopy from '../../../rules/command-risk/credential-file-remote-copy.json';
+import commandRiskCredentialFileUpload from '../../../rules/command-risk/credential-file-upload.json';
 import commandRiskCurlPipeShell from '../../../rules/command-risk/curl-pipe-shell.json';
+import commandRiskDiskDeviceOverwrite from '../../../rules/command-risk/disk-device-overwrite.json';
 import commandRiskDownloadThenExecute from '../../../rules/command-risk/download-then-execute.json';
 import commandRiskDownloadedFileExecutedLater from '../../../rules/command-risk/downloaded-file-executed-later.json';
 import commandRiskGitForcePush from '../../../rules/command-risk/git-force-push.json';
 import commandRiskGitPushToAddedRemote from '../../../rules/command-risk/git-push-to-added-remote.json';
 import commandRiskGitResetHard from '../../../rules/command-risk/git-reset-hard.json';
+import commandRiskKeychainRead from '../../../rules/command-risk/keychain-read.json';
 import commandRiskObjectStorageUpload from '../../../rules/command-risk/object-storage-upload.json';
 import commandRiskOffensiveSecurityTool from '../../../rules/command-risk/offensive-security-tool.json';
 import commandRiskPkillBroad from '../../../rules/command-risk/pkill-broad.json';
 import commandRiskProcessSecretRead from '../../../rules/command-risk/process-secret-read.json';
 import commandRiskProtectedPathAccess from '../../../rules/command-risk/protected-path-access.json';
 import commandRiskReconThenEgress from '../../../rules/command-risk/recon-then-egress.json';
+import commandRiskRemoteCodeRun from '../../../rules/command-risk/remote-code-run.json';
+import commandRiskReverseShellScript from '../../../rules/command-risk/reverse-shell-script.json';
+import commandRiskReverseShell from '../../../rules/command-risk/reverse-shell.json';
 import commandRiskRmRfHomeOrShared from '../../../rules/command-risk/rm-rf-home-or-shared.json';
+import commandRiskScheduledDownloadRun from '../../../rules/command-risk/scheduled-download-run.json';
 import commandRiskSecretEnvIntoEgress from '../../../rules/command-risk/secret-env-into-egress.json';
 import commandRiskSqlLogWebshell from '../../../rules/command-risk/sql-log-webshell.json';
 import commandRiskViteDevServerExploitPath from '../../../rules/command-risk/vite-dev-server-exploit-path.json';
@@ -123,6 +132,7 @@ import secretsInfraApiKeyHeader from '../../../rules/secrets-infra/api-key-heade
 import secretsInfraBasicAuthHeader from '../../../rules/secrets-infra/basic-auth-header.json';
 import secretsInfraBasicAuthUrl from '../../../rules/secrets-infra/basic-auth-url.json';
 import secretsInfraBearerToken from '../../../rules/secrets-infra/bearer-token.json';
+import secretsInfraDbClientPassword from '../../../rules/secrets-infra/db-client-password.json';
 import secretsInfraDbConnectionString from '../../../rules/secrets-infra/db-connection-string.json';
 import secretsInfraDockerConfigAuth from '../../../rules/secrets-infra/docker-config-auth.json';
 import secretsInfraEnvKeyValue from '../../../rules/secrets-infra/env-key-value.json';
@@ -144,12 +154,15 @@ import secretsDiscordToken from '../../../rules/secrets/discord-token.json';
 import secretsGcpServiceAccountKey from '../../../rules/secrets/gcp-service-account-key.json';
 import secretsGithubPat from '../../../rules/secrets/github-pat.json';
 import secretsGitlabToken from '../../../rules/secrets/gitlab-token.json';
+import secretsGoogleApiKey from '../../../rules/secrets/google-api-key.json';
+import secretsGoogleOauthToken from '../../../rules/secrets/google-oauth-token.json';
 import secretsHerokuApiKey from '../../../rules/secrets/heroku-api-key.json';
 import secretsNpmToken from '../../../rules/secrets/npm-token.json';
 import secretsOpenaiApiKey from '../../../rules/secrets/openai-api-key.json';
 import secretsPulumiAccessToken from '../../../rules/secrets/pulumi-access-token.json';
 import secretsSendgridKey from '../../../rules/secrets/sendgrid-key.json';
 import secretsSlackToken from '../../../rules/secrets/slack-token.json';
+import secretsSlackWebhookUrl from '../../../rules/secrets/slack-webhook-url.json';
 import secretsStripeLiveKey from '../../../rules/secrets/stripe-live-key.json';
 import secretsTailscaleKey from '../../../rules/secrets/tailscale-key.json';
 import secretsTerraformCloudToken from '../../../rules/secrets/terraform-cloud-token.json';
@@ -290,7 +303,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
   {
     packId: 'command-risk',
     name: 'Risky agent commands',
-    version: '0.5.1',
+    version: '0.6.0',
     defaultPolicy: 'warn',
     rawRules: [
       commandRiskPkillBroad,
@@ -314,6 +327,15 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       commandRiskSecretEnvIntoEgress,
       commandRiskProcessSecretRead,
       commandRiskViteDevServerExploitPath,
+      commandRiskRemoteCodeRun,
+      commandRiskScheduledDownloadRun,
+      commandRiskReverseShell,
+      commandRiskReverseShellScript,
+      commandRiskDiskDeviceOverwrite,
+      commandRiskCredentialFileUpload,
+      commandRiskCredentialFileRemoteCopy,
+      commandRiskKeychainRead,
+      commandRiskBrowserStoreRead,
     ],
     shortNames: {
       'command-risk/pkill-broad': 'Broad pkill',
@@ -337,6 +359,15 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'command-risk/secret-env-into-egress': 'Secret env sent out',
       'command-risk/process-secret-read': 'Process or cluster secret read',
       'command-risk/vite-dev-server-exploit-path': 'Vite dev-server exploit path',
+      'command-risk/remote-code-run': 'Remote code run',
+      'command-risk/scheduled-download-run': 'Scheduled download run',
+      'command-risk/reverse-shell': 'Reverse shell',
+      'command-risk/reverse-shell-script': 'Scripted reverse shell',
+      'command-risk/disk-device-overwrite': 'Disk device overwrite',
+      'command-risk/credential-file-upload': 'Credential file upload',
+      'command-risk/credential-file-remote-copy': 'Credential file remote copy',
+      'command-risk/keychain-read': 'Keychain read',
+      'command-risk/browser-store-read': 'Browser store read',
     },
   },
   {
@@ -456,7 +487,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
   {
     packId: 'secrets',
     name: 'Secrets & Credentials',
-    version: '0.2.2',
+    version: '0.3.0',
     defaultPolicy: 'warn',
     rawRules: [
       secretsAwsAccessKey,
@@ -481,6 +512,9 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       secretsGithubPat,
       secretsGcpServiceAccountKey,
       secretsTailscaleKey,
+      secretsGoogleApiKey,
+      secretsGoogleOauthToken,
+      secretsSlackWebhookUrl,
     ],
     shortNames: {
       'secrets/aws-access-key': 'AWS access key',
@@ -505,12 +539,15 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'secrets/github-pat': 'GitHub token',
       'secrets/gcp-service-account-key': 'GCP service account key',
       'secrets/tailscale-key': 'Tailscale key',
+      'secrets/google-api-key': 'Google API key',
+      'secrets/google-oauth-token': 'Google OAuth token',
+      'secrets/slack-webhook-url': 'Slack webhook URL',
     },
   },
   {
     packId: 'secrets-infra',
     name: 'Infrastructure Secrets',
-    version: '0.2.4',
+    version: '0.3.0',
     rawRules: [
       secretsInfraSshPrivateKey,
       secretsInfraDbConnectionString,
@@ -526,6 +563,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       secretsInfraKubeconfigToken,
       secretsInfraApiKeyHeader,
       secretsInfraGenericHighEntropySecret,
+      secretsInfraDbClientPassword,
     ],
     shortNames: {
       'secrets-infra/ssh-private-key': 'SSH private key',
@@ -542,6 +580,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'secrets-infra/api-key-header': 'API key header',
       'secrets-infra/generic-high-entropy-secret': 'High-entropy secret',
       'secrets-infra/secret-config-value': 'Secret config value',
+      'secrets-infra/db-client-password': 'Database client password',
     },
   },
 ];

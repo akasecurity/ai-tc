@@ -12,5 +12,6 @@
   "secrets-infra/kubeconfig-token": "Kubeconfig token",
   "secrets-infra/api-key-header": "API key header",
   "secrets-infra/generic-high-entropy-secret": "High-entropy secret",
-  "secrets-infra/secret-config-value": "Secret config value"
+  "secrets-infra/secret-config-value": "Secret config value",
+  "secrets-infra/db-client-password": "Database client password"
 }

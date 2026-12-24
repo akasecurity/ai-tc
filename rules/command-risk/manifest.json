@@ -2,7 +2,7 @@
   "specVersion": 1,
   "id": "command-risk",
   "name": "Risky agent commands",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "defaultPolicy": "warn",
   "rules": [
     "pkill-broad",
@@ -25,6 +25,15 @@
     "sql-log-webshell",
     "secret-env-into-egress",
     "process-secret-read",
-    "vite-dev-server-exploit-path"
+    "vite-dev-server-exploit-path",
+    "remote-code-run",
+    "scheduled-download-run",
+    "reverse-shell",
+    "reverse-shell-script",
+    "disk-device-overwrite",
+    "credential-file-upload",
+    "credential-file-remote-copy",
+    "keychain-read",
+    "browser-store-read"
   ]
 }

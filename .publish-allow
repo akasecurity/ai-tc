@@ -2,3 +2,10 @@
 tailnet-ip	rules/agent-egress/fixtures/cloud-metadata-access.json
 local-model	rules/agent-harness-tamper/agent-approval-bypass.json
 local-model	rules/agent-harness-tamper/fixtures/agent-approval-bypass.json
+tailnet-ip	rules/command-risk/fixtures/secret-env-into-egress.json
+GoogleGeminiAPIKey	rules/secrets/google-api-key.json
+GoogleGeminiAPIKey	rules/secrets/fixtures/google-api-key.json
+GoogleOauth2	rules/secrets/google-oauth-token.json
+GoogleOauth2	rules/secrets/fixtures/google-oauth-token.json
+SlackWebhook	rules/secrets/slack-webhook-url.json
+SlackWebhook	rules/secrets/fixtures/slack-webhook-url.json

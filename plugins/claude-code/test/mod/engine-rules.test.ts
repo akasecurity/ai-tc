@@ -5,7 +5,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { bundledDetections } from '@akasecurity/plugin-sdk';
-import { POINTER_TOKEN_PATTERN, VAULT_INLINE_REVEAL_MAX_PER_MESSAGE } from '@akasecurity/schema';
+import {
+  builtinPolicyToAction,
+  POINTER_TOKEN_PATTERN,
+  VAULT_INLINE_REVEAL_MAX_PER_MESSAGE,
+} from '@akasecurity/schema';
 import { describe, expect, it } from 'vitest';
 
 const HOOKS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'hooks');
@@ -49,10 +53,17 @@ describe('hooks/engine-rules.js', () => {
     expect(readData().packs).toEqual(want);
   });
 
-  it('holds an action for every rule, and the schema’s pointer pattern and reveal cap', () => {
+  it('holds an action for every rule that is not just logged, and no other', () => {
+    const want = bundledDetections().flatMap(({ rules, defaultPolicyId }) => {
+      const action = defaultPolicyId === undefined ? 'log' : builtinPolicyToAction(defaultPolicyId);
+      return action === 'log' ? [] : rules.map(({ id }) => [id, action]);
+    });
+    expect(want.length).toBeGreaterThan(0);
+    expect(readData().actions).toEqual(Object.fromEntries(want));
+  });
+
+  it('holds the schema’s pointer pattern and reveal cap', () => {
     const data = readData();
-    const ids = bundledDetections().flatMap(({ rules }) => rules.map(({ id }) => id));
-    expect(Object.keys(data.actions).sort()).toEqual(ids.sort());
     expect(data.pointerPattern).toBe(POINTER_TOKEN_PATTERN.source);
     expect(data.revealCap).toBe(VAULT_INLINE_REVEAL_MAX_PER_MESSAGE);
   });

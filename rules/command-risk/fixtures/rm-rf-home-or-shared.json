@@ -495,5 +495,47 @@
     "text": "rm -rf ~/work//demo-app/dist",
     "shouldMatch": false,
     "eventKind": "tool_use"
+  },
+  {
+    "label": "folder of home with ten slashes at the end",
+    "text": "rm -rf ~/Documents//////////",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder of home behind eleven dots",
+    "text": "rm -rf ~/./././././././././././Documents",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder of home behind twelve slashes",
+    "text": "rm -rf ~////////////Documents",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "deep folder behind eleven dots",
+    "text": "rm -rf ~/./././././././././././work/demo-app/dist",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "previous folder",
+    "text": "rm -rf ~-",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder in the previous folder",
+    "text": "rm -rf ~-/build",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "name that starts with a tilde and a dot",
+    "text": "rm -rf ~.",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
   }
 ]

@@ -504,6 +504,98 @@ describe('ssh-private-key pays its END-marker tail once per header', () => {
   });
 });
 
+// A second shape the battery does not build: a home path followed by a long run
+// of `/` or `/.`. The pattern reads such a run in a loop, and a loop that can
+// give part of the run back to what follows it costs the square of its length.
+// The rule is compared with itself on a folder name of the same length, so only
+// the shape of the text differs.
+describe('rm-rf-home-or-shared reads a run of separators once', () => {
+  it.each([
+    ['slashes after home', '/'],
+    ['dot segments after home', '/.'],
+  ])('costs about what a folder name costs on %s', (_label, unit) => {
+    const rule = bundled.find((r) => r.id === 'command-risk/rm-rf-home-or-shared');
+    expect(rule).toBeDefined();
+    if (rule === undefined) return;
+    const chars = 20_000;
+    // A deep folder after the run is not reported, so every way to split the
+    // run is tried.
+    const command = (run: string): string => `rm -rf ~${run}/b/c/d`;
+    const cost = (text: string): number => {
+      let best = Infinity;
+      for (let i = 0; i < 3; i++) {
+        const before = performance.now();
+        scan(text, [rule], { eventKind: 'tool_use' });
+        best = Math.min(best, performance.now() - before);
+      }
+      return best;
+    };
+    const run = unit.repeat(chars / unit.length);
+    expect(scan(command(run), [rule], { eventKind: 'tool_use' })).toEqual([]);
+    const runMs = cost(command(run));
+    const nameMs = cost(command(`/${'a'.repeat(chars - 1)}`));
+    expect(
+      runMs,
+      `the rule took ${runMs.toFixed(1)}ms on ${String(chars)} chars of "${unit}" against ` +
+        `${nameMs.toFixed(1)}ms on a folder name of that length; the run is being split again ` +
+        `at every separator.`,
+    ).toBeLessThan(Math.max(nameMs, 1) * 20);
+  });
+});
+
+// What stands before a downloaded file is read back from the file's name, in
+// loops over flags, words and blanks. Two shapes make that slow on text the
+// battery does not build: a word that can be read in two ways, where every
+// split of the row is tried, and a run of blanks read again from each position
+// in it. Each row is compared with plain words of the same length.
+describe('download-then-execute reads what stands before the file once', () => {
+  const cost = (text: string): number => {
+    const rule = bundled.find((r) => r.id === 'command-risk/download-then-execute');
+    if (rule === undefined) throw new Error('the rule is not bundled');
+    expect(scan(text, [rule], { eventKind: 'tool_use' })).toEqual([]);
+    let best = Infinity;
+    for (let i = 0; i < 3; i++) {
+      const before = performance.now();
+      scan(text, [rule], { eventKind: 'tool_use' });
+      best = Math.min(best, performance.now() - before);
+    }
+    return best;
+  };
+  const fill = (unit: string, chars: number): string =>
+    unit.repeat(Math.ceil(chars / unit.length)).slice(0, chars);
+
+  // Short, because the cost doubles with every few words.
+  it.each([
+    ['flags that may take a value', ' -o', 96],
+    ['a user flag and its command', ' sudo -u', 144],
+  ])('costs about what words cost on %s', (_label, unit, chars) => {
+    const command = (filler: string): string => `curl -o t u; x${fill(filler, chars)} 't'`;
+    const rowMs = cost(command(unit));
+    const wordsMs = cost(command(' ab'));
+    expect(
+      rowMs,
+      `the rule took ${rowMs.toFixed(1)}ms on ${String(chars)} chars of "${unit}" against ` +
+        `${wordsMs.toFixed(1)}ms on words; a word is being read in more than one way.`,
+    ).toBeLessThan(Math.max(wordsMs, 1) * 20);
+  });
+
+  it.each([
+    ['line breaks', '\n'],
+    ['spaces', ' '],
+    ['spaces and tabs', ' \t'],
+  ])('costs about what words cost on runs of %s', (_label, unit) => {
+    const command = (filler: string): string =>
+      `curl -o t u; x${fill(filler, 380)}'tx ;`.repeat(80);
+    const runMs = cost(command(unit));
+    const wordsMs = cost(command('ab '));
+    expect(
+      runMs,
+      `the rule took ${runMs.toFixed(1)}ms on runs of ${JSON.stringify(unit)} against ` +
+        `${wordsMs.toFixed(1)}ms on words; a run is being read again from each position in it.`,
+    ).toBeLessThan(Math.max(wordsMs, 1) * 30);
+  });
+});
+
 function parseRegexRule(pattern: string) {
   return Rule.safeParse({
     specVersion: 1,

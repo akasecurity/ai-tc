@@ -710,6 +710,59 @@
     "expectedVariableName": "DB_PASSWORD"
   },
   {
+    "label": "short numeric token in a URL with a long signature after it is a value",
+    "text": "https://app.example/verify?token=4012345&signature=x7KdP2mQ9vRt4LwZ8nBs6HcY1jFg3TaE",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 33,
+        "end": 83
+      }
+    ],
+    "expectedVariableName": null
+  },
+  {
+    "label": "short numeric token in a URL with a long fragment value after it is a value",
+    "text": "https://app.example/verify?token=4012345#signature=x7KdP2mQ9vRt4LwZ8nBs6HcY1jFg3TaE",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 33,
+        "end": 83
+      }
+    ],
+    "expectedVariableName": null
+  },
+  {
+    "label": "short number after a bare PASS key with a long signature in the same row is a value",
+    "text": "PASS=042,sig=7Tz9kLmPq3vRt4LwZ8nBs6Hc",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 5,
+        "end": 37
+      }
+    ],
+    "expectedVariableName": "PASS"
+  },
+  {
+    "label": "number before a fail count with a long signature in the same row is a value",
+    "text": "PASS=042,fail=0,sig=x7KdP2mQ9vRt4LwZ8nBs6HcY1jFg3TaE",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 5,
+        "end": 52
+      }
+    ],
+    "expectedVariableName": "PASS"
+  },
+  {
+    "label": "numeric token in a URL before a parameter of under 20 characters",
+    "text": "https://app.example/verify?token=4012345&gh_src=x7KdP2mQ9vRt4LwZ8nB",
+    "shouldMatch": false
+  },
+  {
     "label": "numeric access token in a URL query is a value",
     "text": "https://api.example.com/v1?access_token=48151623",
     "shouldMatch": true,

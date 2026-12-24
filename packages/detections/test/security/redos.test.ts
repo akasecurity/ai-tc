@@ -555,6 +555,32 @@ describe('env-key-value reads an unclosed regular expression once', () => {
       `the rule took ${runMs.toFixed(1)}ms on the run against ${plainMs.toFixed(1)}ms on the control`,
     ).toBeLessThan(Math.max(plainMs, 1) * 5);
   });
+
+  // It also looks ahead from such a number for a long value further on. A run
+  // with no space or quote gives that look nothing to stop at but its own bound.
+  it.each([
+    ['://a?token=1234567&', '://a?xtoken=1234567&'],
+    ['pass=1,a=1,', 'xpass=1,a=1,'],
+  ])('looks a bounded distance ahead from each number in a run of %s', (unit, control) => {
+    const rule = bundled.find((r) => r.id === 'secrets-infra/env-key-value');
+    if (rule === undefined) throw new Error('the env-key-value rule is missing');
+    const cost = (row: string): number => {
+      const text = row.repeat(Math.ceil(40_000 / row.length));
+      let best = Infinity;
+      for (let i = 0; i < 4; i++) {
+        const start = performance.now();
+        scan(text, [rule]);
+        best = Math.min(best, performance.now() - start);
+      }
+      return best;
+    };
+    const plainMs = cost(control);
+    const runMs = cost(unit);
+    expect(
+      runMs,
+      `the rule took ${runMs.toFixed(1)}ms on the run against ${plainMs.toFixed(1)}ms on the control`,
+    ).toBeLessThan(Math.max(plainMs, 1) * 20);
+  });
 });
 
 function parseRegexRule(pattern: string) {

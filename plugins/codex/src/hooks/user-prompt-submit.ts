@@ -142,6 +142,8 @@ async function main(): Promise<void> {
   }
 
   const decision = decideUserPromptSubmit(result);
+  const refused = decision !== null && 'decision' in decision;
+  if (!refused && runtime.ranWithoutRules()) countFailOpen('rules-skipped');
   if (decision !== null) {
     await emit(decision);
     return;

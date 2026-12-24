@@ -17,21 +17,29 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
 import { openLocalDatabase } from '@akasecurity/persistence';
-import { bundledDetections, LARGE_INPUT_THRESHOLD_CHARS } from '@akasecurity/plugin-sdk';
+import {
+  bundledDetections,
+  LARGE_INPUT_THRESHOLD_CHARS,
+  readHookFailOpens,
+} from '@akasecurity/plugin-sdk';
 import type { BuiltinPolicyId } from '@akasecurity/schema';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { CUSTOM_PACK, CUSTOM_VALUE } from '../../../../test/helpers/custom-pack.ts';
 import { ISSUED_TWILIO_SID } from '../../../../test/helpers/issued-secret.ts';
+import { removeTree } from '../../../../test/helpers/remove-tree.ts';
 import { tooLargeToScanMessage } from '../../src/exception-guidance.ts';
 import { withTempHome } from '../helpers/run-hook.ts';
 
@@ -432,5 +440,54 @@ describe('pre-tool-use — a field too large to scan in time is denied, not allo
       'aka-agy-with-worker-',
     );
     expect(soleObject(run)).toEqual({ decision: 'allow' });
+  });
+});
+
+// With no worker a custom rule cannot be time-checked, so it is left out and the
+// call goes on. The count is written by a detached process, so it is waited for.
+describe('pre-tool-use — a call that ran without a custom rule is counted', () => {
+  function drive(home: string, scriptsDir?: string): unknown {
+    const db = openLocalDatabase(join(home, '.aka', 'data'));
+    try {
+      db.installedPacks.recordInventory([...bundledDetections(), CUSTOM_PACK]);
+      db.installedPacks.setPolicy(CUSTOM_PACK.namespace, CUSTOM_PACK.packId, 'block');
+    } finally {
+      db.close();
+    }
+    const input = JSON.stringify({
+      toolCall: { name: 'run_command', args: { CommandLine: `echo ${CUSTOM_VALUE}` } },
+      stepIdx: 0,
+      conversationId: 'conv-skipped-rule',
+      workspacePaths: ['/tmp'],
+    });
+    return soleObject(runHook('pre-tool-use', [], home, input, scriptsDir));
+  }
+
+  it('with no worker → allowed, and counted once', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aka-agy-skipped-rule-'));
+    try {
+      const scriptsDir = join(dir, 'scripts');
+      cpSync(SCRIPTS_DIR, scriptsDir, { recursive: true });
+      rmSync(join(scriptsDir, 'scan-worker.js'));
+      const home = join(dir, 'home');
+      mkdirSync(home);
+      expect(drive(home, scriptsDir)).toEqual({ decision: 'allow' });
+      await vi.waitFor(
+        () => {
+          expect(readHookFailOpens(join(home, '.aka', 'data'))).toMatchObject({
+            failOpens: 1,
+            reasons: { 'rules-skipped': 1 },
+          });
+        },
+        { timeout: 15_000, interval: 50 },
+      );
+    } finally {
+      removeTree(dir);
+    }
+  }, 30_000);
+
+  it('with the worker in place → denied by the rule', () => {
+    const answer = withTempHome((home) => drive(home), 'aka-agy-custom-rule-');
+    expect(answer).toMatchObject({ decision: 'deny' });
   });
 });

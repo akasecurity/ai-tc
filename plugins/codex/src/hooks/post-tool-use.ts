@@ -30,6 +30,7 @@ import {
   RESPONSE_SCAN_DEADLINE_MS,
   responseEmitPayload,
   scanResponseFields,
+  withholdsResult,
 } from './scan-response.ts';
 import { baseMetadata, countFailOpen, emit, getString, parseJson, readStdin } from './shared.ts';
 import { captureStamped } from './stamped-capture.ts';
@@ -110,14 +111,17 @@ async function main(): Promise<void> {
   } finally {
     await runtime.close();
   }
+  const payload = responseEmitPayload(outcome);
   // Out of time before every field was scanned, or the response bounds cut
   // text out of the fields: what was found is still acted on, and the rest
   // passed through, so count it like any fail-open.
   // A field that was reached but whose bounded scan did not finish is not
   // counted here: the result was withheld, not passed (outcome.tooLargeFields).
-  if (outcome.unscannedFields > 0 || truncated) countFailOpen('response-unscanned');
-
-  const payload = responseEmitPayload(outcome);
+  if (outcome.unscannedFields > 0 || truncated) {
+    countFailOpen('response-unscanned');
+  } else if (!withholdsResult(outcome) && runtime.ranWithoutRules()) {
+    countFailOpen('rules-skipped');
+  }
   if (payload !== undefined) await emit(payload);
 }
 

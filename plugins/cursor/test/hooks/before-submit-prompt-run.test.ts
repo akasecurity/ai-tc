@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { LARGE_INPUT_THRESHOLD_CHARS } from '@akasecurity/plugin-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CUSTOM_PACK, CUSTOM_VALUE } from '../../../../test/helpers/custom-pack.ts';
 import { tooLargeToScanMessage } from '../../src/exception-guidance.ts';
 import { runBeforeSubmitPrompt } from '../../src/hooks/before-submit-prompt-run.ts';
 import { expectNoEchoOf } from '../helpers/no-echo.ts';
@@ -94,5 +95,48 @@ describe('runBeforeSubmitPrompt', () => {
     store.corrupt();
     expect(await run(prompt(`use ${FIXTURE.example}`))).toBeUndefined();
     expect(stderr.filtered()).toContain('could not open its local store');
+  });
+});
+
+describe('runBeforeSubmitPrompt without the scan worker', () => {
+  it('counts a call that ran without a custom rule, once', async () => {
+    store.seedCustomPack();
+    const counted: string[] = [];
+    const drive = (scanWorkerUrl?: URL) =>
+      runBeforeSubmitPrompt('beforeSubmitPrompt', prompt(`use ${CUSTOM_VALUE}`), {
+        akaHome: store.akaHome,
+        ...(scanWorkerUrl === undefined ? {} : { scanWorkerUrl }),
+        countFailOpen: (reason) => {
+          counted.push(reason);
+        },
+      });
+    const absent = pathToFileURL(join(store.root, 'no-worker-here', 'scan-worker.js'));
+    expect(await drive(absent)).toBeUndefined();
+    expect(store.findingRules()).toEqual([]);
+    expect(counted).toEqual(['rules-skipped']);
+
+    // The control: with its worker the rule finds the value, and nothing is counted.
+    expect(await drive()).toBeDefined();
+    expect(store.findingRules()).toEqual([CUSTOM_PACK.rules[0]?.id]);
+    expect(counted).toEqual(['rules-skipped']);
+  });
+
+  it('counts nothing when another rule refused the call', async () => {
+    store.seedCustomPack();
+    const counted: string[] = [];
+    const output = await runBeforeSubmitPrompt(
+      'beforeSubmitPrompt',
+      prompt(`use ${CUSTOM_VALUE} ${FIXTURE.example}`),
+      {
+        akaHome: store.akaHome,
+        scanWorkerUrl: pathToFileURL(join(store.root, 'no-worker-here', 'scan-worker.js')),
+        countFailOpen: (reason) => {
+          counted.push(reason);
+        },
+      },
+    );
+    expect(output).toBeDefined();
+    expect(store.findingRules()).toEqual([RULE_ID]);
+    expect(counted).toEqual([]);
   });
 });

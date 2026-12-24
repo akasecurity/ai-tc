@@ -687,6 +687,7 @@ const EXPECTED_NON_PACKAGE_FILES = [
   'commitlint.config.mjs',
   'eslint.root.config.mjs',
   'test/fixtures/adversarial/hostile-repo/index.ts',
+  'test/helpers/custom-pack.ts',
   'test/helpers/git-index.ts',
   'test/helpers/issued-secret.ts',
   'test/helpers/perf.ts',

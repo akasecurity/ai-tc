@@ -32,6 +32,7 @@ import {
   readStdin,
   readToolCall,
   runHookFailOpen,
+  spawnFailOpenCount,
   targetPathOf,
 } from './shared.ts';
 import {
@@ -110,11 +111,13 @@ async function main(): Promise<unknown> {
   // attribute and the metadata is a wire shape.
   const scopeKey = captureScopeKey(input, targetFile);
 
-  return scanCall(
+  const output = await scanCall(
     runtime,
     { kind, sourceTool: SOURCE_TOOL.Antigravity, metadata, scopeKey },
     { name: call.name, texts: inputTexts(call.args, fields) },
   );
+  if (output.decision !== 'deny' && runtime.ranWithoutRules()) spawnFailOpenCount('rules-skipped');
+  return output;
 }
 
 await runHookFailOpen(main, 'pre-tool-use-threw', ALLOW);

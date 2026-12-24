@@ -93,6 +93,12 @@ export interface GuardedScanner {
    * full ruleset after this flips.
    */
   degraded(): boolean;
+  /**
+   * True once a {@link scan} answered without the pulled/custom-pack regex rules.
+   * Narrower than {@link degraded}: a scan whose retry finished retires isolation
+   * but did use every rule.
+   */
+  ranWithoutRules(): boolean;
   close(): Promise<void>;
 }
 
@@ -182,6 +188,7 @@ export function createGuardedScanner(
   let isolated: IsolatedScanner | undefined =
     unverified.length > 0 ? buildIsolated({ verified, unverified }, opts) : undefined;
   let retired = false;
+  let withoutRules = false;
   // The bounded path's own worker, separate from `isolated` so that neither
   // path's failures change what the other does. Built on first use; each call
   // carries its own budgets through the job options.
@@ -223,7 +230,10 @@ export function createGuardedScanner(
     context: ScanContext | undefined,
   ): Promise<MatchResult[]> {
     const active = isolated;
-    if (!active) return inProcess(text, context);
+    if (!active) {
+      if (retired) withoutRules = true;
+      return inProcess(text, context);
+    }
 
     // `buildIsolated` reports a throw, a rejection or a missing outcome as
     // `unavailable`, so every failure takes the degrade path below.
@@ -285,6 +295,7 @@ export function createGuardedScanner(
     }
 
     await degrade();
+    withoutRules = true;
     return inProcess(text, context);
   }
 
@@ -345,6 +356,7 @@ export function createGuardedScanner(
     scanBounded,
     scanBoundedForMasking,
     degraded: () => retired,
+    ranWithoutRules: () => withoutRules,
     async close() {
       closed = true;
       const live = bounded;

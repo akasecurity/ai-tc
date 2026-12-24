@@ -23,7 +23,7 @@ import { handleProhibitedTurn } from './model-guard.ts';
 import { ONBOARDING_NUDGE } from './onboarding-nudge.ts';
 import type { ScanDeadline } from './scan-response.ts';
 import type { HookOutput } from './shared.ts';
-import { baseMetadata, captureScopeKey, getString } from './shared.ts';
+import { baseMetadata, captureScopeKey, countFailOpen, getString } from './shared.ts';
 import { captureDeferredStamped } from './stamped-capture.ts';
 import {
   claimStoreDegradedWarning,
@@ -246,6 +246,8 @@ export async function runUserPromptSubmit(
       // A record the widgets cannot show is not a reason to change the verdict.
     }
   }
+  const refused = decision !== null && 'decision' in decision;
+  if (!refused && runtime.ranWithoutRules()) countFailOpen('rules-skipped');
   if (decision !== null) {
     await emit(decision);
     return;

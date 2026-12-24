@@ -38,6 +38,7 @@ import {
 import type { BuiltinPolicyId } from '@akasecurity/schema';
 import { describe, expect, it } from 'vitest';
 
+import { CUSTOM_PACK, CUSTOM_VALUE } from '../../../../test/helpers/custom-pack.ts';
 import { ISSUED_TWILIO_SID } from '../../../../test/helpers/issued-secret.ts';
 import { tooLargeToolText, tooLargeToScanMessage } from '../../src/exception-guidance.ts';
 import { expectNoEchoOf } from '../helpers/no-echo.ts';
@@ -770,6 +771,110 @@ describe('a field too large to scan in time is refused, not passed', () => {
       });
     });
   }
+
+  // With no worker a custom rule cannot be time-checked, so it is left out and
+  // the call goes on. That is what the tally has to show.
+  for (const row of [
+    {
+      name: 'user-prompt-submit',
+      event: 'UserPromptSubmit',
+      fields: { prompt: `use ${CUSTOM_VALUE}` },
+    },
+    {
+      name: 'pre-tool-use',
+      event: 'PreToolUse',
+      fields: { tool_name: 'Bash', tool_input: { command: `echo ${CUSTOM_VALUE}` } },
+    },
+    {
+      name: 'post-tool-use',
+      event: 'PostToolUse',
+      fields: {
+        tool_name: 'Bash',
+        tool_input: { command: 'cat notes' },
+        tool_response: CUSTOM_VALUE,
+      },
+    },
+  ]) {
+    it(`${row.name} counts a call that ran without a custom rule`, () => {
+      const drive = (home: string, scriptsDir?: string) => {
+        const db = openLocalDatabase(join(home, '.aka', 'data'));
+        try {
+          db.installedPacks.recordInventory([...bundledDetections(), CUSTOM_PACK]);
+          db.installedPacks.setPolicy(CUSTOM_PACK.namespace, CUSTOM_PACK.packId, 'block');
+        } finally {
+          db.close();
+        }
+        const input = {
+          ...row.fields,
+          session_id: SESSION_ID,
+          cwd: projectDir(home),
+          hook_event_name: row.event,
+        };
+        const result = runHook(row.name, JSON.stringify(input), {
+          env: tempHomeEnv(home),
+          ...(scriptsDir === undefined ? {} : { scriptsDir }),
+        });
+        expect(result.status).toBe(0);
+        return { ...result, tally: readHookFailOpens(join(home, '.aka', 'data')) };
+      };
+      withoutWorker((scriptsDir) => {
+        withTempHome((home) => {
+          const { stdout, tally } = drive(home, scriptsDir);
+          expect(stdout).not.toContain(CUSTOM_PACK.rules[0]?.id);
+          expect(tally).toMatchObject({ failOpens: 1, reasons: { 'rules-skipped': 1 } });
+        });
+      });
+      // The control: with its worker the rule refuses the call, and nothing is counted.
+      withTempHome((home) => {
+        const { stdout, tally } = drive(home);
+        expect(stdout).toContain(CUSTOM_PACK.rules[0]?.id);
+        expect(tally).toBeNull();
+      });
+    });
+  }
+
+  it('counts by whether the content went on when another rule refuses', () => {
+    const tallyOf = (name: string, input: Record<string, unknown>): unknown =>
+      withoutWorker((scriptsDir) =>
+        withTempHome((home) => {
+          const db = openLocalDatabase(join(home, '.aka', 'data'));
+          try {
+            db.installedPacks.recordInventory([...bundledDetections(), CUSTOM_PACK]);
+            db.installedPacks.setPolicy(ENFORCED_PACK.namespace, ENFORCED_PACK.packId, 'block');
+          } finally {
+            db.close();
+          }
+          const result = runHook(
+            name,
+            JSON.stringify({ ...input, session_id: SESSION_ID, cwd: projectDir(home) }),
+            { env: tempHomeEnv(home), scriptsDir },
+          );
+          expect(result.status).toBe(0);
+          expect(result.stdout).toContain(ENFORCED_RULE_ID);
+          return readHookFailOpens(join(home, '.aka', 'data'))?.reasons ?? null;
+        }),
+      );
+    const both = `${CUSTOM_VALUE} ${SECRET}`;
+    expect(
+      tallyOf('user-prompt-submit', { hook_event_name: 'UserPromptSubmit', prompt: both }),
+    ).toBeNull();
+    expect(
+      tallyOf('pre-tool-use', {
+        hook_event_name: 'PreToolUse',
+        tool_name: 'Bash',
+        tool_input: { command: `echo ${both}` },
+      }),
+    ).toBeNull();
+    // One flagged field withholds the whole result.
+    expect(
+      tallyOf('post-tool-use', {
+        hook_event_name: 'PostToolUse',
+        tool_name: 'Bash',
+        tool_input: { command: 'cat notes' },
+        tool_response: both,
+      }),
+    ).toBeNull();
+  });
 });
 
 describe('post-tool-use counts a response the bounds cut short as a fail-open', () => {

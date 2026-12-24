@@ -76,7 +76,7 @@ import {
 import { isRemoteControlSession } from './remote-session.ts';
 import type { ScanDeadline } from './scan-response.ts';
 import type { HookOutput } from './shared.ts';
-import { baseMetadata, captureScopeKey, getString } from './shared.ts';
+import { baseMetadata, captureScopeKey, countFailOpen, getString } from './shared.ts';
 import { captureStamped } from './stamped-capture.ts';
 import {
   claimStoreDegradedWarning,
@@ -564,6 +564,11 @@ export async function runPreToolUse(
       });
     }
   }
+  const denied =
+    decision !== null &&
+    'hookSpecificOutput' in decision.output &&
+    decision.output.hookSpecificOutput.permissionDecision === 'deny';
+  if (!denied && runtime.ranWithoutRules()) countFailOpen('rules-skipped');
   const revealNote = `${REVEAL_DISCLOSURE_LEAD} to this ${toolName} call — the reveal exception you approved authorized it.`;
   if (decision) {
     const output = withProtocolNotes(

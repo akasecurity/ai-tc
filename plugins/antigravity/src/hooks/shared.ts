@@ -305,7 +305,7 @@ export async function runHookFailOpen(
  * the next line. The child resolves the home and writes the tally itself, so
  * nothing that can stall runs in the hook process. `reason` is its one argument.
  *
- * NEVER THROWS. It runs between the payload and the exit.
+ * NEVER THROWS. A throw would cost the hook its answer or its exit code.
  */
 export function spawnFailOpenCount(
   reason: HookFailOpenReason,

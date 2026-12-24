@@ -219,7 +219,15 @@ export async function runPostToolUse(
   // passed through, so count it like any fail-open.
   // A field that was reached but whose bounded scan did not finish is not
   // counted here: it was withheld, not passed (outcome.tooLargeFields).
-  if (outcome.unscannedFields > 0 || truncated) countFailOpen('response-unscanned');
+  if (outcome.unscannedFields > 0 || truncated) {
+    countFailOpen('response-unscanned');
+  } else if (
+    // Fields are withheld one by one, so the rest of a flagged result still passes.
+    capturedFields.some(({ result }) => result.action !== 'block') &&
+    runtime.ranWithoutRules()
+  ) {
+    countFailOpen('rules-skipped');
+  }
 
   // The model note + user disclosure ride only on a tokenized outcome; a
   // narration fault drops the notes, never the rewrite.

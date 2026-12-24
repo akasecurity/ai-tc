@@ -17,4 +17,4 @@ import { runHookEntry } from './shared.ts';
 // that threw, declined, or outran the watchdog has reached no verdict, and on
 // both hosts saying nothing is how a hook declines. `runHookFailOpen` still
 // guarantees the exit 0 that this host reads as "no deny".
-await runHookEntry(runPreToolUse);
+await runHookEntry(runPreToolUse, 'pre-tool-use-threw');

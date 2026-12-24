@@ -26,6 +26,7 @@ import { spawn } from 'node:child_process';
 import { isAbsolute, join, normalize, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { HookFailOpenReason } from '@akasecurity/plugin-sdk';
 import { resolveRepoAttribution } from '@akasecurity/plugin-sdk';
 import type { EventMetadata } from '@akasecurity/schema';
 
@@ -234,6 +235,8 @@ export function emit(output: unknown): Promise<void> {
  * error event. Bounding any of this needs the work moved off the thread — §5's
  * own argument — not a longer timer here.
  *
+ * `reason` is the name a failure is counted under, and each hook gives its own.
+ *
  * `watchdogMs` is a parameter so those timing properties can be driven in
  * milliseconds rather than seconds, and `countFailOpen` so the counting can be
  * observed without starting a process; every shipped hook takes both defaults.
@@ -242,9 +245,10 @@ export function emit(output: unknown): Promise<void> {
  */
 export async function runHookFailOpen(
   main: () => Promise<unknown>,
+  reason: HookFailOpenReason,
   failOpen: unknown,
   watchdogMs: number = WATCHDOG_MS,
-  countFailOpen: () => void = spawnFailOpenCount,
+  countFailOpen: (reason: HookFailOpenReason) => void = spawnFailOpenCount,
 ): Promise<never> {
   let output: unknown = failOpen;
   let failed = false;
@@ -278,7 +282,7 @@ export async function runHookFailOpen(
     // skip the exit below and reject the entry's top-level await, which exits
     // non-zero — a deny on this host.
     try {
-      countFailOpen();
+      countFailOpen(reason);
     } catch {
       // A fail-open that cannot be counted is still a fail-open.
     }
@@ -292,15 +296,16 @@ export async function runHookFailOpen(
  *
  * `detached` + `unref()` is what lets the child outlive a hook that exits on
  * the next line. The child resolves the home and writes the tally itself, so
- * nothing that can stall runs in the hook process.
+ * nothing that can stall runs in the hook process. `reason` is its one argument.
  *
  * NEVER THROWS. It runs between the payload and the exit.
  */
 export function spawnFailOpenCount(
+  reason: HookFailOpenReason,
   scriptUrl: URL = new URL(FAIL_OPEN_COUNT_SCRIPT_NAME, import.meta.url),
 ): void {
   try {
-    const child = spawn(process.execPath, [fileURLToPath(scriptUrl)], {
+    const child = spawn(process.execPath, [fileURLToPath(scriptUrl), reason], {
       detached: true,
       stdio: 'ignore',
     });

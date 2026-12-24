@@ -59,6 +59,23 @@ describe('runPostToolUse', () => {
     expect(stderr.filtered()).toBe('');
   });
 
+  it('counts output past the walk bounds as unscanned, and output scanned in full not at all', async () => {
+    store.seedPolicy('block');
+    const counted: string[] = [];
+    const options = {
+      akaHome: store.akaHome,
+      countFailOpen: (reason: string) => {
+        counted.push(reason);
+      },
+    };
+    await runPostToolUse('postToolUse', result('total 0'), options);
+    expect(counted).toEqual([]);
+
+    const deep = { a: { b: { c: { d: { e: { f: { g: 'past the depth bound' } } } } } } };
+    await runPostToolUse('postToolUse', result(deep), options);
+    expect(counted).toEqual(['response-unscanned']);
+  });
+
   it('returns before the store opens for an empty result or another event', async () => {
     expect(await run(result(''))).toBeUndefined();
     expect(

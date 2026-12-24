@@ -116,4 +116,4 @@ async function main(): Promise<unknown> {
   );
 }
 
-await runHookFailOpen(main, ALLOW);
+await runHookFailOpen(main, 'pre-tool-use-threw', ALLOW);

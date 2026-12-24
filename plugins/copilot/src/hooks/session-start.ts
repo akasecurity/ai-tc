@@ -18,4 +18,4 @@ import { runHookEntry } from './shared.ts';
 
 // No fail-open payload, and nothing to emit on the happy path either: this hook
 // reaches no verdict, so every path through it writes nothing and exits 0.
-await runHookEntry(runSessionStart);
+await runHookEntry(runSessionStart, 'session-start-threw');

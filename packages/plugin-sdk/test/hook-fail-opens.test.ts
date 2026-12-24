@@ -16,9 +16,24 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   HOOK_FAIL_OPENS_FILENAME,
   hookFailOpensPath,
+  parseHookFailOpenReason,
   readHookFailOpens,
   recordHookFailOpen,
 } from '../src/hook-fail-opens.ts';
+
+describe('parseHookFailOpenReason', () => {
+  it('gives back a name on the list', () => {
+    expect(parseHookFailOpenReason('stop-threw')).toBe('stop-threw');
+    expect(parseHookFailOpenReason('input-unscanned')).toBe('input-unscanned');
+  });
+
+  it.each([undefined, '', 'Stop-threw', 'stop-threw ', 'constructor', '__proto__', '0', 3, null])(
+    'gives nothing for %j',
+    (value) => {
+      expect(parseHookFailOpenReason(value)).toBeUndefined();
+    },
+  );
+});
 
 // Failing open is the ABSENCE of output, so a hook that throws leaves no trace
 // the host, the store or the control plane can see. This file is the one

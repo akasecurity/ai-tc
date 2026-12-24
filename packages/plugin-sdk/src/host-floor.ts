@@ -411,10 +411,10 @@ export const CODEX_BASELINE_HOOK_EVENTS: readonly string[] = [
  * reasoning above transfers by default.
  *
  * THE FAIL-CLOSED QUESTION, ANSWERED FIRST, BECAUSE IT DECIDES HOW BAD THIS IS.
- * This host reads a hook that exits non-zero, is killed on its timeout, or
- * prints nothing as a `deny` on every tool call, which is why the adapter always
- * prints an explicit allow. The obvious worry is that an event this host does
- * not recognise therefore degrades to DENIAL rather than to absence — i.e. that
+ * Before 1.5.25 this host reads a PreToolUse hook that exits non-zero, is killed
+ * on its timeout, or prints invalid JSON as a `deny` on every tool call, which is
+ * why the adapter always prints an explicit allow. The obvious worry is that an
+ * event this host does not recognise therefore degrades to DENIAL rather than to absence — i.e. that
  * a stale host would wedge every tool call rather than quietly drop a
  * protection. It does not, and the distinction is that the fail-closed reading
  * applies to a hook that RAN. A registration the host does not act on spawns no
@@ -469,7 +469,8 @@ export const CODEX_BASELINE_HOOK_EVENTS: readonly string[] = [
  * it is unsound on the other hosts: it reports the binary on PATH rather than
  * the process running this turn. On this host it is worse than unsound, because
  * a spawn is a blocking stretch on a hook thread whose watchdog cannot preempt
- * it, and a hook that outlasts the host is a denied tool call.
+ * it, and a hook that outlasts the host has decided nothing: a denied tool call
+ * before 1.5.25, an unscanned one after.
  *
  * SO NOTHING BELOW HAS A RUNTIME READER, and none is wired. `hostFloorGaps`
  * reads the Claude Code table alone; that is deliberate, not an omission. The

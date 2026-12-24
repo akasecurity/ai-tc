@@ -62,6 +62,7 @@ export type { HookFailOpenCounts, HookFailOpenReason, HookFailOpens } from './ho
 export {
   HOOK_FAIL_OPENS_FILENAME,
   hookFailOpensPath,
+  parseHookFailOpenReason,
   readHookFailOpens,
   recordHookFailOpen,
 } from './hook-fail-opens.ts';

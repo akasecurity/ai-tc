@@ -6,7 +6,7 @@
  * Unlike `redactLeakedKeys` (which trusts whatever `RedactionScope` its caller
  * builds — fine for tests that construct their own fixture roots), this adapter
  * DERIVES the artifact scope itself from `platformRedactionScope()` /
- * `transcriptsDir()`, so a future production caller can never widen redaction by
+ * `transcriptsDirs()`, so a future production caller can never widen redaction by
  * handing it an arbitrary `artifactRoots` list. In production the enforced scope
  * is exactly the platform rollouts root — the current shipped caller passes no
  * temp root. This adapter also supports one additional, EXPLICITLY named bounded
@@ -42,7 +42,7 @@ import {
 import type { MaskedSecretFinding } from '@akasecurity/schema';
 import { deriveProvider } from '@akasecurity/setup-wizard';
 
-import { transcriptsDir } from '../history/transcripts.ts';
+import { transcriptsDirs } from '../history/transcripts.ts';
 import {
   realPathOrNull,
   type RedactionScope,
@@ -53,7 +53,7 @@ import {
 
 // Test-only overrides — no production call site sets any of these; every real
 // invocation derives its scope from the real OS home and reads the real `~/.aka`
-// store. `home` mirrors `transcriptsDir`'s own override (which real HOME's
+// store. `home` mirrors `transcriptsDirs`'s own override (which real HOME's
 // rollouts to scan); `dataDirBase` mirrors `loadConfig`'s own override (which
 // real `~/.aka` to read, so a test never opens the developer's actual local
 // store); `tempRoot` names ONE additional bounded scratch directory this call
@@ -74,11 +74,11 @@ function isBoundedTempRoot(candidate: string): boolean {
   return realPathOrNull(candidate) !== null && resolveRepo(candidate) === undefined;
 }
 
-// The scope this adapter will enforce: the platform's rollouts root, plus the
+// The scope this adapter will enforce: the platform's rollouts roots, plus the
 // caller's named temp root when (and only when) it validates as genuinely
 // bounded. Never widened by anything else a caller supplies.
 function enforcedScope(overrides: RedactSurfacedSecretsOverrides): RedactionScope {
-  const roots = [transcriptsDir(overrides.home)];
+  const roots = transcriptsDirs(overrides.home);
   if (overrides.tempRoot !== undefined && isBoundedTempRoot(overrides.tempRoot)) {
     roots.push(overrides.tempRoot);
   }

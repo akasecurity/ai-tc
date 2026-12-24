@@ -1,6 +1,6 @@
 // Antigravity CLI transcript adapter: turn the host's per-conversation JSONL
-// transcripts under `~/.gemini/antigravity/brain/<conversationId>/
-// .system_generated/logs/` into the text-bearing messages worth scanning for
+// transcripts under `brain/<conversationId>/.system_generated/logs/` (see
+// transcriptsDirs) into the text-bearing messages worth scanning for
 // already-leaked secrets. This is the ONE place that knows the Antigravity
 // record shape; the scan orchestrator (./scan.ts) stays format-agnostic and
 // reuses the SDK detect→record path — mirrors
@@ -61,13 +61,21 @@ export interface ScannedMessage {
   filePath: string;
 }
 
-// Where the Antigravity CLI writes its per-conversation transcripts:
-//   ~/.gemini/antigravity/brain/<conversationId>/.system_generated/logs/*.jsonl
-// The directory is `antigravity`, NOT `antigravity-cli` — the sibling
-// `~/.gemini/antigravity-ide` is the editor's own store and is not swept here.
-// The walk below sweeps the `brain` root recursively, so it reaches the
-// `.system_generated/logs` leaf without hardcoding that tail. Antigravity honors a
-// GEMINI_HOME override, but this reader intentionally does not — matches
+// The two folders under ~/.gemini that hold conversations. The CLI writes
+// `antigravity-cli` (seen with 1.1.13 to 1.6.3); `antigravity` is read too, for
+// conversations kept there. `~/.gemini/antigravity-ide` is the editor's own store
+// and is not swept here.
+const APP_DIRS = ['antigravity-cli', 'antigravity'] as const;
+
+function appDirs(home?: string): string[] {
+  return APP_DIRS.map((name) => join(home ?? homedir(), '.gemini', name));
+}
+
+// The transcript roots:
+//   ~/.gemini/<folder>/brain/<conversationId>/.system_generated/logs/
+// The walk below sweeps each `brain` root recursively, so it reaches the logs
+// without hardcoding that tail. Antigravity honors a GEMINI_HOME override, but
+// this reader intentionally does not — matches
 // plugins/claude-code/src/history/transcripts.ts's transcriptsDir(), which
 // likewise reads no env override for ~/.claude (n/no-process-env stays on for
 // this package; GEMINI_HOME support can be added later behind its own
@@ -75,17 +83,43 @@ export interface ScannedMessage {
 // home root; it is supplied only by tests/harnesses that need a throwaway
 // home in isolation — no production call site passes it, so every real run
 // falls back to the OS home.
-export function transcriptsDir(home?: string): string {
-  return join(home ?? homedir(), '.gemini', 'antigravity', 'brain');
+export function transcriptsDirs(home?: string): string[] {
+  return appDirs(home).map((dir) => join(dir, 'brain'));
 }
 
-// One conversation's subtree under the brain root. The judge uses this to
-// remove the conversation its own run created: this host documents no
-// ephemeral/no-persist mode, so a judge run — whose prompt carries every raw
-// hit — lands in the same store this file's walk scans, and would be
-// re-ingested as fresh findings on the next sweep if it were left in place.
-export function conversationDir(conversationId: string, home?: string): string {
-  return join(transcriptsDir(home), conversationId);
+// The folders that hold one database per conversation, beside each brain root.
+export function conversationDbDirs(home?: string): string[] {
+  return appDirs(home).map((dir) => join(dir, 'conversations'));
+}
+
+// The regular files under a folder. A link is neither followed nor listed, so
+// nothing outside the folder is ever reached through one.
+export function filesUnder(dir: string): string[] {
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries.flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return filesUnder(path);
+    return entry.isFile() ? [path] : [];
+  });
+}
+
+// Everything the host stores for one conversation that holds its text: the
+// subtree under a brain root, and the database (with its SQLite sidecars) under
+// `conversations/`. The judge uses this to remove the conversation its own run
+// created: this host documents no ephemeral/no-persist mode, and the judge's
+// prompt carries every raw hit.
+export function conversationPaths(conversationId: string, home?: string): string[] {
+  return appDirs(home).flatMap((dir) => [
+    join(dir, 'brain', conversationId),
+    ...['.db', '.db-wal', '.db-shm'].map((ext) =>
+      join(dir, 'conversations', `${conversationId}${ext}`),
+    ),
+  ]);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -626,6 +660,9 @@ export interface HistoryWalkOptions {
 // conversation that has only the short file is still read.
 const TRUNCATED_TRANSCRIPT = 'transcript.jsonl';
 const FULL_TRANSCRIPT = 'transcript_full.jsonl';
+// The same pair again, cut into numbered files under `logs/chunks/`.
+const TRUNCATED_CHUNKS = 'transcript';
+const FULL_CHUNKS = 'transcript_full';
 
 function* walkJsonlFiles(dir: string, depth = 0): Generator<string> {
   if (depth > 6) return; // guard against a pathological symlink loop
@@ -636,9 +673,11 @@ function* walkJsonlFiles(dir: string, depth = 0): Generator<string> {
     return;
   }
   const hasFull = entries.some((e) => e.isFile() && e.name === FULL_TRANSCRIPT);
+  const hasFullChunks = entries.some((e) => e.isDirectory() && e.name === FULL_CHUNKS);
   for (const entry of entries) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
+      if (hasFullChunks && entry.name === TRUNCATED_CHUNKS) continue;
       yield* walkJsonlFiles(full, depth + 1);
     } else if (entry.isFile() && entry.name.endsWith('.jsonl')) {
       if (hasFull && entry.name === TRUNCATED_TRANSCRIPT) continue;
@@ -647,14 +686,17 @@ function* walkJsonlFiles(dir: string, depth = 0): Generator<string> {
   }
 }
 
-function* iterateFileContents(dir: string): Generator<{ content: string; filePath: string }> {
-  for (const filePath of walkJsonlFiles(dir)) {
-    try {
-      // Skip anything the walk can't stat (broken symlink) before the read.
-      statSync(filePath);
-      yield { content: readFileSync(filePath, 'utf8'), filePath };
-    } catch {
-      // Unreadable file — skip, same fail-open contract as the rest of the walk.
+// `dir` when given, else every transcript root of this host.
+function* iterateFileContents(dir?: string): Generator<{ content: string; filePath: string }> {
+  for (const root of dir === undefined ? transcriptsDirs() : [dir]) {
+    for (const filePath of walkJsonlFiles(root)) {
+      try {
+        // Skip anything the walk can't stat (broken symlink) before the read.
+        statSync(filePath);
+        yield { content: readFileSync(filePath, 'utf8'), filePath };
+      } catch {
+        // Unreadable file — skip, same fail-open contract as the rest of the walk.
+      }
     }
   }
 }
@@ -667,7 +709,7 @@ function windowStartMs(opts: Pick<HistoryWalkOptions, 'windowDays' | 'now'>): nu
 export function* iterateHistory(opts: HistoryWalkOptions = {}): Generator<ScannedMessage> {
   const sinceMs = windowStartMs(opts);
   const beforeMs = opts.beforeMs ?? Infinity;
-  for (const { content, filePath } of iterateFileContents(opts.dir ?? transcriptsDir()))
+  for (const { content, filePath } of iterateFileContents(opts.dir))
     yield* parseTranscript(content, sinceMs, beforeMs, filePath);
 }
 
@@ -675,7 +717,7 @@ export function* iterateUsage(
   opts: Pick<HistoryWalkOptions, 'dir' | 'windowDays' | 'now'> = {},
 ): Generator<UsageRecord> {
   const sinceMs = windowStartMs(opts);
-  for (const { content } of iterateFileContents(opts.dir ?? transcriptsDir()))
+  for (const { content } of iterateFileContents(opts.dir))
     yield* parseTranscriptUsage(content, sinceMs);
 }
 
@@ -683,7 +725,7 @@ export function* iterateUsageAndToolCalls(
   opts: Pick<HistoryWalkOptions, 'dir' | 'windowDays' | 'now'> = {},
 ): Generator<{ usage: UsageRecord[]; toolCalls: ToolCallRecord[] }> {
   const sinceMs = windowStartMs(opts);
-  for (const { content } of iterateFileContents(opts.dir ?? transcriptsDir())) {
+  for (const { content } of iterateFileContents(opts.dir)) {
     yield {
       usage: parseTranscriptUsage(content, sinceMs),
       toolCalls: parseTranscriptToolCalls(content, sinceMs),

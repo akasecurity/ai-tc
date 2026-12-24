@@ -13,8 +13,14 @@ with characters like `1.` and `●`; shown unfenced, Markdown collapses the
 indentation and turns those into auto-numbered lists and bullets. You may expand
 on the suggested next steps if the user asks, but lead with the output as-is.
 
+In the commands below, `/<plugin-root>` stands for the absolute path of this plugin's
+folder: the absolute path of this `SKILL.md`, as Codex gave it to you, without
+`/skills/<name>/SKILL.md` at its end. Write that path in place of `/<plugin-root>`;
+this shell has no variable for it. Do not search for the folder: another version of
+the plugin may be installed beside it.
+
 ```bash
-node "${PLUGIN_ROOT}/scripts/query.js" recommend --session "${CODEX_SESSION_ID}"
+node "/<plugin-root>/scripts/query.js" recommend --session "${CODEX_SESSION_ID}"
 ```
 
 This groups recent findings by category (ranked by severity, then frequency) and

@@ -11,11 +11,12 @@
  * There is no `updatedInput` equivalent, so a redact policy DENIES rather than
  * masking in place — see pre-tool-use-decision.ts.
  *
- * FAIL-OPEN ON A FAIL-CLOSED HOST: Antigravity reads a non-zero exit, a killed
- * hook, or an unparseable payload as a `deny` on every tool call. Exiting
- * quietly is therefore not fail-open here the way it is on Claude Code and
- * Codex — `runHookFailOpen` writes an explicit {"decision":"allow"} on every
- * error path, including a throw and the watchdog.
+ * FAIL-OPEN ON A HOST THAT CAN FAIL CLOSED: Antigravity before 1.5.25 reads a
+ * non-zero exit, a killed hook, or an unparseable payload as a `deny` on every
+ * tool call; from 1.5.25 on the call runs. A failing hook is therefore not
+ * fail-open here the way it is on Claude Code and Codex — `runHookFailOpen`
+ * writes an explicit {"decision":"allow"} on every error path, including a throw
+ * and the watchdog.
  */
 import { createPluginRuntime, loadConfig } from '@akasecurity/plugin-sdk';
 import { SOURCE_TOOL } from '@akasecurity/schema';
@@ -116,4 +117,4 @@ async function main(): Promise<unknown> {
   );
 }
 
-await runHookFailOpen(main, ALLOW);
+await runHookFailOpen(main, 'pre-tool-use-threw', ALLOW);

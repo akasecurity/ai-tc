@@ -322,13 +322,13 @@ describe.each(DIALECTS)('runPostToolUse counts a partial scan on the $kind diale
   async function count(
     payload: Record<string, unknown>,
     options: { scanWorkerUrl?: URL } = {},
-  ): Promise<number> {
-    let calls = 0;
+  ): Promise<string[]> {
+    const calls: string[] = [];
     await runPostToolUse(d.event, JSON.stringify(payload), {
       akaHome,
       ...options,
-      countFailOpen: () => {
-        calls += 1;
+      countFailOpen: (reason) => {
+        calls.push(reason);
       },
     });
     return calls;
@@ -336,15 +336,15 @@ describe.each(DIALECTS)('runPostToolUse counts a partial scan on the $kind diale
 
   it('counts nothing for a result scanned in full, finding or not', async () => {
     seedPolicy('warn');
-    expect(await count(d.payload(`TWILIO=${FIXTURE.example}`, cwd))).toBe(0);
-    expect(await count(d.payload('nothing sensitive here', cwd))).toBe(0);
+    expect(await count(d.payload(`TWILIO=${FIXTURE.example}`, cwd))).toEqual([]);
+    expect(await count(d.payload('nothing sensitive here', cwd))).toEqual([]);
     // Positive control: both results really were scanned and recorded.
     expect(findingRows().map((r) => r.rule_id)).toEqual([RULE_ID]);
   });
 
   it('counts one when the walk bounds cut text out of the result', async () => {
     seedPolicy('warn');
-    expect(await count(truncatedPayload())).toBe(1);
+    expect(await count(truncatedPayload())).toEqual(['response-unscanned']);
   });
 
   it('counts one when a field is too large to scan in time', async () => {
@@ -353,7 +353,9 @@ describe.each(DIALECTS)('runPostToolUse counts a partial scan on the $kind diale
       Math.ceil(LARGE_INPUT_THRESHOLD_CHARS / 27),
     );
     const absent = pathToFileURL(join(root, 'no-worker-here', 'scan-worker.js'));
-    expect(await count(d.payload(filler, cwd), { scanWorkerUrl: absent })).toBe(1);
+    expect(await count(d.payload(filler, cwd), { scanWorkerUrl: absent })).toEqual([
+      'response-unscanned',
+    ]);
     // Positive control: the field really was refused rather than scanned.
     const attrs = JSON.parse(String(responseRows()[0]?.attributes)) as Record<string, unknown>;
     expect(['unavailable', 'timeout']).toContain(attrs.scan_incomplete);

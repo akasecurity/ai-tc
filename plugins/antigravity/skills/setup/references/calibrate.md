@@ -55,12 +55,15 @@ that send each hit's raw value and masked context window — never its source
 path — to the model API** (a large history is split into several batches; each
 run persists a conversation under `~/.gemini/antigravity-cli/`, in `brain/`
 and `conversations/`, which AKA then deletes best effort — this host has no
-ephemeral mode. If the command prints `AKA could not delete the conversation`,
-show the user that whole line), then prints back a
+ephemeral mode), then prints back a
 **raw-free plan** you can safely show the user:
 the calibrated-result card (the real-count headline and the recommended posture),
 the per-category reasoning, the masked false positives it would suppress, any
 categories it skipped, and its notes.
+
+The command can also print a line on stderr about the conversation of a judgment
+run that AKA did not delete. Show the user every line, in full, that starts with
+`AKA could not delete the conversation` or `AKA found no saved conversation`.
 
 The preview also **persists that exact raw-free plan to a temp file and prints
 its path** — a line beginning `Plan saved to: <path>`. Capture that path: step 5

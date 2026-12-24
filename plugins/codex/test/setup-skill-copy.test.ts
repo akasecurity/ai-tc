@@ -83,3 +83,19 @@ describe('SKILL.md redact-fallback disclosure', () => {
     expect(flat).toMatch(/apply_patch[^.]*masked in place/i);
   });
 });
+
+describe('the false positives the confirm step suppresses', () => {
+  const doc = skillMd.replace(/\s+/g, ' ');
+
+  it('says they are suppressed for 30 days before asking to apply', () => {
+    const said = doc.indexOf('above **for 30 days**');
+    expect(said).toBeGreaterThan(-1);
+    expect(said).toBeLessThan(doc.indexOf('Want me to apply this?'));
+    expect(doc).toContain('positives above for 30 days."');
+  });
+
+  it('offers no duration that no script can store', () => {
+    expect(doc).not.toContain('Make an exception for');
+    expect(doc).not.toMatch(/\*\*(Once|Temporary|Permanent)\*\*/);
+  });
+});

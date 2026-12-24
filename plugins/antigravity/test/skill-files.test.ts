@@ -58,19 +58,18 @@ describe('the files of the setup skill', () => {
   });
 });
 
-describe('the commands of the setup skill', () => {
+describe('the commands of the skills', () => {
   // The host does not set PLUGIN_ROOT in the shell the model uses, so a bare
   // "${PLUGIN_ROOT}/scripts/x.js" is "/scripts/x.js" there. The hooks fall back to
-  // the default install folder, and the skill has to name the same one.
+  // the default install folder, and every skill has to name the same one.
   const roots = new Set(readFileSync(join(PLUGIN_ROOT, 'hooks.json'), 'utf8').match(ROOT_VARIABLE));
   const [root = ''] = roots;
-  const texts = files.filter((file) => file.startsWith('setup/'));
 
   it('finds one install folder in hooks.json, named after the plugin', () => {
     expect([...roots]).toEqual([`\${PLUGIN_ROOT:-$HOME/${INSTALL_FOLDER}${plugin.name}}`]);
   });
 
-  it.each(texts)('%s starts every script from that folder', (file) => {
+  it.each(files)('%s starts every script from that folder', (file) => {
     const text = read(file);
     // Every quoted path that uses the variable, and whatever node is started with.
     const paths = [
@@ -84,11 +83,11 @@ describe('the commands of the setup skill', () => {
     expect(wrong).toEqual([]);
   });
 
-  it('finds scripts to check', () => {
-    expect(texts.map(read).join('\n')).toContain(`node "${root}/scripts/onboard.js"`);
+  it.each(skillFiles)('%s has a script to check', (file) => {
+    expect(read(file)).toContain(`node "${root}/scripts/`);
   });
 
-  it.each(texts)('%s names no other install folder in its text', (file) => {
+  it.each(files)('%s names no other install folder in its text', (file) => {
     const named = [...read(file).matchAll(/\.gemini\/config\/plugins\/([\w-]*)/g)].map(
       (match) => match[1],
     );

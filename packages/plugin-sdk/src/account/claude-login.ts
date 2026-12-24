@@ -214,6 +214,11 @@ function parseClaudeConfig(text: string): ClaudeLogin | undefined {
 // read is kept only once the file has gone unchanged for longer than any tick.
 const LOGIN_SETTLED_MS = 2_000;
 
+/** Whether a write at `at` would give a login file with this mtime a new one. */
+export function loginSettled(mtimeMs: number, at: number): boolean {
+  return at - mtimeMs > LOGIN_SETTLED_MS;
+}
+
 let memo: { path: string; mtimeMs: number; size: number; read: ClaudeLoginRead } | undefined;
 
 /**
@@ -244,7 +249,7 @@ export function readClaudeLogin(path: string): ClaudeLoginRead {
     const login = parseClaudeConfig(buffer.toString('utf8'));
     if (login === undefined) return { status: 'unreadable' };
     const read: ClaudeLoginRead = { status: 'ok', login, mtimeMs: stat.mtimeMs, size: stat.size };
-    if (Date.now() - stat.mtimeMs > LOGIN_SETTLED_MS) {
+    if (loginSettled(stat.mtimeMs, Date.now())) {
       memo = { path, mtimeMs: stat.mtimeMs, size: stat.size, read };
     }
     return read;

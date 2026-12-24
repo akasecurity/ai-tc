@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -18,6 +18,7 @@ import { contentHashOf } from '@akasecurity/plugin-sdk';
 import type { IngestBatch, IngestEvent, PolicyBundle, Rule } from '@akasecurity/schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { removeTree } from '../../../../test/helpers/remove-tree.ts';
 import { lockStore } from '../../../persistence/test/helpers/fault-injection.ts';
 import type { ForwardPolicy, ForwardResult } from '../../src/attached/forward-policy.ts';
 import { DECISION_PATH_BUDGET_MS } from '../../src/attached/forward-policy.ts';
@@ -85,7 +86,7 @@ beforeEach(() => {
   base = mkdtempSync(join(tmpdir(), 'aka-sightings-'));
 });
 afterEach(() => {
-  rmSync(base, { recursive: true, force: true });
+  removeTree(base);
 });
 
 function storeKey(key: SightingKey, opts: { issuedBy?: string } = {}): void {

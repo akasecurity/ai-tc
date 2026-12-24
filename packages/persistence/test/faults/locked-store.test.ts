@@ -14,8 +14,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { openLocalDatabase } from '../../src/database.ts';
-import { SqlitePoliciesRepository } from '../../src/repositories/policies.ts';
 import { failOpenTransaction } from '../../src/internal/transactions.ts';
+import { SqlitePoliciesRepository } from '../../src/repositories/policies.ts';
 import { captureEvent, captureFinding } from '../helpers/capture-fixtures.ts';
 import { errorFrom } from '../helpers/errors.ts';
 import { lockStore, primaryCode, SQLITE_BUSY } from '../helpers/fault-injection.ts';

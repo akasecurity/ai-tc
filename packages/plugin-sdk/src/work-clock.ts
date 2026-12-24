@@ -63,7 +63,8 @@ export function workClockMs(): number {
  * compiling a large regex does not answer a question either.
  *
  * It counts all the other threads, V8's helpers and unrelated workers included, so
- * it errs high, which means that a stall can still be taken for work.
+ * it errs high. `isolated-scan.ts` reports beside it an estimate of what other scan
+ * workers added; for any other thread, a stall can still be taken for work.
  */
 export function otherThreadsWorkMs(): number | undefined {
   try {

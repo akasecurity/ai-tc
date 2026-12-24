@@ -123,11 +123,14 @@ export type IsolatedFailure =
   //
   // `workMs` is set on a probe only: the CPU used beside the calling thread while
   // the probe ran (see `otherThreadsWorkMs`), or undefined where Node cannot say.
+  // `othersMs` is set with it: an estimate of the most that the other scan workers of
+  // this process can have added to `workMs`.
   | {
       status: 'timeout';
       culpritIndex: number | undefined;
       elapsedMs: number;
       workMs?: number | undefined;
+      othersMs?: number | undefined;
     }
   // No verdict: the worker could not be started, died, or the job threw inside
   // it. Callers must NOT read this as "nothing was found".
@@ -419,6 +422,35 @@ export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+// The workers of every scanner in this process that may be using CPU: from the start
+// of a job until its end, or until the thread has exited if it was killed or crashed.
+// A thread that is compiling a large regex goes on for seconds after `terminate()`.
+// The value is an estimate of how many CPUs the worker can keep busy: its own thread,
+// and V8's helper threads while it compiles its modules or allocates in a scan. A
+// probe and a killed worker give the helpers next to nothing to do.
+const busy = new Map<Worker, number>();
+const CPUS_ALONE = 1;
+const CPUS_WITH_HELPERS = 2;
+let busyMs = 0;
+let busyReadAt = 0;
+
+/**
+ * The CPU time that the busy workers can have used up to `now`, added up over all of
+ * them. The difference between two readings is an estimate of the most they used
+ * meanwhile, however little of the machine they got.
+ */
+function busyWorkersMs(now: number): number {
+  for (const cpus of busy.values()) busyMs += cpus * (now - busyReadAt);
+  busyReadAt = now;
+  return busyMs;
+}
+
+function setBusy(worker: Worker, cpus: number): void {
+  busyWorkersMs(performance.now());
+  if (cpus > 0) busy.set(worker, cpus);
+  else busy.delete(worker);
+}
+
 interface PendingJob {
   id: number;
   // The worker this job was posted to. Every worker event is checked against
@@ -438,6 +470,7 @@ interface PendingJob {
   // taken as the deadline starts, so that loading the worker is not counted.
   measuresWork: boolean;
   workAtStart: number | undefined;
+  busyAtStart: number;
   // Runs until the worker says it can take a job; replaced by `timer` on ready.
   startupTimer: ReturnType<typeof setTimeout> | undefined;
   timer: ReturnType<typeof setTimeout> | undefined;
@@ -445,6 +478,11 @@ interface PendingJob {
   reply: (message: ScanWorkerMessage) => boolean;
   /** Ends the job without an answer. */
   fail: (outcome: IsolatedFailure) => void;
+}
+
+/** What a ready worker counts for in `busy` while it works on `job`. */
+function cpusOf(job: PendingJob): number {
+  return job.measuresWork ? CPUS_ALONE : CPUS_WITH_HELPERS;
 }
 
 /**
@@ -490,6 +528,8 @@ export function createIsolatedScanner(
     const job = pending;
     if (!job) return undefined;
     pending = undefined;
+    // A thread that is loading, killed or crashed is not done with the CPU yet.
+    if (readyWorker === job.worker) setBusy(job.worker, 0);
     clearTimers(job);
     // Idle again: the thread must not be what keeps the process alive.
     worker?.unref();
@@ -503,6 +543,7 @@ export function createIsolatedScanner(
   function kill(dead: Worker): void {
     if (worker === dead) worker = undefined;
     if (readyWorker === dead) readyWorker = undefined;
+    setBusy(dead, CPUS_ALONE);
     // terminate() is what makes the bound hard: it reaches V8's execution
     // terminator and interrupts a spinning regex mid-exec.
     const done = dead.terminate().catch(() => undefined);
@@ -532,12 +573,14 @@ export function createIsolatedScanner(
       workNow === undefined || job.workAtStart === undefined
         ? undefined
         : Math.max(0, workNow - job.workAtStart);
+    // This job's own worker counts as one CPU for all of `elapsedMs`.
+    const othersMs = Math.max(0, busyWorkersMs(now) - job.busyAtStart - elapsedMs);
     kill(job.worker);
     failPending({
       status: 'timeout',
       culpritIndex,
       elapsedMs,
-      ...(job.measuresWork ? { workMs } : {}),
+      ...(job.measuresWork ? { workMs, othersMs } : {}),
     });
   }
 
@@ -568,7 +611,9 @@ export function createIsolatedScanner(
       if (worker !== started) return;
       if (message.kind === 'ready') {
         readyWorker = started;
-        if (pending?.worker === started) beginDeadline(pending);
+        const waiting = pending?.worker === started ? pending : undefined;
+        setBusy(started, waiting ? cpusOf(waiting) : 0);
+        if (waiting) beginDeadline(waiting);
         return;
       }
       if (message.kind === 'progress') {
@@ -603,6 +648,7 @@ export function createIsolatedScanner(
       failPending({ status: 'unavailable', reason: `the scan worker crashed: ${broken}` });
     });
     started.on('exit', () => {
+      setBusy(started, 0);
       if (worker !== started) return;
       // Reaching here past the identity guard means the thread went on its own:
       // both `kill()` and `close()` clear `worker` before terminating, so a
@@ -630,6 +676,7 @@ export function createIsolatedScanner(
     if (job.timer !== undefined) return;
     job.startedAt = performance.now();
     job.progressAt = job.startedAt;
+    job.busyAtStart = busyWorkersMs(job.startedAt);
     if (job.measuresWork) job.workAtStart = otherThreadsWorkMs();
     const budget =
       job.deadlineAt === undefined
@@ -688,12 +735,14 @@ export function createIsolatedScanner(
       progressAt: now,
       measuresWork: spec.measuresWork === true,
       workAtStart: undefined,
+      busyAtStart: 0,
       startupTimer: undefined,
       timer: undefined,
       reply: spec.reply,
       fail,
     };
     pending = job;
+    setBusy(started, readyWorker === started ? cpusOf(job) : CPUS_WITH_HELPERS);
     started.ref();
 
     if (readyWorker === started) {

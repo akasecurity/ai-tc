@@ -144,15 +144,22 @@ function warnUncorroborated(
   rule: Rule,
   worstMs: number,
   corroboratedMs: number,
+  othersMs: number,
   write: DiagnosticSink,
 ): void {
+  // A reading above the floor gets here only when other workers may have caused it.
+  const why =
+    corroboratedMs >= TERMINATED_WORK_FLOOR_MS
+      ? `while other timing checks or scans, running or just stopped, were busy in this process: ` +
+        `they can account for ${Math.min(othersMs, corroboratedMs).toFixed(1)}ms of the ${corroboratedMs.toFixed(1)}ms of CPU ` +
+        'read meanwhile, so the time cannot be pinned on the pattern'
+      : `but spent only ${corroboratedMs.toFixed(1)}ms of CPU doing it, which is a busy machine ` +
+        'rather than a slow pattern';
   warn(
     rule,
     'deferred',
-    `its regex matcher ran past the ReDoS timing budget (${worstMs.toFixed(1)}ms) but spent ` +
-      `only ${corroboratedMs.toFixed(1)}ms of CPU doing it, which is a busy machine rather than ` +
-      'a slow pattern; excluded from this run and measured again next time, with nothing ' +
-      'recorded against it.',
+    `its regex matcher ran past the ReDoS timing budget (${worstMs.toFixed(1)}ms) ${why}; excluded from ` +
+      'this run and measured again next time, with nothing recorded against it.',
     false,
     write,
   );
@@ -304,6 +311,8 @@ export async function filterUnsafeRules(
       // The work reading behind the verdict, so the `deferred` line can quote it
       // rather than assert it.
       let corroboratedMs = 0;
+      // How much of that reading other scan workers of this process can have used.
+      let othersMs = 0;
       if (prober) {
         const outcome = await prober.probe(rule);
         if (outcome.status === 'unavailable') {
@@ -325,16 +334,18 @@ export async function filterUnsafeRules(
         //
         // `ISOLATED_PROBE_BUDGET_MS` is a WALL deadline, so on its own it cannot
         // tell "never came back" from "was not scheduled for a second". The CPU
-        // used meanwhile can, and it has to pass a floor of its own. Where Node cannot report it, the row is written: a rule
-        // that hangs is far more common than a stall that long.
+        // used meanwhile can, and what other scan workers cannot account for has to
+        // pass a floor of its own. Where Node cannot report it, the row is written: a
+        // rule that hangs is far more common than a stall that long.
         if (outcome.status === 'ok') {
           ({ verdict, worstMs, corroboratedMs } = outcome);
         } else {
           const { workMs } = outcome;
           worstMs = outcome.elapsedMs;
           corroboratedMs = workMs ?? 0;
+          othersMs = outcome.othersMs ?? 0;
           verdict =
-            workMs === undefined || workMs >= TERMINATED_WORK_FLOOR_MS
+            workMs === undefined || workMs - othersMs >= TERMINATED_WORK_FLOOR_MS
               ? 'over-budget'
               : 'uncorroborated';
         }
@@ -359,7 +370,7 @@ export async function filterUnsafeRules(
         // defect: the verdict is permanent, nothing re-measures, and the rule the
         // user installed is disabled for every later process because one moment
         // on a busy machine looked like backtracking.
-        warnUncorroborated(rule, worstMs, corroboratedMs, write);
+        warnUncorroborated(rule, worstMs, corroboratedMs, othersMs, write);
         continue;
       }
 

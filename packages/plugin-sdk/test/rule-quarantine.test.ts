@@ -246,9 +246,13 @@ describe('filterUnsafeRules with a prober', () => {
   });
 
   it.each([
-    { workMs: 99.9, written: [] },
-    { workMs: 100, written: ['quarantined'] },
-  ])('writes $written for a terminated measurement that used $workMs ms', async (c) => {
+    { workMs: 99.9, othersMs: 0, written: [], says: 'only 99.9ms of CPU' },
+    { workMs: 100, othersMs: 0, written: ['quarantined'], says: 'quarantined rule' },
+    { workMs: 99.9, othersMs: 1_000, written: [], says: 'only 99.9ms of CPU' },
+    { workMs: 1_099, othersMs: 1_000, written: [], says: '1000.0ms of the 1099.0ms of CPU' },
+    { workMs: 1_200, othersMs: 2_000, written: [], says: '1200.0ms of the 1200.0ms of CPU' },
+    { workMs: 1_100, othersMs: 1_000, written: ['quarantined'], says: 'quarantined rule' },
+  ])('writes $written for $workMs ms of work, $othersMs ms of it maybe by others', async (c) => {
     const gateway = fakeCacheGateway();
     const probe = (): Promise<IsolatedProbeOutcome> =>
       Promise.resolve({
@@ -256,12 +260,18 @@ describe('filterUnsafeRules with a prober', () => {
         culpritIndex: undefined,
         elapsedMs: 1_000,
         workMs: c.workMs,
+        othersMs: c.othersMs,
       });
+    const lines: string[] = [];
 
-    const result = await filterUnsafeRules([rule], gateway, { prober: { probe } });
+    const result = await filterUnsafeRules([rule], gateway, {
+      prober: { probe },
+      diagnostics: (line) => lines.push(line),
+    });
 
     expect(result).toEqual([]);
     expect(gateway.setRuleProbeVerdict.mock.calls.map((call) => call[1])).toEqual(c.written);
+    expect(lines.join('\n')).toContain(c.says);
   });
 
   it('excludes without persisting when the breach was elapsed time and not work', async () => {

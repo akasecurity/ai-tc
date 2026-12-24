@@ -22,13 +22,17 @@
  */
 import { checkRuleTiming } from '@akasecurity/detections';
 import type { Rule, RuleProbeVerdict } from '@akasecurity/schema';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { CompleteIsolatedScanOptions, IsolatedScanOptions } from '../src/isolated-scan.ts';
+import type {
+  CompleteIsolatedScanOptions,
+  IsolatedScanner,
+  IsolatedScanOptions,
+} from '../src/isolated-scan.ts';
 import { createIsolatedScanner } from '../src/isolated-scan.ts';
 import type { RuleProbeGateway } from '../src/rule-quarantine.ts';
 import { filterUnsafeRules } from '../src/rule-quarantine.ts';
-import { workClockMs } from '../src/work-clock.ts';
+import { otherThreadsWorkMs, workClockMs } from '../src/work-clock.ts';
 import { spinCounters } from './helpers/spin-counters.ts';
 import type { SpinningWorkerData } from './helpers/spinning-scan-worker.ts';
 import { countWorkerStarts } from './helpers/worker-starts.ts';
@@ -109,6 +113,7 @@ function isolated(
 }
 
 const CRASHING_WORKER = new URL('./helpers/crashing-scan-worker.ts', import.meta.url);
+const ENDLESS_WORKER = new URL('./helpers/endless-scan-worker.ts', import.meta.url);
 const NEVER_READY_WORKER = new URL('./helpers/never-ready-scan-worker.ts', import.meta.url);
 const EXITING_WORKER = new URL('./helpers/exiting-scan-worker.ts', import.meta.url);
 const LATE_PROGRESS_WORKER = new URL('./helpers/late-progress-scan-worker.ts', import.meta.url);
@@ -284,51 +289,198 @@ describe('createIsolatedScanner.probe', () => {
 
   // The second one spends its time in V8's regex compiler, where the thread answers
   // nothing from outside until it is done.
+  //
+  // Compared with this test's own reading of the same stretch, never with a number of
+  // milliseconds: how much CPU a second buys is up to the machine. The scan loads the
+  // worker first, so that loading it is in neither reading.
   it.each([
     { spends: 'matching', rule: BATTERY_KILLER },
     { spends: 'compiling', rule: SLOW_TO_COMPILE },
   ])('reports the work of a pattern terminated while $spends', async ({ rule }) => {
     const scanner = isolated({ verified: [], unverified: [] }, { probeBudgetMs: 1_000 });
     try {
+      expect((await scanner.scan('', undefined, { budgetMs: START_MS })).status).toBe('ok');
+      const before = otherThreadsWorkMs() ?? NaN;
       const outcome = await scanner.probe(rule);
+      const spent = (otherThreadsWorkMs() ?? NaN) - before;
       expect(outcome.status).toBe('timeout');
       if (outcome.status !== 'timeout') return;
-      expect(outcome.workMs).toBeGreaterThanOrEqual(100);
+      expect(spent).toBeGreaterThan(0);
+      expect(outcome.workMs).toBeGreaterThan(spent / 2);
+      expect(outcome.othersMs).toBeCloseTo(0, 3);
     } finally {
       await scanner.close();
     }
   });
 
   it.each(['idle', 'blocked'])(
-    'records nothing against a rule whose thread was %s until the deadline',
+    'reports little work beside a thread that was %s until the deadline',
     async (state) => {
-      const verdicts: string[] = [];
-      const gateway: RuleProbeGateway = {
-        getRuleProbeVerdict: () => Promise.resolve(undefined),
-        setRuleProbeVerdict: (_key, verdict) => {
-          verdicts.push(verdict);
-          return Promise.resolve();
-        },
-      };
       const scanner = isolated(
         { verified: [], unverified: [] },
         { probeBudgetMs: 300, workerUrl: RESTING_WORKER },
       );
-      const lines: string[] = [];
       try {
-        const rule = { ...BENIGN, id: `pulled/${state}` };
-        const safe = await filterUnsafeRules([rule], gateway, {
-          prober: scanner,
-          diagnostics: (line) => lines.push(line),
-        });
-        expect(safe).toEqual([]);
-        expect(verdicts).toEqual([]);
-        expect(lines.join('\n')).toContain('deferred rule');
+        const outcome = await scanner.probe({ ...BENIGN, id: `pulled/${state}` });
+        expect(outcome.status).toBe('timeout');
+        if (outcome.status !== 'timeout') return;
+        expect(outcome.workMs).toBeLessThan(outcome.elapsedMs / 2);
       } finally {
         await scanner.close();
       }
     },
   );
+});
+
+// The work reading covers every thread of the process, so CPU of one scanner's worker
+// shows up in the reading of another scanner's probe.
+describe('what a terminated probe leaves in the verdict cache', () => {
+  const NO_RULES = { verified: [], unverified: [] };
+  const STALLED = { probeBudgetMs: 300, workerUrl: RESTING_WORKER };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Replaces the CPU clock of the process: its other threads use `cpus` CPUs, however
+  // much the machine gives them. The workers have a `process` of their own.
+  function otherThreadsUse(cpus: number): void {
+    vi.spyOn(process, 'threadCpuUsage').mockReturnValue({ user: 0, system: 0 });
+    vi.spyOn(process, 'cpuUsage').mockImplementation(() => ({
+      user: cpus * performance.now() * 1000,
+      system: 0,
+    }));
+  }
+
+  async function preflight(scanner: IsolatedScanner, rule: Rule) {
+    const written: string[] = [];
+    const lines: string[] = [];
+    const safe = await filterUnsafeRules(
+      [rule],
+      {
+        getRuleProbeVerdict: () => Promise.resolve(undefined),
+        setRuleProbeVerdict: (_key, verdict) => {
+          written.push(verdict);
+          return Promise.resolve();
+        },
+      },
+      { prober: scanner, diagnostics: (line) => lines.push(line) },
+    );
+    expect(safe).toEqual([]);
+    return { written, line: lines.join('\n') };
+  }
+
+  it.each(['idle', 'blocked'])('is nothing when its thread was %s', async (state) => {
+    otherThreadsUse(0);
+    const scanner = isolated(NO_RULES, STALLED);
+    try {
+      const { written, line } = await preflight(scanner, { ...BENIGN, id: `pulled/${state}` });
+      expect(written).toEqual([]);
+      expect(line).toContain('spent only 0.0ms of CPU');
+    } finally {
+      await scanner.close();
+    }
+  });
+
+  it('is nothing when it stalled while the worker of another scanner burned CPU', async () => {
+    const neighbour = isolated(NO_RULES, {
+      probeBudgetMs: KILL_CASE_TIMEOUT_MS,
+      workerUrl: ENDLESS_WORKER,
+    });
+    const stalled = isolated(NO_RULES, { ...STALLED, probeBudgetMs: 1_000 });
+    const burning = neighbour.probe(BENIGN);
+    try {
+      expect((await preflight(stalled, BENIGN)).written).toEqual([]);
+    } finally {
+      await Promise.all([neighbour.close(), stalled.close()]);
+      await burning;
+    }
+  });
+
+  // The neighbour has a job for the whole probe. A scan allocates, so V8's helpers can
+  // use a second CPU for it; a probe does not. The neighbour is loaded first, because a
+  // worker that is loading counts for two whatever its job is.
+  it.each([
+    { job: 'probe' as const, cpus: 1, written: [], says: 'cannot be pinned on the pattern' },
+    { job: 'probe' as const, cpus: 2, written: ['quarantined'], says: 'quarantined rule' },
+    { job: 'scan' as const, cpus: 2, written: [], says: 'cannot be pinned on the pattern' },
+    { job: 'mask' as const, cpus: 2, written: [], says: 'cannot be pinned on the pattern' },
+    { job: 'scan' as const, cpus: 3, written: ['quarantined'], says: 'quarantined rule' },
+  ])('is $written when $cpus CPUs were used beside a worker with a $job', async (c) => {
+    const neighbour = isolated(NO_RULES, { ...STALLED, probeBudgetMs: KILL_CASE_TIMEOUT_MS });
+    const probing = isolated(NO_RULES, STALLED);
+    await neighbour.scan('');
+    const long = { budgetMs: KILL_CASE_TIMEOUT_MS };
+    const burning =
+      c.job === 'probe'
+        ? neighbour.probe(BENIGN)
+        : c.job === 'scan'
+          ? neighbour.scan('rest', undefined, long)
+          : neighbour.scanForMasking('rest', long);
+    otherThreadsUse(c.cpus);
+    try {
+      const { written, line } = await preflight(probing, BENIGN);
+      expect(written).toEqual(c.written);
+      expect(line).toContain(c.says);
+    } finally {
+      await Promise.all([neighbour.close(), probing.close()]);
+      await burning;
+    }
+  });
+
+  it('allows for a scan that another scanner began and ended meanwhile', async () => {
+    const neighbour = isolated({ verified: [BENIGN], unverified: [] });
+    const stalled = isolated(NO_RULES, { ...STALLED, probeBudgetMs: 1_000 });
+    try {
+      // Loads both workers, so that the deadline of the probe runs from its call.
+      await Promise.all([stalled.scan(''), neighbour.scan('')]);
+      const probing = stalled.probe(BENIGN);
+      await wait(0);
+      expect((await neighbour.scan('nothing here')).status).toBe('ok');
+      const outcome = await probing;
+      expect(outcome.status).toBe('timeout');
+      if (outcome.status !== 'timeout') return;
+      expect(outcome.othersMs).toBeGreaterThan(0.001);
+      expect(outcome.othersMs).toBeLessThan(outcome.elapsedMs * 2);
+    } finally {
+      await Promise.all([neighbour.close(), stalled.close()]);
+    }
+  });
+
+  it('allows more than one CPU for a worker that is still loading', async () => {
+    const loading = isolated(NO_RULES, { workerUrl: NEVER_READY_WORKER });
+    const stalled = isolated(NO_RULES, STALLED);
+    const starting = loading.probe(BENIGN);
+    try {
+      const outcome = await stalled.probe(BENIGN);
+      expect(outcome.status).toBe('timeout');
+      if (outcome.status !== 'timeout') return;
+      expect(outcome.othersMs).toBeGreaterThan(outcome.elapsedMs * 1.5);
+    } finally {
+      await Promise.all([loading.close(), stalled.close()]);
+      await starting;
+    }
+  });
+
+  it('allows for a killed worker until it has exited, and not for an idle one', async () => {
+    const killed = isolated(NO_RULES, { ...STALLED, workerUrl: ENDLESS_WORKER });
+    const idle = isolated(NO_RULES, STALLED);
+    const during = isolated(NO_RULES, STALLED);
+    const after = isolated(NO_RULES, STALLED);
+    const othersMs = async (scanner: IsolatedScanner): Promise<number | undefined> => {
+      const outcome = await scanner.probe(BENIGN);
+      return outcome.status === 'timeout' ? outcome.othersMs : undefined;
+    };
+    try {
+      await Promise.all([idle.scan(''), during.scan('')]);
+      expect((await killed.probe(BENIGN)).status).toBe('timeout');
+      expect(await othersMs(during)).toBeGreaterThan(0.001);
+      await Promise.all([killed.close(), during.close()]);
+      expect(await othersMs(after)).toBeCloseTo(0, 3);
+    } finally {
+      await Promise.all([idle.close(), killed.close(), during.close(), after.close()]);
+    }
+  });
 });
 
 describe('createIsolatedScanner.scan', () => {

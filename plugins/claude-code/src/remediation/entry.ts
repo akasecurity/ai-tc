@@ -127,7 +127,7 @@ function present(frameText: string): void {
 
 // The posture confirmation line both the redact routes' post-redact posture
 // write and the 'set-secret-redact' shortcut print.
-function postureConfirmation(result: StandingPostureResult): string {
+export function postureConfirmation(result: StandingPostureResult): string {
   if (!result.persisted) {
     return "I couldn't save that detection level just now — my records weren't reachable.\n";
   }

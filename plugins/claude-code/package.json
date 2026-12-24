@@ -29,7 +29,7 @@
     "bench": "vitest bench --run --outputJson=bench-results.json",
     "typecheck": "tsc --noEmit",
     "prepack": "pnpm run build",
-    "test:mod-runtime": "node test/mod-runtime/prepare.mjs && claude plugin test test/mod-runtime",
+    "test:mod-runtime": "node test/mod-runtime/prepare.mjs && claude plugin test test/mod-runtime && vitest run --coverage.enabled=false test/mod/mod-validate.test.ts",
     "eval:replay": "vitest run --coverage.enabled=false test/e2e/replay-",
     "eval:replay:stego": "vitest run --coverage.enabled=false test/e2e/replay-stego.e2e.test.ts"
   },

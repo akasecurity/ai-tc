@@ -129,6 +129,8 @@ const DOCUMENTED_RESIDUALS: Record<string, readonly string[]> = {
     'KNOWN GAP: prose word after a key and its equals sign still matches; the pattern cannot tell it from a password',
     'KNOWN GAP: prose word and a colon after a key still match; the pattern cannot tell them from a password',
     'KNOWN GAP: test count out of a total still matches when no other count follows it',
+    'KNOWN GAP: a regular expression literal with a space in it is reported up to the space',
+    'KNOWN GAP: a long sig value after a space goes unreported when a short number and a fail count lead the row',
     'KNOWN GAP: dot-separated id/secret pair (Twilio-style) — same, stays undetected by design',
     'KNOWN GAP: dotted sk.live key — same property-chain indistinguishability, stays undetected by design',
     'KNOWN GAP: pure dotted literal — the pattern cannot tell it from a property chain, so it stays undetected by design',

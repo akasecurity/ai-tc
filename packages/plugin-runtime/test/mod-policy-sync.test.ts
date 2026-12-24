@@ -5,14 +5,21 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { readModPolicySnapshot, regexProbeKey } from '@akasecurity/persistence';
+import type * as PluginSdk from '@akasecurity/plugin-sdk';
 import type { DataGateway, RuleProber } from '@akasecurity/plugin-sdk';
-import { bundledDetections, ruleProbeKey } from '@akasecurity/plugin-sdk';
+import { bundledDetections, createIsolatedScanner, ruleProbeKey } from '@akasecurity/plugin-sdk';
 import type { PolicyBundle, Rule } from '@akasecurity/schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { removeTree } from '../../../test/helpers/remove-tree.ts';
 import { modPolicyInputFromBundle, syncModPolicySnapshot } from '../src/mod-policy-sync.ts';
 import { StandaloneDataGateway } from '../src/standalone-gateway.ts';
+
+// The real scanner, except where one case replaces it.
+vi.mock('@akasecurity/plugin-sdk', async (importOriginal) => {
+  const actual = await importOriginal<typeof PluginSdk>();
+  return { ...actual, createIsolatedScanner: vi.fn(actual.createIsolatedScanner) };
+});
 
 let dir: string;
 
@@ -160,6 +167,13 @@ describe('only rules safe to run unguarded reach the snapshot', () => {
 
   const ids = (): string[] => (readModPolicySnapshot(dir)?.rules ?? []).map((r) => r.id);
 
+  // A missing key must fail the case rather than look up an empty one.
+  const probeKey = (r: Rule): string => {
+    const key = ruleProbeKey(r);
+    if (key === undefined) throw new Error(`${r.id} has no probe key`);
+    return key;
+  };
+
   it('derives the probe key the SDK derives', () => {
     const r = rule('acme/one', 'ACME-[0-9]{6}');
     expect(regexProbeKey({ pattern: 'ACME-[0-9]{6}', flags: 'g' })).toBe(ruleProbeKey(r));
@@ -184,9 +198,44 @@ describe('only rules safe to run unguarded reach the snapshot', () => {
     expect(ids()).toContain('secrets/twilio-key');
   });
 
-  // The check a session start uses, in its own thread. On a busy machine one pass can
-  // end without a verdict, which stores nothing, so the sync is repeated until it has one.
-  it('carries a custom regex timed by its own check, without a prober', async () => {
+  // A pass without a verdict stores nothing and leaves the rule out, so a later pass
+  // times it again. The prober gives each answer in turn, whatever the machine does.
+  it('carries a custom regex once a later pass has timed it', async () => {
+    const acme = rule('acme/ticket', 'ACME-[0-9]{6}');
+    const answers: Awaited<ReturnType<RuleProber['probe']>>[] = [
+      { status: 'unavailable', reason: 'worker could not start' },
+      { status: 'ok', verdict: 'safe', worstMs: 1, corroboratedMs: 1 },
+    ];
+    let probes = 0;
+    const prober: RuleProber = {
+      probe: () => {
+        const answer = answers[probes];
+        probes += 1;
+        return answer ? Promise.resolve(answer) : Promise.reject(new Error('probed again'));
+      },
+    };
+    const gateway = gatewayWithCustom([acme]);
+    try {
+      await syncModPolicySnapshot(gateway, dir, prober);
+      expect(ids()).not.toContain('acme/ticket');
+      expect(await gateway.getRuleProbeVerdict(probeKey(acme))).toBeUndefined();
+
+      await syncModPolicySnapshot(gateway, dir, prober);
+      expect(ids()).toContain('acme/ticket');
+
+      // The stored verdict answers from here on.
+      await syncModPolicySnapshot(gateway, dir, prober);
+      expect(ids()).toContain('acme/ticket');
+    } finally {
+      await gateway.close();
+    }
+
+    expect(probes).toBe(2);
+  });
+
+  // The real default scanner. On a busy machine one pass can end without a verdict,
+  // which stores nothing, so the sync is repeated until it has one.
+  it('carries a safe custom regex timed by its default scanner', async () => {
     const gateway = gatewayWithCustom([rule('acme/ticket', 'ACME-[0-9]{6}')]);
     try {
       await vi.waitFor(
@@ -200,6 +249,34 @@ describe('only rules safe to run unguarded reach the snapshot', () => {
       await gateway.close();
     }
   }, 40_000);
+
+  // A session start passes no prober. The scanner the sync would build is replaced, so
+  // that the case is about what it is built with and closing it, not about a timing.
+  it('builds its own scanner without a prober, and closes it', async () => {
+    const probe = vi.fn<RuleProber['probe']>(() =>
+      Promise.resolve({ status: 'ok', verdict: 'safe', worstMs: 1, corroboratedMs: 1 }),
+    );
+    const close = vi.fn(() => Promise.resolve());
+    vi.mocked(createIsolatedScanner).mockClear();
+    vi.mocked(createIsolatedScanner).mockReturnValueOnce({
+      probe,
+      close,
+    } as unknown as ReturnType<typeof createIsolatedScanner>);
+    const gateway = gatewayWithCustom([rule('acme/ticket', 'ACME-[0-9]{6}')]);
+    try {
+      await syncModPolicySnapshot(gateway, dir);
+    } finally {
+      await gateway.close();
+    }
+
+    expect(createIsolatedScanner).toHaveBeenCalledExactlyOnceWith({
+      verified: [],
+      unverified: [],
+    });
+    expect(probe.mock.calls.map(([r]) => r.id)).toEqual(['acme/ticket']);
+    expect(close).toHaveBeenCalledOnce();
+    expect(ids()).toContain('acme/ticket');
+  });
 
   // The rest of the safe half is not left to a wall clock: how long the real prober's battery
   // takes depends on how busy the machine is, and a pattern it times slow under
@@ -217,11 +294,11 @@ describe('only rules safe to run unguarded reach the snapshot', () => {
     const gateway = gatewayWithCustom([rule('acme/ticket', 'ACME-[0-9]{6}')]);
     try {
       await syncModPolicySnapshot(gateway, dir, prober);
-      expect(
-        await gateway.getRuleProbeVerdict(ruleProbeKey(rule('x', 'ACME-[0-9]{6}')) ?? ''),
-      ).toMatchObject({
-        verdict: 'safe',
-      });
+      expect(await gateway.getRuleProbeVerdict(probeKey(rule('x', 'ACME-[0-9]{6}')))).toMatchObject(
+        {
+          verdict: 'safe',
+        },
+      );
     } finally {
       await gateway.close();
     }

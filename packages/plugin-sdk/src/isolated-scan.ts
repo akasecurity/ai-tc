@@ -123,8 +123,8 @@ export type IsolatedFailure =
   //
   // `workMs` is set on a probe only: the CPU used beside the calling thread while
   // the probe ran (see `otherThreadsWorkMs`), or undefined where Node cannot say.
-  // `othersMs` is set with it: an estimate of the most that the other scan workers of
-  // this process can have added to `workMs`.
+  // `othersMs` is set with it: an estimate, not an upper limit, of what the other scan
+  // workers of this process added to `workMs`.
   | {
       status: 'timeout';
       culpritIndex: number | undefined;
@@ -435,9 +435,10 @@ let busyMs = 0;
 let busyReadAt = 0;
 
 /**
- * The CPU time that the busy workers can have used up to `now`, added up over all of
- * them. The difference between two readings is an estimate of the most they used
- * meanwhile, however little of the machine they got.
+ * A running total, up to `now`, of an estimate of the CPU time of the busy workers. The
+ * difference between two readings estimates what they used meanwhile. It takes no
+ * account of how much of the machine they got, and is not an upper limit: V8 can run
+ * more helper threads than `busy` counts.
  */
 function busyWorkersMs(now: number): number {
   for (const cpus of busy.values()) busyMs += cpus * (now - busyReadAt);

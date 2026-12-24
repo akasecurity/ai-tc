@@ -19,7 +19,10 @@ this shell has no variable for it. Do not search for the folder: another version
 the plugin may be installed beside it.
 `;
 
-const names = readdirSync(SKILLS_DIR);
+// One folder per skill. A file the system leaves in there is not a skill.
+const names = readdirSync(SKILLS_DIR, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name);
 const read = (name: string): string => readFileSync(join(SKILLS_DIR, name, 'SKILL.md'), 'utf8');
 
 describe('the commands of the skills', () => {

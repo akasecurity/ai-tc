@@ -447,6 +447,36 @@ describe('what a terminated probe leaves in the verdict cache', () => {
     }
   });
 
+  // Real workers and the real CPU clock. Both patterns hang, and the neighbour is
+  // still at it when the other probe is terminated, so the estimate for it is one
+  // CPU for the whole of that probe.
+  it('estimates one CPU for a probe hanging in another scanner', async () => {
+    const neighbour = isolated(NO_RULES, { probeBudgetMs: KILL_CASE_TIMEOUT_MS });
+    const stalled = isolated(NO_RULES, { probeBudgetMs: 1_000 });
+    let neighbourEnded = false;
+    try {
+      await Promise.all([neighbour.scan(''), stalled.scan('')]);
+      void neighbour.probe(BATTERY_KILLER).then(() => {
+        neighbourEnded = true;
+      });
+      await wait(0);
+      const before = otherThreadsWorkMs() ?? NaN;
+      const outcome = await stalled.probe(BATTERY_KILLER);
+      const spent = (otherThreadsWorkMs() ?? NaN) - before;
+      expect(neighbourEnded).toBe(false);
+      expect(outcome.status).toBe('timeout');
+      if (outcome.status !== 'timeout') return;
+      expect(outcome.othersMs).toBeGreaterThan(outcome.elapsedMs * 0.5);
+      expect(outcome.othersMs).toBeLessThan(outcome.elapsedMs * 1.5);
+      // The reading covers both threads, so it matches this test's own reading of the
+      // same stretch: the estimate is not taken off it.
+      expect(spent).toBeGreaterThan(0);
+      expect(outcome.workMs).toBeGreaterThan(spent * 0.8);
+    } finally {
+      await Promise.all([neighbour.close(), stalled.close()]);
+    }
+  });
+
   it('allows more than one CPU for a worker that is still loading', async () => {
     const loading = isolated(NO_RULES, { workerUrl: NEVER_READY_WORKER });
     const stalled = isolated(NO_RULES, STALLED);

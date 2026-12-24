@@ -311,7 +311,8 @@ export async function filterUnsafeRules(
       // The work reading behind the verdict, so the `deferred` line can quote it
       // rather than assert it.
       let corroboratedMs = 0;
-      // How much of that reading other scan workers of this process can have used.
+      // An estimate, not an upper limit, of how much of that reading other scan workers
+      // of this process used.
       let othersMs = 0;
       if (prober) {
         const outcome = await prober.probe(rule);

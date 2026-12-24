@@ -464,11 +464,14 @@ describe('mcpInputFields — the bounds themselves', () => {
   // Runs the walk in a worker whose heap holds the arguments but not one more
   // array per object. The objects are one shared reference, so the arguments
   // themselves stay small.
-  it('keeps nothing for an object that has no keys', async () => {
+  it.each([
+    { has: 'no keys', filler: '{}' },
+    { has: 'only keys that are not scanned', filler: "{ '': 1, ['k'.repeat(1_000_001)]: 1 }" },
+  ])('keeps nothing for an object that has $has', async ({ filler }) => {
     const url = new URL('../src/mcp-input.ts', import.meta.url).href;
     const worker = new Worker(
       `import(${JSON.stringify(url)}).then(({ mcpInputFields }) => {
-        const items = new Array(5_000_000).fill({});
+        const items = new Array(5_000_000).fill(${filler});
         const fields = mcpInputFields({ items, note: 'x' });
         require('node:worker_threads').parentPort.postMessage(fields.map((f) => f.path[0]));
       });`,
@@ -477,6 +480,9 @@ describe('mcpInputFields — the bounds themselves', () => {
     const paths = await new Promise((resolve, reject) => {
       worker.once('message', resolve);
       worker.once('error', reject);
+      worker.once('exit', (code) => {
+        reject(new Error(`the worker exited with code ${String(code)} before it answered`));
+      });
     });
     await worker.terminate();
     expect(paths).toEqual(['note', '<mcp-object-keys>']);

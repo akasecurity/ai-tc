@@ -128,6 +128,13 @@ const SAFE_PROBER = {
     }),
 };
 
+// A missing key must fail the case rather than store a verdict under an empty one.
+function probeKey(rule: Rule): string {
+  const key = ruleProbeKey(rule);
+  if (key === undefined) throw new Error(`${rule.id} has no probe key`);
+  return key;
+}
+
 interface PolicyCase {
   name: string;
   apply: (db: Store) => void;
@@ -270,7 +277,7 @@ describe('the mod reaches the command hook verdict from the snapshot', () => {
     // does not depend on how busy the machine is.
     const vetted = new StandaloneDataGateway(dir, bundledDetections());
     for (const rule of TICKET_PACK.rules) {
-      await vetted.setRuleProbeVerdict(ruleProbeKey(rule) ?? '', 'safe', 1);
+      await vetted.setRuleProbeVerdict(probeKey(rule), 'safe', 1);
     }
     await vetted.close();
     expect(await hookText(prompt)).not.toContain(TICKET);

@@ -515,7 +515,7 @@ function parseRegexRule(pattern: string) {
   });
 }
 
-// `harness-config-write` reads options, their values and assignments around the
+// `harness-config-write` reads options, their values, assignments and paths around the
 // loader command. A word it can read in two ways doubles the cost with each repeat, and
 // a value that runs on past its command costs the rest of the text at each start. The
 // shared corpora hold no such rows. The text after `node` is long enough for a loader
@@ -530,6 +530,11 @@ describe('harness-config-write reads a row of options once', () => {
     ['echo ', 'env -u env ', END],
     ['echo sudo ', '-u -u ', END],
     ['echo ', '-x -c ', `-c '${END}`],
+    ['echo sudo ', '-a/A=1 ', END],
+    ['echo sudo ', '5A=1 ', END],
+    ['echo sudo ', 'A="a" ', END],
+    // One long word: read again from each of its letters, it costs the square of its length.
+    ['echo ', 'a', ` ${END}`],
     ['', ';node -r ', END],
     ['', "-aaaaaa-aaaaaa-aaaargsaaas--aaaa-aaaaaaaaaaaaaa-aaaaaar-ac 'node ", END],
   ])('%j, then %j repeated', (lead, unit, end) => {

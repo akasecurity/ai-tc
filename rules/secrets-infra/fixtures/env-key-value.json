@@ -626,6 +626,90 @@
     "expectedVariableName": null
   },
   {
+    "label": "numeric token in a form body after a plain URL field is a value",
+    "text": "redirect_uri=https://app.example/cb&token=48151623",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 42,
+        "end": 50
+      }
+    ],
+    "expectedVariableName": null
+  },
+  {
+    "label": "numeric token in a URL fragment is a value",
+    "text": "https://app.example/cb#state=ab&token=48151623",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 38,
+        "end": 46
+      }
+    ],
+    "expectedVariableName": null
+  },
+  {
+    "label": "numeric token after a URL path longer than 200 characters is still reported",
+    "text": "https://x.example/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/?token=48151623",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 235,
+        "end": 243
+      }
+    ],
+    "expectedVariableName": null
+  },
+  {
+    "label": "shell password on the line after a path ending in var is a value",
+    "text": "cd /var\nDB_PASSWORD=correcthorse; export DB_PASSWORD",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 20,
+        "end": 32
+      }
+    ],
+    "expectedVariableName": "DB_PASSWORD"
+  },
+  {
+    "label": "shell password after an assignment of a path ending in var is a value",
+    "text": "export TMPDIR=/var DB_PASSWORD=sunshine; ./run",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 31,
+        "end": 39
+      }
+    ],
+    "expectedVariableName": "DB_PASSWORD"
+  },
+  {
+    "label": "shell password after an assignment of the word var is a value",
+    "text": "export TYPE=var DB_PASSWORD=sunshine; ./run",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 28,
+        "end": 36
+      }
+    ],
+    "expectedVariableName": "DB_PASSWORD"
+  },
+  {
+    "label": "shell password on the line after the word var is a value",
+    "text": "read -r var\nDB_PASSWORD=correcthorse;",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 24,
+        "end": 36
+      }
+    ],
+    "expectedVariableName": "DB_PASSWORD"
+  },
+  {
     "label": "numeric access token in a URL query is a value",
     "text": "https://api.example.com/v1?access_token=48151623",
     "shouldMatch": true,

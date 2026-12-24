@@ -532,13 +532,14 @@ describe('env-key-value reads an unclosed regular expression once', () => {
     },
   );
 
-  // It looks back from a numeric token for the start of a URL. A run with no
-  // whitespace and no URL gives that look nothing to stop at but its own bound.
+  // It looks back from a numeric token for the query of a URL. A long run of
+  // semicolons ends no look-back, so only the bound stops the one from each token
+  // after it. The control costs the same everywhere except in that look.
   it('looks back a bounded distance from each numeric token', () => {
     const rule = bundled.find((r) => r.id === 'secrets-infra/env-key-value');
     if (rule === undefined) throw new Error('the env-key-value rule is missing');
     const cost = (row: string): number => {
-      const text = row.repeat(Math.ceil(100_000 / row.length));
+      const text = ';'.repeat(100_000) + row.repeat(200);
       let best = Infinity;
       for (let i = 0; i < 4; i++) {
         const start = performance.now();
@@ -547,12 +548,12 @@ describe('env-key-value reads an unclosed regular expression once', () => {
       }
       return best;
     };
-    const plainMs = cost('&other=1234567"');
-    const runMs = cost('&token=1234567"');
+    const plainMs = cost('&xtoken=1234567;');
+    const runMs = cost('&token=1234567;');
     expect(
       runMs,
-      `the rule took ${runMs.toFixed(1)}ms on the run against ${plainMs.toFixed(1)}ms on plain text`,
-    ).toBeLessThan(Math.max(plainMs, 1) * 50);
+      `the rule took ${runMs.toFixed(1)}ms on the run against ${plainMs.toFixed(1)}ms on the control`,
+    ).toBeLessThan(Math.max(plainMs, 1) * 5);
   });
 });
 

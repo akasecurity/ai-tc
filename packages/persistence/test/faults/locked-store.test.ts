@@ -11,10 +11,11 @@
  * A raw handle sets no `busy_timeout` at all and is refused immediately, which
  * is why the code-level assertions use one.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { openLocalDatabase } from '../../src/database.ts';
 import { failOpenTransaction } from '../../src/internal/transactions.ts';
+import { SqlitePoliciesRepository } from '../../src/repositories/policies.ts';
 import { captureEvent, captureFinding } from '../helpers/capture-fixtures.ts';
 import { errorFrom } from '../helpers/errors.ts';
 import { lockStore, primaryCode, SQLITE_BUSY } from '../helpers/fault-injection.ts';
@@ -150,8 +151,8 @@ describe('opening a store whose write lock is held', () => {
 
     // `PRAGMA journal_mode = WAL`, the migration applier and the `ensure*`
     // passes all write, so a contended open is refused once `busy_timeout`
-    // runs out. For a hook that means no gateway at all — which is the one
-    // failure a caller can still turn into a message to the user.
+    // runs out. The caller has no store then — which is the one failure it can
+    // still turn into a message to the user.
     const err = errorFrom(() => openLocalDatabase(store.dataDir));
     lock.release();
 
@@ -168,6 +169,88 @@ describe('opening a store whose write lock is held', () => {
     const db = openLocalDatabase(store.dataDir);
     expect(db).toBeDefined();
     db.close();
+  });
+});
+
+describe('opening a store for reading while its write lock is held', () => {
+  // The OPEN PATH is this describe's subject, so it keeps the full open.
+  const store = useTempStore('aka-fault-locked-read-');
+  const openToRead = () => openLocalDatabase(store.dataDir, { readWhileLocked: true });
+
+  it('opens and reads, and no write after that waits as long again', async () => {
+    const seed = store.open();
+    const seeded = captureEvent();
+    seed.recordCapture(seeded, [captureFinding(seeded.id)]);
+    seed.close();
+    const lock = lockStore(store.dbFile, { onCleanup: store.onCleanup });
+
+    const start = performance.now();
+    const db = openToRead();
+    const opened = performance.now();
+    for (let i = 0; i < 5; i += 1) {
+      const lost = captureEvent();
+      db.recordCapture(lost, [captureFinding(lost.id)]);
+    }
+    // The open waited in full once. Five writes that did so would take five times as long.
+    expect(performance.now() - opened).toBeLessThan(2 * (opened - start));
+    expect(await db.findings.recentFindings()).toHaveLength(1);
+    lock.release();
+
+    // The control: the same handle writes once the lock is gone.
+    const kept = captureEvent();
+    db.recordCapture(kept, [captureFinding(kept.id)]);
+    expect(await db.findings.recentFindings()).toHaveLength(2);
+    db.close();
+  });
+
+  it('leaves a category the user chose alone when the lock ends during the open', () => {
+    store.open().close();
+    const raw = store.openRaw();
+    // A choice an earlier build saved: the seeded action, on a row made long after
+    // the seeding, with equal timestamps.
+    raw.exec(
+      `UPDATE policies SET action = 'warn', created_at = created_at + 120000,
+              updated_at = created_at + 120000
+        WHERE json_extract(target, '$.category') = 'secret'`,
+    );
+    const lock = lockStore(store.dbFile, { onCleanup: store.onCleanup });
+    // The lock ends between the two passes that seeding makes over such rows.
+    const passes = SqlitePoliciesRepository.prototype as unknown as {
+      markEarlierChoices: () => void;
+    };
+    const mark = passes.markEarlierChoices;
+    const spy = vi.spyOn(passes, 'markEarlierChoices').mockImplementation(function (this: unknown) {
+      mark.call(this);
+      lock.release();
+    });
+
+    openToRead().close();
+    spy.mockRestore();
+    lock.release();
+
+    const row = raw
+      .prepare("SELECT action FROM policies WHERE json_extract(target, '$.category') = 'secret'")
+      .get();
+    expect(row).toEqual({ action: 'warn' });
+  });
+
+  it('still fails when the open has something to write', () => {
+    store.open().close();
+    const raw = store.openRaw();
+    raw.exec('DELETE FROM _pack_write_gate');
+    raw.close();
+    const lock = lockStore(store.dbFile, { onCleanup: store.onCleanup });
+    const err = errorFrom(openToRead);
+    lock.release();
+    expect(primaryCode(err)).toBe(SQLITE_BUSY);
+  });
+
+  it('still fails when another connection holds the store exclusively', () => {
+    store.open().close();
+    const lock = lockStore(store.dbFile, { exclusive: true, onCleanup: store.onCleanup });
+    const err = errorFrom(openToRead);
+    lock.release();
+    expect(primaryCode(err)).toBe(SQLITE_BUSY);
   });
 });
 

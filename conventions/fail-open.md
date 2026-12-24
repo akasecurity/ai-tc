@@ -162,7 +162,10 @@ the host's own 10s still emits and exits 0 — the host's answer needs the block
 not merely the watchdog. Two blocking stretches sit on the capture path and compose:
 `openLocalDatabase` is synchronous `node:sqlite` whose `PRAGMA busy_timeout = 2000` is charged
 per contended **statement** rather than once per open (so the reachable total is a multiple of
-2s), and §5's fast-path `scan()` is synchronous and in-process whenever the ruleset carries no
+2s; a hook that decides on a call opens with `readWhileLocked`, and once that open has waited
+out another writer, each statement after it on that connection waits at most 10 ms. Such a
+connection serves one hook: it skips the open's own seeding and upkeep, and the Claude Code hook
+server closes it after that hook), and §5's fast-path `scan()` is synchronous and in-process whenever the ruleset carries no
 pulled or custom regex rule. `emit` sits outside the race as well, so a stalled pipe has no
 deadline at all — and on that path the closing `process.exit(0)` is never reached either. This is §5's argument arriving at a second boundary — the fix for an unbounded stretch is
 to move it off the thread, never to lengthen the timer — and the consequence before 1.5.25 is

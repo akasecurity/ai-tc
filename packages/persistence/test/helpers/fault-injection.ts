@@ -473,7 +473,8 @@ export interface LockStoreOptions {
  * - **Open the victim's handle first.** `openLocalDatabase` writes on the way
  *   in (`PRAGMA journal_mode = WAL`, then the migration and `ensure*` passes),
  *   so opening under a held lock does not merely block — it fails with
- *   SQLITE_BUSY once `busy_timeout` runs out.
+ *   SQLITE_BUSY once `busy_timeout` runs out, unless it asks for
+ *   `readWhileLocked`.
  * - **Each contended write costs the full `busy_timeout`**, 2000 ms for a
  *   `LocalDatabase`. A suite that contends often enough will outrun vitest's
  *   per-test timeout long before it runs out of assertions.

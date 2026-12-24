@@ -184,6 +184,24 @@ describe.each(DIALECTS)('runPreToolUse on the $kind dialect', (d) => {
     expectNoEchoOf(stderr.raw(), FIXTURE.example);
   });
 
+  // Another process may write for longer than the store waits. The rules can still
+  // be read then, so a call is decided as ever.
+  it('decides as ever while another connection writes to the store', async () => {
+    seedPolicy('block');
+    const holder = new DatabaseSync(join(akaHome, 'data', 'aka.db'));
+    holder.exec('BEGIN IMMEDIATE');
+    try {
+      const refused = await run(`echo ${FIXTURE.example}`);
+      expect(refused).toEqual(d.deny(reasonOf(refused)));
+      expect(reasonOf(refused)).toContain(RULE_ID);
+      expect(await run('ls -la')).toBeUndefined();
+      expect(stderr.filtered()).toBe('');
+    } finally {
+      holder.exec('ROLLBACK');
+      holder.close();
+    }
+  }, 30_000);
+
   // The worker is pointed at a location with nothing in it — an install that
   // never shipped one — so the bounded scan cannot run. Whether it reports
   // `unavailable` or `timeout`, the call is refused: this is the adapter's one

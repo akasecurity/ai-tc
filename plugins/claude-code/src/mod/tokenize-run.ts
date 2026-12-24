@@ -126,7 +126,7 @@ async function forwardToolResult(
   if (settings.toolOutput?.repos !== undefined) return { code: 1, stdout: '' };
   const allowed = toolOutputForwardFor(settings, repoKey);
   if (allowed === undefined) return { code: 1, stdout: '' };
-  const opened = openGateway(config);
+  const opened = openGateway(config, { readWhileLocked: false });
   if (opened.gateway === null) return { code: 1, stdout: '' };
   const runtime = createPluginRuntime(opened.gateway, config.settings, { dataDir: config.dataDir });
   try {
@@ -186,7 +186,7 @@ async function tokenize(stdin: string): Promise<HelperRun> {
   };
   const repoKey = captureScopeKey(hookInput);
   const config = loadConfig();
-  const opened = openGateway(config);
+  const opened = openGateway(config, { readWhileLocked: false });
   if (opened.gateway === null) return { code: 1, stdout: '' };
 
   // The capture the UserPromptSubmit hook makes, with its arguments, decided

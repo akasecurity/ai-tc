@@ -1201,3 +1201,49 @@ describe('post-tool-use counts a response the bounds cut short as a fail-open', 
     });
   }, 120_000);
 });
+
+// Another process may write for longer than the store waits. The rules can still be
+// read then, so a call is decided as ever.
+describe('a hook that starts while another connection writes to the store', () => {
+  it.each([
+    {
+      name: 'pre-tool-use',
+      event: 'PreToolUse',
+      fields: { tool_name: 'Bash', tool_input: { command: `echo ${SECRET}` } },
+    },
+    {
+      name: 'post-tool-use',
+      event: 'PostToolUse',
+      fields: {
+        tool_name: 'Bash',
+        tool_input: { command: 'cat notes' },
+        tool_response: { stdout: SECRET, stderr: '', interrupted: false, isImage: false },
+      },
+    },
+    { name: 'user-prompt-submit', event: 'UserPromptSubmit', fields: { prompt: `use ${SECRET}` } },
+  ])(
+    '$name still acts on a blocked value',
+    ({ name, event, fields }) => {
+      withTempHome((home) => {
+        seedPolicy(home, 'block');
+        const holder = new DatabaseSync(join(home, '.aka', 'data', 'aka.db'));
+        holder.exec('BEGIN IMMEDIATE');
+        try {
+          const input = {
+            ...fields,
+            session_id: SESSION_ID,
+            cwd: projectDir(home),
+            hook_event_name: event,
+          };
+          const result = runHook(name, JSON.stringify(input), { env: tempHomeEnv(home) });
+          expect(result.status).toBe(0);
+          expect(result.stdout).toContain(ENFORCED_RULE_ID);
+        } finally {
+          holder.exec('ROLLBACK');
+          holder.close();
+        }
+      });
+    },
+    60_000,
+  );
+});

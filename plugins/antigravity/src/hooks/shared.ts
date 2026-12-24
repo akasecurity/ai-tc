@@ -230,9 +230,11 @@ export function emit(output: unknown): Promise<void> {
  * PER contended statement rather than once per open — the migration probe, the
  * repository prepares and every later write each pay it, and the PreToolUse
  * body loops a capture per scannable field, so the reachable total is a
- * multiple of 2s, not 2s. (Three processes share one `aka.db` by design.) §5's
- * fast-path `scan()` is the other: in-process and synchronous whenever the
- * effective ruleset carries no pulled or custom regex rule.
+ * multiple of 2s, not 2s. Only an open that waited out another writer's lock
+ * (`readWhileLocked`) shortens the wait of the statements after it. (Three
+ * processes share one `aka.db` by design.) §5's fast-path `scan()` is the
+ * other: in-process and synchronous whenever the effective ruleset carries no
+ * pulled or custom regex rule.
  *
  * `emit` is outside the race as well, so a full or stalled pipe has no deadline
  * at all — and on that one path the closing `process.exit(0)` is never reached

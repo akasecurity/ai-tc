@@ -579,13 +579,19 @@ describe('db-client-password reads a run of backslashes once', () => {
 
 // Repeated shapes the shared corpora do not build: several scheduled downloads on
 // one line with no crontab near them, secrets in URLs with no space between them,
-// and a run of redirections after a shell.
+// and a run of redirections after a shell. Also quoted filter arguments, stored
+// replies, trailing options, heredoc markers and stacked wrappers.
 describe('a rule stays within the budget on its own repeated parts', () => {
   it.each([
     ['command-risk/scheduled-download-run', '@daily curl a|sh '],
     ['command-risk/secret-env-into-egress', `curl"a.b/$TOKENx"${'.'.repeat(20)}`],
     ['command-risk/reverse-shell', `;sh -i ${'>'.repeat(200)}`],
     ['command-risk/reverse-shell', `;mkfifo a sh ${'>'.repeat(200)}`],
+    ['command-risk/curl-pipe-shell', "curl a|tr '| "],
+    ['command-risk/reverse-shell-script', ';python3 -c socket;connect(;a='],
+    ['command-risk/credential-file-remote-copy', ';scp a:a -a -a -a '],
+    ['command-risk/scheduled-download-run', '<<E |tee '],
+    ['command-risk/disk-device-overwrite', ';nohup sudo -u sudo -u sudo '],
   ])('%s on a run of %j', (id, unit) => {
     const rule = bundled.find((r) => r.id === id);
     if (rule === undefined) throw new Error(`the ${id} rule is missing`);

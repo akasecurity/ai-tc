@@ -12,8 +12,14 @@ The fence is required: it is space-aligned monospace (a per-model usage table)
 that Markdown would otherwise collapse. Do not reformat or summarize the table;
 you may add at most one short sentence of context after it.
 
+In the commands below, `/<plugin-root>` stands for the absolute path of this plugin's
+folder: the absolute path of this `SKILL.md`, as Codex gave it to you, without
+`/skills/<name>/SKILL.md` at its end. Write that path in place of `/<plugin-root>`;
+this shell has no variable for it. Do not search for the folder: another version of
+the plugin may be installed beside it.
+
 ```bash
-node "${PLUGIN_ROOT}/scripts/query.js" tokens
+node "/<plugin-root>/scripts/query.js" tokens
 ```
 
 This reads the local store at `~/.aka/data/aka.db` (token counts reconciled from

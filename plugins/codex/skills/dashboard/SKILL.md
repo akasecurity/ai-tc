@@ -14,8 +14,14 @@ error — do not wait on it or re-run it. If the script prints install guidance 
 If the user asked for a specific port, pass `--port <N>` through unchanged;
 otherwise run it with no arguments.
 
+In the commands below, `/<plugin-root>` stands for the absolute path of this plugin's
+folder: the absolute path of this `SKILL.md`, as Codex gave it to you, without
+`/skills/<name>/SKILL.md` at its end. Write that path in place of `/<plugin-root>`;
+this shell has no variable for it. Do not search for the folder: another version of
+the plugin may be installed beside it.
+
 ```bash
-node "${PLUGIN_ROOT}/scripts/dashboard.js" [--port <N>]
+node "/<plugin-root>/scripts/dashboard.js" [--port <N>]
 ```
 
 This mirrors the `aka dashboard` CLI command: it serves the OSS web-ui against

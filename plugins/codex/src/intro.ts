@@ -4,7 +4,7 @@
  *
  *   node scripts/intro.js <path-to-.codex-plugin/plugin.json> [--session <id>]
  *
- * The wizard passes the manifest path (it has ${PLUGIN_ROOT} in the shell).
+ * The wizard passes the manifest path, below the same plugin folder as this script.
  * Factual fields — version, repository, publisher — are read from that
  * manifest so the card never drifts from the actually-installed plugin; the
  * descriptive copy (display name, tagline, "what it adds") is product wording

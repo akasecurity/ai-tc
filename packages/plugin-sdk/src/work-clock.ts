@@ -55,3 +55,22 @@ export function workClockMs(): number {
     typeof process.threadCpuUsage === 'function' ? process.threadCpuUsage() : process.cpuUsage();
   return (usage.user + usage.system) / 1000;
 }
+
+/**
+ * CPU consumed by every OTHER thread of this process, in milliseconds, or undefined
+ * where Node cannot tell the threads apart. For the parent of a worker it is about
+ * to kill: the worker cannot report its own reading then, and a thread that is
+ * compiling a large regex does not answer a question either.
+ *
+ * It counts all the other threads, V8's helpers and unrelated workers included, so
+ * it errs high, which means that a stall can still be taken for work.
+ */
+export function otherThreadsWorkMs(): number | undefined {
+  try {
+    const all = process.cpuUsage();
+    const own = process.threadCpuUsage();
+    return (all.user + all.system - own.user - own.system) / 1000;
+  } catch {
+    return undefined;
+  }
+}

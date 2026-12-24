@@ -69,6 +69,10 @@ function regexRule(id: string, pattern: string): Rule {
 
 const HOSTILE = regexRule('pulled/battery-blind', BATTERY_BLIND_PATTERN);
 const BATTERY_KILLER = regexRule('pulled/battery-killer', BATTERY_KILLING_PATTERN);
+const SLOW_TO_COMPILE: Rule = {
+  ...regexRule('pulled/slow-to-compile', ''),
+  matcher: { type: 'regex', pattern: `Ω0${String.raw`\p{L}?`.repeat(300)}z`, flags: 'giu' },
+};
 const BENIGN = regexRule('pulled/benign', 'AKIA[A-Z0-9]{16}');
 
 // Over the battery's budget and — unlike BATTERY_KILLER — it comes BACK, which
@@ -108,6 +112,7 @@ const CRASHING_WORKER = new URL('./helpers/crashing-scan-worker.ts', import.meta
 const NEVER_READY_WORKER = new URL('./helpers/never-ready-scan-worker.ts', import.meta.url);
 const EXITING_WORKER = new URL('./helpers/exiting-scan-worker.ts', import.meta.url);
 const LATE_PROGRESS_WORKER = new URL('./helpers/late-progress-scan-worker.ts', import.meta.url);
+const RESTING_WORKER = new URL('./helpers/resting-scan-worker.ts', import.meta.url);
 const SPINNING_WORKER = new URL('./helpers/spinning-scan-worker.ts', import.meta.url);
 
 // How long the spinning fixture executes before it answers a job.
@@ -276,6 +281,54 @@ describe('createIsolatedScanner.probe', () => {
       await scanner.close();
     }
   });
+
+  // The second one spends its time in V8's regex compiler, where the thread answers
+  // nothing from outside until it is done.
+  it.each([
+    { spends: 'matching', rule: BATTERY_KILLER },
+    { spends: 'compiling', rule: SLOW_TO_COMPILE },
+  ])('reports the work of a pattern terminated while $spends', async ({ rule }) => {
+    const scanner = isolated({ verified: [], unverified: [] }, { probeBudgetMs: 1_000 });
+    try {
+      const outcome = await scanner.probe(rule);
+      expect(outcome.status).toBe('timeout');
+      if (outcome.status !== 'timeout') return;
+      expect(outcome.workMs).toBeGreaterThanOrEqual(100);
+    } finally {
+      await scanner.close();
+    }
+  });
+
+  it.each(['idle', 'blocked'])(
+    'records nothing against a rule whose thread was %s until the deadline',
+    async (state) => {
+      const verdicts: string[] = [];
+      const gateway: RuleProbeGateway = {
+        getRuleProbeVerdict: () => Promise.resolve(undefined),
+        setRuleProbeVerdict: (_key, verdict) => {
+          verdicts.push(verdict);
+          return Promise.resolve();
+        },
+      };
+      const scanner = isolated(
+        { verified: [], unverified: [] },
+        { probeBudgetMs: 300, workerUrl: RESTING_WORKER },
+      );
+      const lines: string[] = [];
+      try {
+        const rule = { ...BENIGN, id: `pulled/${state}` };
+        const safe = await filterUnsafeRules([rule], gateway, {
+          prober: scanner,
+          diagnostics: (line) => lines.push(line),
+        });
+        expect(safe).toEqual([]);
+        expect(verdicts).toEqual([]);
+        expect(lines.join('\n')).toContain('deferred rule');
+      } finally {
+        await scanner.close();
+      }
+    },
+  );
 });
 
 describe('createIsolatedScanner.scan', () => {

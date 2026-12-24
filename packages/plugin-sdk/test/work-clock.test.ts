@@ -13,7 +13,7 @@ import { Worker } from 'node:worker_threads';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { workClockMs } from '../src/work-clock.ts';
+import { otherThreadsWorkMs, workClockMs } from '../src/work-clock.ts';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -153,5 +153,14 @@ describe('workClockMs', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('leaves the calling thread out of the reading for the others', () => {
+    const before = otherThreadsWorkMs() ?? NaN;
+    const start = workClockMs();
+    let n = 0;
+    while (workClockMs() - start < 300) n += 1;
+    expect(n).toBeGreaterThan(0);
+    expect((otherThreadsWorkMs() ?? NaN) - before).toBeLessThan(200);
   });
 });

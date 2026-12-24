@@ -245,6 +245,25 @@ describe('filterUnsafeRules with a prober', () => {
     expect(gateway.setRuleProbeVerdict.mock.calls[0]?.[1]).toBe('quarantined');
   });
 
+  it.each([
+    { workMs: 99.9, written: [] },
+    { workMs: 100, written: ['quarantined'] },
+  ])('writes $written for a terminated measurement that used $workMs ms', async (c) => {
+    const gateway = fakeCacheGateway();
+    const probe = (): Promise<IsolatedProbeOutcome> =>
+      Promise.resolve({
+        status: 'timeout',
+        culpritIndex: undefined,
+        elapsedMs: 1_000,
+        workMs: c.workMs,
+      });
+
+    const result = await filterUnsafeRules([rule], gateway, { prober: { probe } });
+
+    expect(result).toEqual([]);
+    expect(gateway.setRuleProbeVerdict.mock.calls.map((call) => call[1])).toEqual(c.written);
+  });
+
   it('excludes without persisting when the breach was elapsed time and not work', async () => {
     // The whole point of the change. The rule IS excluded — the wall bound is
     // what the harness enforces and it was genuinely blown, so continuing to run

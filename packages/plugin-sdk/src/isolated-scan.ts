@@ -12,6 +12,7 @@ import type {
   ScanWorkerData,
   ScanWorkerMessage,
 } from './isolated-scan-protocol.ts';
+import { otherThreadsWorkMs } from './work-clock.ts';
 
 /**
  * The parent side of the isolated scan: a pooled worker thread plus a wall-clock
@@ -84,7 +85,8 @@ export const ISOLATED_SCAN_BUDGET_MS = 2_000;
 // so a rule that returns at all is done in well under a second — the 90 bundled
 // regex rules measure 0.2ms mean and 2.1ms worst for a whole battery on an arm64
 // Mac, ~100x under this even at the Windows runner's 4-5x backtracking penalty.
-// Only a pattern that never returns reaches this deadline.
+// Only a pattern that never returns reaches this deadline, or a worker that the
+// machine did not run; the work reading on the outcome tells the two apart.
 export const ISOLATED_PROBE_BUDGET_MS = 1_000;
 
 // How long the worker has to load its module and announce itself. Charged
@@ -118,7 +120,15 @@ export type IsolatedFailure =
   // `ScanWorkerData.unverified`, and is set only on an attributing scan that
   // was inside a single rule long enough to blame it. A probe never sets it:
   // the rule under measurement is the culprit and the caller already knows it.
-  | { status: 'timeout'; culpritIndex: number | undefined; elapsedMs: number }
+  //
+  // `workMs` is set on a probe only: the CPU used beside the calling thread while
+  // the probe ran (see `otherThreadsWorkMs`), or undefined where Node cannot say.
+  | {
+      status: 'timeout';
+      culpritIndex: number | undefined;
+      elapsedMs: number;
+      workMs?: number | undefined;
+    }
   // No verdict: the worker could not be started, died, or the job threw inside
   // it. Callers must NOT read this as "nothing was found".
   | { status: 'unavailable'; reason: string };
@@ -424,6 +434,10 @@ interface PendingJob {
   // one, or a job that never attributes at all.
   progressIndex: number;
   progressAt: number;
+  // A probe reports the work done during it; other jobs do not. The reading is
+  // taken as the deadline starts, so that loading the worker is not counted.
+  measuresWork: boolean;
+  workAtStart: number | undefined;
   // Runs until the worker says it can take a job; replaced by `timer` on ready.
   startupTimer: ReturnType<typeof setTimeout> | undefined;
   timer: ReturnType<typeof setTimeout> | undefined;
@@ -513,8 +527,18 @@ export function createIsolatedScanner(
       runningMs >= minAttributionMs &&
       runningMs >= elapsedMs * ATTRIBUTION_MIN_SHARE;
     const culpritIndex = blamed ? job.progressIndex : undefined;
+    const workNow = job.workAtStart === undefined ? undefined : otherThreadsWorkMs();
+    const workMs =
+      workNow === undefined || job.workAtStart === undefined
+        ? undefined
+        : Math.max(0, workNow - job.workAtStart);
     kill(job.worker);
-    failPending({ status: 'timeout', culpritIndex, elapsedMs });
+    failPending({
+      status: 'timeout',
+      culpritIndex,
+      elapsedMs,
+      ...(job.measuresWork ? { workMs } : {}),
+    });
   }
 
   function ensureWorker(): Worker | { error: string } {
@@ -606,6 +630,7 @@ export function createIsolatedScanner(
     if (job.timer !== undefined) return;
     job.startedAt = performance.now();
     job.progressAt = job.startedAt;
+    if (job.measuresWork) job.workAtStart = otherThreadsWorkMs();
     const budget =
       job.deadlineAt === undefined
         ? job.budgetMs
@@ -619,6 +644,7 @@ export function createIsolatedScanner(
     budgetMs: number;
     startBudgetMs?: number | undefined;
     deadlineAt?: number | undefined;
+    measuresWork?: boolean;
     build: (id: number) => ScanJob | ProbeJob | MaskScanJob;
     reply: (message: ScanWorkerMessage) => boolean;
   }
@@ -660,6 +686,8 @@ export function createIsolatedScanner(
       startedAt: now,
       progressIndex: -1,
       progressAt: now,
+      measuresWork: spec.measuresWork === true,
+      workAtStart: undefined,
       startupTimer: undefined,
       timer: undefined,
       reply: spec.reply,
@@ -772,6 +800,7 @@ export function createIsolatedScanner(
         runOne(
           {
             budgetMs: probeBudgetMs,
+            measuresWork: true,
             build: (id) => ({ kind: 'probe', id, rule }),
             reply: (message) => {
               if (message.kind !== 'probed') return false;

@@ -61,6 +61,7 @@ const BUILD_OUTPUT = [
   'plugins/copilot/scripts/',
   'plugins/cursor/scripts/',
   'plugins/claude-code/hooks/engine.js',
+  'plugins/claude-code/hooks/engine-rules.js',
   'plugins/browser-extension/native-host/',
   'cli/native-host/',
   'cli/extension/',

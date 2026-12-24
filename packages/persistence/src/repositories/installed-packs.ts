@@ -498,7 +498,7 @@ export class SqliteInstalledPacksRepository implements InstalledPacksReadPort {
                      WHERE a.namespace = :namespace AND a.pack_id = :packId),
              rules_json = (SELECT a.rules_json FROM available_packs a
                            WHERE a.namespace = :namespace AND a.pack_id = :packId),
-             updated_at = :now
+             updated_at = MAX(:now, created_at + 1)
            WHERE namespace = :namespace AND pack_id = :packId
              AND EXISTS (SELECT 1 FROM available_packs a
                          WHERE a.namespace = :namespace AND a.pack_id = :packId)`,
@@ -808,11 +808,11 @@ export class SqliteInstalledPacksRepository implements InstalledPacksReadPort {
    * those policies by "namespace/packId".
    *
    * Only a pack still as its first install wrote it is changed: that install
-   * writes created_at and updated_at equal, and `setPolicy` always moves
-   * updated_at past it. The write here does NOT move it, so the pack follows the
-   * next choice too. It never goes below the policy the pack shipped with. A pack
-   * with rules of another category is left alone, and so is one whose change
-   * `setPolicy` would refuse on an attached machine.
+   * writes created_at and updated_at equal, and `setPolicy`, `setEnabled` and
+   * `applyUpdate` always move updated_at past it. The write here does NOT move it,
+   * so the pack follows the next choice too. It never goes below the policy the
+   * pack shipped with. A pack with rules of another category is left alone, and so
+   * is one whose change `setPolicy` would refuse on an attached machine.
    *
    * The caller holds the transaction and reports the change once it stands.
    *
@@ -892,7 +892,7 @@ export class SqliteInstalledPacksRepository implements InstalledPacksReadPort {
     }
     const res = this.db
       .prepare(
-        `UPDATE installed_packs SET enabled = :enabled, updated_at = :now
+        `UPDATE installed_packs SET enabled = :enabled, updated_at = MAX(:now, created_at + 1)
          WHERE namespace = :namespace AND pack_id = :packId`,
       )
       .run({ enabled: boolToInt(enabled), now: Date.now(), namespace, packId });

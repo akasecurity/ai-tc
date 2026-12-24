@@ -696,9 +696,10 @@ be LOWERED from a stronger existing setting` footer whenever a pick weakens
    the store now holds the adjusted posture. The overlay's own smaller
    `✓ Set all N detection categories` line (the count of just the changed packs)
    is bookkeeping — **do not show it**; the applying frame reports the full
-   8-pack posture. If the overlay also prints a line starting with `!`, **do show
-   that line**: it names detection packs that stay at a lower level than the user
-   just chose. Then continue to step 6.
+   8-pack posture. If the spine or the overlay also prints a line starting with
+   `!`, **do show that line**: it names detection packs that stay at a lower level
+   than the one just applied. Leave out the spine's line only when the user just
+   lowered the categories of all the packs it names. Then continue to step 6.
 
    **On "Back to recommended"** — take the **Yes, apply** path instead: continue
    to step 5 and apply the previewed plan verbatim with no override.
@@ -731,7 +732,9 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/apply-suppressions.js" --confirmed --plan <p
 
 The script prints the applying confirmation — `✓ Set all K detection categories
 · set aside N routine results · Ready: …` — with both counts threaded from the
-real write. Show that line to the user.
+real write. Show that line to the user. If it also prints a line starting with
+`!`, **do show that line**: it names detection packs that stay at a lower level
+than the one just applied.
 
 If `--plan` is missing or the file is unreadable/invalid, the adapter **fails loud
 (non-zero) and writes nothing** — it never falls back to a re-judge. Treat that

@@ -239,8 +239,9 @@ export class SqlitePoliciesRepository implements PoliciesReadPort {
       this.writeCategoryAction(category, builtinPolicyToAction(level));
       kept = this.packs?.applyCategoryLevel(category, level, shipped) ?? [];
     });
-    // Told once and after the write stands, so a level that was rolled back is
-    // never what the derived state is written from.
+    // Told once, after this method's own transaction: a level refused here never
+    // reaches the derived state. Inside a caller's transaction it is told before
+    // that one commits, so a later rollback there is not covered.
     this.onChange();
     return kept;
   }

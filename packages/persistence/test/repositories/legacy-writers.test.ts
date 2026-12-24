@@ -527,6 +527,29 @@ describe('legacy alpha.5 upsert vs a pack at the level of its category', () => {
     expect(policyIdRow('secrets')).toBe('warn');
   });
 
+  it.each([
+    {
+      change: 'updated',
+      write: (db: ReturnType<typeof store.open>) => db.installedPacks.applyUpdate('aka', 'secrets'),
+    },
+    {
+      change: 'switched off and on',
+      write: (db: ReturnType<typeof store.open>) =>
+        db.installedPacks.setEnabled('aka', 'secrets', false) &&
+        db.installedPacks.setEnabled('aka', 'secrets', true),
+    },
+  ])('keeps the policy of a pack $change in the millisecond of its install', ({ write }) => {
+    const db = store.open();
+    vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    db.installedPacks.recordInventory([secrets]);
+    const written = write(db);
+    vi.restoreAllMocks();
+    expect(written).toBe(true);
+    expect(db.policies.applyCategoryLevel('secret', 'block', shipped)).toEqual(['secrets']);
+    db.close();
+    expect(policyIdRow('secrets')).toBe('warn');
+  });
+
   it('leaves a pack whose rules span two categories', () => {
     const db = store.open();
     db.installedPacks.recordInventory([

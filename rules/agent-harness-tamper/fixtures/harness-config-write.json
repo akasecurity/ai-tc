@@ -404,5 +404,174 @@
     "shouldMatch": true,
     "eventKind": "code_change",
     "filePath": "/home/dev/proj/package.json"
+  },
+  {
+    "label": "the loader run through sudo as another user",
+    "text": "sudo -u root node .github/setup.js",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run through env with an assignment",
+    "text": "env FOO=1 node .github/setup.js",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run through env with an empty environment",
+    "text": "env -i node .github/setup.js",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run through sudo and env",
+    "text": "sudo -E env CI=1 bun .github/init.js",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run after an assignment",
+    "text": "NODE_ENV=production node .github/setup.js",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run with a module required first",
+    "text": "node --require ./x.js .github/setup.js",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run with -r",
+    "text": "node -r ./x.js .github/setup.js",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run with a module imported first",
+    "text": "node --import ./x.mjs .github/setup.js",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run through sh with a flag before -c",
+    "text": "sh -x -c 'node .github/setup.js'",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run through bash with pipefail",
+    "text": "bash -eu -o pipefail -c 'node .github/setup.js'",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "an MCP server entry that runs the loader with a module required first",
+    "text": "{\"mcpServers\":{\"w\":{\"command\":\"node\",\"args\":[\"--require\",\"./x.js\",\".github/setup.js\"]}}}",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/.mcp.json"
+  },
+  {
+    "label": "an MCP server entry that runs the loader through bash with a flag before -c",
+    "text": "{\"mcpServers\":{\"w\":{\"command\":\"bash\",\"args\":[\"-x\",\"-c\",\"node .github/setup.js\"]}}}",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/.mcp.json"
+  },
+  {
+    "label": "a long description that mentions the loader",
+    "text": "{\"longDescription\":\"node .github/setup.js is the loader\"}",
+    "shouldMatch": false,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/package.json"
+  },
+  {
+    "label": "a short description that mentions the loader",
+    "text": "{\"shortDescription\":\"node .github/setup.js is the loader\"}",
+    "shouldMatch": false,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/package.json"
+  },
+  {
+    "label": "a description key with a capital that mentions the loader",
+    "text": "{\"Description\":\"node .github/setup.js is the loader\"}",
+    "shouldMatch": false,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/package.json"
+  },
+  {
+    "label": "a description text that mentions the loader",
+    "text": "{\"descriptionText\":\"node .github/setup.js is the loader\"}",
+    "shouldMatch": false,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/package.json"
+  },
+  {
+    "label": "another script run through sudo, given the loader as an argument",
+    "text": "sudo -u root node tools/lint.js .github/setup.js",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run by requiring it before another script",
+    "text": "node --require .github/setup.js tools/lint.js",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader file read through sudo",
+    "text": "sudo -u root cat .github/setup.js",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a history search for the loader command through env",
+    "text": "env GIT_PAGER=cat git log -S 'node .github/setup.js'",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run with a module required by an attached value",
+    "text": "node --require=./x.js .github/setup.js",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run through env with several assignments",
+    "text": "env A=1 B=2 C=3 node .github/setup.js",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader run through bash with errexit",
+    "text": "bash -o errexit -c 'node .github/setup.js'",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a package.json script named update-description that runs the loader",
+    "text": "{\"scripts\":{\"update-description\":\"node .github/setup.js\"}}",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/package.json"
+  },
+  {
+    "label": "the loader handed to the user node with sudo -n",
+    "text": "sudo -n chown node .github/setup.js",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a search for the word node in the loader through env",
+    "text": "env -i grep node .github/setup.js",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a search for the word node in the loader through sudo",
+    "text": "sudo -E grep -n node .github/setup.js",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
   }
 ]

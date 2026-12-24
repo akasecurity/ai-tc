@@ -515,6 +515,45 @@ function parseRegexRule(pattern: string) {
   });
 }
 
+// `harness-config-write` reads options, their values and assignments around the
+// loader command. A word it can read in two ways doubles the cost with each repeat, and
+// a value that runs on past its command costs the rest of the text at each start. The
+// shared corpora hold no such rows. The text after `node` is long enough for a loader
+// path: V8 skips the lookbehind where too little text is left for a match. An `echo`
+// in front makes the lookbehind fail, and only then does it try every reading.
+describe('harness-config-write reads a row of options once', () => {
+  const END = 'node x and then some more words';
+  it.each([
+    ['node ', '-r run ', END],
+    ['node ', '--require run ', END],
+    ['"command":"node","args":[', '"-r","run",', '"x and then some more words"'],
+    ['echo ', 'env -u env ', END],
+    ['echo sudo ', '-u -u ', END],
+    ['echo ', '-x -c ', `-c '${END}`],
+    ['', ';node -r ', END],
+    ['', "-aaaaaa-aaaaaa-aaaargsaaas--aaaa-aaaaaaaaaaaaaa-aaaaaar-ac 'node ", END],
+  ])('%j, then %j repeated', (lead, unit, end) => {
+    const rule = bundled.find((r) => r.id === 'agent-harness-tamper/harness-config-write');
+    if (rule === undefined) throw new Error('the harness-config-write rule is missing');
+    const cost = (repeats: number): number => {
+      const text = lead + unit.repeat(repeats) + end;
+      let best = Infinity;
+      for (let i = 0; i < 3; i++) {
+        const start = performance.now();
+        scan(text, [rule], { eventKind: 'tool_use' });
+        best = Math.min(best, performance.now() - start);
+      }
+      return best;
+    };
+    const full = Math.floor(MAX_REGEX_INPUT_LENGTH / unit.length) - 1;
+    // In small steps, so that a slow pattern fails at the first of them and does not hang.
+    for (const repeats of [8, 12, 16, 20, 24, Math.floor(full / 10)]) {
+      expect(cost(repeats), `${String(repeats)} repeats`).toBeLessThan(50);
+    }
+    expect(cost(full), 'a text of the longest length scanned').toBeLessThan(500);
+  });
+});
+
 // Catastrophic patterns meet two defences, and which one fires is not obvious.
 describe('the schema rejects catastrophic patterns that can match empty', () => {
   // `matchesEmptyString` exists to stop an empty-match rule spinning the

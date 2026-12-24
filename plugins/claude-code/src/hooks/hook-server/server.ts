@@ -54,7 +54,7 @@ export interface HookServerOptions {
   readonly onExit: (reason: string) => void;
   readonly log: (line: string) => void;
   /** Called when a hook gave no answer because it overran its deadline. */
-  readonly onFailOpen: () => void;
+  readonly onFailOpen: (reason: 'server-timeout') => void;
 }
 
 export interface RunningHookServer {
@@ -232,7 +232,7 @@ export async function startHookServer(options: HookServerOptions): Promise<Runni
             // as a hook that gave no opinion, and start over.
             answer(socket, okResponse(''));
             options.log(`hook ${parsed.request.hook} timed out; restarting`);
-            options.onFailOpen();
+            options.onFailOpen('server-timeout');
             void stop('handler-timeout');
           } else if (stdout === null) {
             answer(socket, FALLBACK_RESPONSE);

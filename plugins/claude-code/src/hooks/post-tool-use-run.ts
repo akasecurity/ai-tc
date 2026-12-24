@@ -219,7 +219,7 @@ export async function runPostToolUse(
   // passed through, so count it like any fail-open.
   // A field that was reached but whose bounded scan did not finish is not
   // counted here: it was withheld, not passed (outcome.tooLargeFields).
-  if (outcome.unscannedFields > 0 || truncated) countFailOpen();
+  if (outcome.unscannedFields > 0 || truncated) countFailOpen('response-unscanned');
 
   // The model note + user disclosure ride only on a tokenized outcome; a
   // narration fault drops the notes, never the rewrite.

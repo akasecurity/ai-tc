@@ -809,7 +809,10 @@ describe('post-tool-use counts a response the bounds cut short as a fail-open', 
       const result = run(home, stdout);
       expect(result.status).toBe(0);
       expect(result.stdout).toBe('');
-      expect(readHookFailOpens(join(home, '.aka', 'data'))).toMatchObject({ failOpens: 1 });
+      expect(readHookFailOpens(join(home, '.aka', 'data'))).toMatchObject({
+        failOpens: 1,
+        reasons: { 'response-unscanned': 1 },
+      });
     });
   }, 120_000);
 

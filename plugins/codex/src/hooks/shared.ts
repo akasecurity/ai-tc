@@ -6,6 +6,7 @@
 
 import { isAbsolute, normalize, resolve as resolvePath } from 'node:path';
 
+import type { HookFailOpenReason } from '@akasecurity/plugin-sdk';
 import { dataDir, recordHookFailOpen, resolveRepoAttribution } from '@akasecurity/plugin-sdk';
 import type { EventMetadata } from '@akasecurity/schema';
 
@@ -187,9 +188,9 @@ export function captureScopeKey(
 // HOME the e2e matrix injects). Resolved from the layout rather than from a
 // config read, because a settings read is one more thing that could be what
 // threw.
-export function countFailOpen(base?: string): void {
+export function countFailOpen(reason: HookFailOpenReason, base?: string): void {
   try {
-    recordHookFailOpen(dataDir(base), Date.now());
+    recordHookFailOpen(dataDir(base), Date.now(), reason);
   } catch {
     // A fail-open exit that cannot even be located is still a fail-open exit.
   }

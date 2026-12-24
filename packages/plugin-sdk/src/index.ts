@@ -58,7 +58,7 @@ export type {
   GuardedScanPartition,
 } from './guarded-scan.ts';
 export { createGuardedScanner } from './guarded-scan.ts';
-export type { HookFailOpens } from './hook-fail-opens.ts';
+export type { HookFailOpenCounts, HookFailOpenReason, HookFailOpens } from './hook-fail-opens.ts';
 export {
   HOOK_FAIL_OPENS_FILENAME,
   hookFailOpensPath,

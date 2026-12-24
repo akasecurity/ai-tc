@@ -33,7 +33,7 @@ describeUnix('the hook server', () => {
     socketPath: string;
     exits: string[];
     logs: string[];
-    failOpens: number[];
+    failOpens: string[];
     dir: string;
   }> {
     const root = mkdtempSync(join(tmpdir(), 'aka-hs-'));
@@ -42,7 +42,7 @@ describeUnix('the hook server', () => {
     const socketPath = join(dir, 's.sock');
     const exits: string[] = [];
     const logs: string[] = [];
-    const failOpens: number[] = [];
+    const failOpens: string[] = [];
     const running = await startHookServer({
       socketPath,
       handlers: new Map(Object.entries(handlers)),
@@ -59,8 +59,8 @@ describeUnix('the hook server', () => {
       log: (line) => {
         logs.push(line);
       },
-      onFailOpen: () => {
-        failOpens.push(1);
+      onFailOpen: (reason) => {
+        failOpens.push(reason);
       },
       ...over,
     });
@@ -252,7 +252,7 @@ describeUnix('the hook server', () => {
     expect(await sendFrame(socketPath, request('pre-tool-use', '{}'))).toBe('OK\n');
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(exits).toEqual(['handler-timeout']);
-    expect(failOpens).toHaveLength(1);
+    expect(failOpens).toEqual(['server-timeout']);
     expect(existsSync(socketPath)).toBe(false);
   });
 

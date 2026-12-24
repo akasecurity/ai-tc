@@ -47,6 +47,49 @@ describe('recordHookFailOpen / readHookFailOpens', () => {
     expect(readHookFailOpens(dataDir)).toEqual({ failOpens: 2, lastAtMs: 2_000 });
   });
 
+  it('keeps a count per reason, and counts an exit given none in the total only', () => {
+    recordHookFailOpen(dataDir, 1_000, 'pre-tool-use-threw');
+    recordHookFailOpen(dataDir, 2_000, 'response-unscanned');
+    recordHookFailOpen(dataDir, 3_000);
+    recordHookFailOpen(dataDir, 4_000, 'pre-tool-use-threw');
+    expect(readHookFailOpens(dataDir)).toEqual({
+      failOpens: 4,
+      lastAtMs: 4_000,
+      reasons: { 'pre-tool-use-threw': 2, 'response-unscanned': 1 },
+    });
+  });
+
+  it('adds reasons to a tally written without them', () => {
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(hookFailOpensPath(dataDir), JSON.stringify({ failOpens: 7, lastAtMs: 1 }));
+    recordHookFailOpen(dataDir, 2_000, 'account-check');
+    expect(readHookFailOpens(dataDir)).toEqual({
+      failOpens: 8,
+      lastAtMs: 2_000,
+      reasons: { 'account-check': 1 },
+    });
+  });
+
+  it('reads back only known reasons with a usable count, and keeps the total', () => {
+    // The names are rendered in a terminal, so one this build does not know is
+    // dropped rather than passed through.
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(
+      hookFailOpensPath(dataDir),
+      '{"failOpens":9,"lastAtMs":5,"reasons":{"stop-threw":2,"/Users/x/secret":3,' +
+        '"account-check":1.5,"response-unscanned":-1,"server-timeout":"4","__proto__":{"a":1}}}',
+    );
+    expect(readHookFailOpens(dataDir)).toEqual({
+      failOpens: 9,
+      lastAtMs: 5,
+      reasons: { 'stop-threw': 2 },
+    });
+    writeFileSync(hookFailOpensPath(dataDir), '{"failOpens":9,"lastAtMs":5,"reasons":null}');
+    expect(readHookFailOpens(dataDir)).toEqual({ failOpens: 9, lastAtMs: 5 });
+    writeFileSync(hookFailOpensPath(dataDir), '{"failOpens":9,"lastAtMs":5,"reasons":[3]}');
+    expect(readHookFailOpens(dataDir)).toEqual({ failOpens: 9, lastAtMs: 5 });
+  });
+
   it('creates the data dir and writes the tally owner-only, newline-terminated', () => {
     recordHookFailOpen(dataDir, 1_000);
     // A positive conditional rather than a skip: the newline check below is
@@ -98,6 +141,17 @@ describe('recordHookFailOpen / readHookFailOpens', () => {
       failOpens: Number.MAX_SAFE_INTEGER,
       lastAtMs: 2_000,
     });
+  });
+
+  it('saturates a reason at the largest count it can read back', () => {
+    mkdirSync(dataDir, { recursive: true });
+    const most = Number.MAX_SAFE_INTEGER;
+    writeFileSync(
+      hookFailOpensPath(dataDir),
+      JSON.stringify({ failOpens: most, lastAtMs: 1, reasons: { 'stop-threw': most } }),
+    );
+    recordHookFailOpen(dataDir, 2_000, 'stop-threw');
+    expect(readHookFailOpens(dataDir)?.reasons).toEqual({ 'stop-threw': most });
   });
 
   it('is not attachment state: a detach clears the derived files and leaves the tally', () => {

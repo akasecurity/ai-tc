@@ -168,6 +168,6 @@ try {
 } catch {
   // Fail-open: never break the user's session — but count the exit, so
   // `aka status` can say the hooks have been failing open on this machine.
-  countFailOpen();
+  countFailOpen('pre-tool-use-threw');
 }
 process.exit(0);

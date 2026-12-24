@@ -275,7 +275,7 @@ const workViews = (sessionId: string): number =>
   dev.sessionState(sessionId).log.match(/"k":"w"/g)?.length ?? 0;
 
 function gatewayFor(): NonNullable<ReturnType<typeof openGatewayOrNull>> {
-  const gateway = openGatewayOrNull(dev.config());
+  const gateway = openGatewayOrNull(dev.config(), { readWhileLocked: true });
   if (gateway === null) throw new Error('the fixture opened no gateway');
   return gateway;
 }
@@ -506,7 +506,7 @@ describe('a scoped attachment with no work-subscription setting, signed in to a 
     const config = dev.config();
     const refused = await runPreModelSwitch('claude-opus-5', t.sessionId, dev.personal, {
       config,
-      openGateway: () => openGatewayOrNull(config),
+      openGateway: () => openGatewayOrNull(config, { readWhileLocked: true }),
       emit: () => Promise.resolve(),
       warnIfStoreRedirected: () => undefined,
       transcriptPath: t.path,

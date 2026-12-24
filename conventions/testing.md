@@ -841,7 +841,8 @@ handful of NAMES 255 characters rather than the chain deep. A fixture that reach
 literal 10,000-deep nesting is not thorough, it is a timeout.
 
 `packages/persistence/test/helpers/` holds the shared store harness. Tests **in this
-package** import it rather than re-rolling the `mkdtempSync` + `openLocalDatabase` +
+package** (and, for `lockStore` alone, suites of two other packages; see below) import it
+rather than re-rolling the `mkdtempSync` + `openLocalDatabase` +
 cleanup dance, and that is enforced rather than asked:
 `packages/persistence/test/harness-adoption.test.ts` derives the file set from
 `git ls-files` and fails on any suite that opens a store and builds its own temp tree.
@@ -888,6 +889,13 @@ with the full "Adding a new workspace package" checklist — its own lint config
 tsconfig, a vitest config wiring the no-network guard, and entries in
 `EXPECTED_WORKSPACE_PACKAGE_NAMES` and `EXPECTED_VITEST_PACKAGES`. Tracked separately; do
 not reach for a `./testing` export instead.
+
+**The one part that IS shared across packages is the lock harness**, `lockStore` in
+`fault-injection.ts`. Suites in `packages/plugin-runtime` and `plugins/claude-code` import it by
+relative path, because a held write lock needs a second thread and its handshake, and a copy of
+that could drift. It takes the path of a store file and hands back only `release()`, so it opens
+no route to a raw handle, and it needs no `vitest`. Keep it that way: a change to it has to
+hold for those suites too. The store such a suite locks is still its own.
 
 - `withTempStore(fn)` / `useTempStore(prefix)` — a disposable `~/.aka` (`settings/` +
   `data/`) whose handles are closed and tree removed for you. Use `useTempStore` when the

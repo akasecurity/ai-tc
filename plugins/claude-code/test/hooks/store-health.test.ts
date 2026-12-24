@@ -97,11 +97,11 @@ describe('openGatewayOrNull — observable store-open failure', () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'aka.db'), 'garbage bytes, definitely not sqlite');
 
-    expect(openGatewayOrNull(configFor(dir))).toBeNull();
+    expect(openGatewayOrNull(configFor(dir), { readWhileLocked: true })).toBeNull();
   });
 
   it('returns a working gateway for a healthy (fresh) data dir', async () => {
-    const gateway = openGatewayOrNull(configFor(dir));
+    const gateway = openGatewayOrNull(configFor(dir), { readWhileLocked: true });
     expect(gateway).not.toBeNull();
     await gateway?.close();
   });
@@ -124,7 +124,7 @@ describe('openGateway — the reason survives the failure', () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'aka.db'), 'garbage bytes, definitely not sqlite');
 
-    const opened = openGateway(configFor(dir));
+    const opened = openGateway(configFor(dir), { readWhileLocked: true });
 
     expect(opened.gateway).toBeNull();
     expect(opened.error).toBeInstanceOf(Error);
@@ -137,7 +137,7 @@ describe('openGateway — the reason survives the failure', () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'aka.db'), 'garbage bytes, definitely not sqlite');
 
-    const local = openGateway(configFor(dir));
+    const local = openGateway(configFor(dir), { readWhileLocked: true });
     const reference = shared.openGateway(configFor(dir));
 
     expect(local.gateway).toBeNull();
@@ -150,7 +150,7 @@ describe('openGateway — the reason survives the failure', () => {
   });
 
   it('reports no error at all when the store opens', async () => {
-    const opened = openGateway(configFor(dir));
+    const opened = openGateway(configFor(dir), { readWhileLocked: true });
 
     expect(opened.gateway).not.toBeNull();
     expect(opened.error).toBeUndefined();
@@ -201,7 +201,7 @@ describe('openGateway — a scoped attachment keeps its governance answer', () =
   }
 
   it('hands the sites a gateway that governs an enrolled repository and no other', async () => {
-    const opened = openGateway(scopedConfig());
+    const opened = openGateway(scopedConfig(), { readWhileLocked: true });
     expect(opened.error).toBeUndefined();
     const { gateway } = opened;
     if (gateway === null) throw new Error('the store did not open');

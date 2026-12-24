@@ -543,6 +543,32 @@ describe('rm-rf-home-or-shared reads a run of separators once', () => {
   });
 });
 
+// The user's folder under /home or /Users can stand behind a run of `/.`, which
+// must be read as separators only: read also as a folder name, every split of
+// the run is tried.
+describe('rm-rf-home-or-shared reads dot segments under /home once', () => {
+  it.each(['/home', '/Users'])('costs about what a folder name costs after %s', (root) => {
+    const rule = bundled.find((r) => r.id === 'command-risk/rm-rf-home-or-shared');
+    expect(rule).toBeDefined();
+    if (rule === undefined) return;
+    const cost = (rest: string): number => {
+      let best = Infinity;
+      for (let i = 0; i < 3; i++) {
+        const before = performance.now();
+        scan(`rm -rf ${root}/${rest}`, [rule], { eventKind: 'tool_use' });
+        best = Math.min(best, performance.now() - before);
+      }
+      return best;
+    };
+    const runMs = cost('/.'.repeat(4_000));
+    const nameMs = cost('a'.repeat(8_000));
+    expect(
+      runMs,
+      `the rule took ${runMs.toFixed(1)}ms on dot segments against ${nameMs.toFixed(1)}ms on a name`,
+    ).toBeLessThan(Math.max(nameMs, 1) * 10);
+  });
+});
+
 // Whether a downloaded file was only read is decided by looking back from its
 // name over the words of that command, quoted words included. A word that could
 // be read both as quoted and as plain would double the cost with every word.

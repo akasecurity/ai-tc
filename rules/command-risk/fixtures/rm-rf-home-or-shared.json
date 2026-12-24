@@ -615,5 +615,29 @@
     "text": "X=`rm -rf ~/work/demo/build`",
     "shouldMatch": false,
     "eventKind": "tool_use"
+  },
+  {
+    "label": "quoted variable after a slash",
+    "text": "rm -rf ~/work/demo/\"$DIR\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "variable after a closing quote",
+    "text": "rm -rf \"$HOME/work/demo/\"$DIR",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "quoted variable joined to a name",
+    "text": "rm -rf ~/work/demo\"$SUFFIX\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "quoted wildcard",
+    "text": "rm -rf ~/Documents/x/\"*\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
   }
 ]

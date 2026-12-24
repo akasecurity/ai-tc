@@ -64,6 +64,11 @@ node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/remed
 AKA_FRAME
 ```
 
+Redaction rewrites the transcript files only. The CLI also keeps each
+conversation in a database, `conversations/<id>.db` beside `brain/`, which AKA
+does not rewrite. So after either redact option, tell the user that a struck key
+can still be in that database: rotate the key, or delete the conversation.
+
 Never run the route a second time for this choice — a repeat call would strike
 the already-redacted keys again and corrupt the reported count. Show its printed
 result verbatim, in order. For "Redact only" that is the redaction confirmation

@@ -2,7 +2,7 @@
  * Historical backfill entry — invoked by the aka-setup skill right after
  * onboarding when the user chose "Grant full review" (historicalAccess: full).
  * It sweeps prior Antigravity CLI conversation transcripts (under
- * ~/.gemini/antigravity/brain) for secrets that
+ * ~/.gemini/antigravity-cli/brain and ~/.gemini/antigravity/brain) for secrets that
  * leaked BEFORE AKA was installed and records them into the same local store
  * the read surfaces query.
  *
@@ -79,7 +79,7 @@ export interface BackfillDeps {
   // skill's shell carries no session id and no usable PLUGIN_ROOT), so the
   // timestamp cutoff is the whole guard — there is no id-based sibling. `dir` can
   // override the rollout root for isolated tests; no production or harness call
-  // site passes it — the harness sets HOME so the default transcriptsDir()
+  // site passes it — the harness sets HOME so the default transcriptsDirs()
   // already resolves under the throwaway home. Injected (not read from the
   // environment here) so runBackfill stays pure + testable; the CLI wiring below
   // computes beforeMs.

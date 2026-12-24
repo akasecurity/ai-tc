@@ -53,8 +53,10 @@ masked findings are recorded to the local store as a side effect. The adapter
 runs the false-positive/severity **judgment in separate `agy` subprocesses
 that send each hit's raw value and masked context window — never its source
 path — to the model API** (a large history is split into several batches; each
-run persists a conversation under `~/.gemini/antigravity/brain/`, which AKA
-then deletes best effort — this host has no ephemeral mode), then prints back a
+run persists a conversation under `~/.gemini/antigravity-cli/`, in `brain/`
+and `conversations/`, which AKA then deletes best effort — this host has no
+ephemeral mode. If the command prints `AKA could not delete the conversation`,
+show the user that whole line), then prints back a
 **raw-free plan** you can safely show the user:
 the calibrated-result card (the real-count headline and the recommended posture),
 the per-category reasoning, the masked false positives it would suppress, any
@@ -84,7 +86,7 @@ Also **retain the block's full text verbatim** (not just the counts you read out
 of it) — step 6's "Review leaked keys" branch feeds this same text to the
 secret-leak remediation entry, which reads its own `maskedFindings` from it,
 and step 4's finding narration and step 6's secret-leak narration read the same `maskedFindings` array off it too. When present, the block's
-`falsePositivePatterns` array is what step 4's fixture/exception offer names its pattern and count from — never invent either off-signal.
+`falsePositivePatterns` array is what step 4 names each pattern and count from — never invent either off-signal.
 
 Everything you show the user in step 4 comes from **this command's output**. You
 never read the raw finding values yourself — do not echo, quote, or reconstruct

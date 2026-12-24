@@ -47,7 +47,8 @@ describe('SKILL.md model-judge egress disclosure', () => {
   // case below, which holds the copy to the new truth instead.
   it('admits there is no ephemeral mode and the judge conversation is persisted', () => {
     expect(skillMd).toMatch(/no ephemeral mode/);
-    expect(skillMd).toContain('~/.gemini/antigravity/brain/');
+    expect(skillMd).toContain('~/.gemini/antigravity-cli/');
+    expect(skillMd).not.toContain('~/.gemini/antigravity/brain/');
   });
 
   it('admits the cleanup is best effort and can leave the conversation behind', () => {
@@ -173,6 +174,21 @@ describe('the files that are read at their step', () => {
     expect(question).toBeGreaterThan(-1);
     expect(grant).toBeGreaterThan(question);
     expect(pipe).toBeGreaterThan(grant);
+  });
+});
+
+describe('the false positives the confirm step suppresses', () => {
+  const step = readSetupFile('references/confirm-and-apply.md').replace(/\s+/g, ' ');
+
+  it('says they are suppressed for 30 days before asking to apply', () => {
+    const said = step.indexOf('for 30 days');
+    expect(said).toBeGreaterThan(-1);
+    expect(said).toBeLessThan(step.indexOf('Want me to apply this?'));
+  });
+
+  it('offers no duration that no script can store', () => {
+    expect(step).not.toContain('Make an exception for');
+    expect(step).not.toMatch(/\*\*(Once|Temporary|Permanent)\*\*/);
   });
 });
 

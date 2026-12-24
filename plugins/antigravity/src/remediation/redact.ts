@@ -34,11 +34,11 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import type { MaskedFindingLocation } from '@akasecurity/schema';
 
-import { transcriptsDir } from '../history/transcripts.ts';
+import { transcriptsDirs } from '../history/transcripts.ts';
 
 // The masked/redacted form a struck key is replaced with, matching the
 // `[REDACTED:CATEGORY]` convention the detections redactor uses. Secret keys are
@@ -60,15 +60,15 @@ export interface RedactionScope {
 }
 
 // The platform default scope: prior Antigravity CLI conversation transcripts
-// under `~/.gemini/antigravity/brain`. `transcriptsDir()` is the one place
+// under each `brain` root. `transcriptsDirs()` is the one place
 // that knows that layout, so it is reused rather than re-derived here. The whole OS temp
 // tree is deliberately NOT a default root — a caller scanning a bounded temp
 // directory passes that directory explicitly, so redaction is never granted over
 // arbitrary files that merely happen to live under the OS temp dir. `home`
-// mirrors `transcriptsDir`'s own override — supplied only by tests/harnesses that
+// mirrors `transcriptsDirs`'s own override — supplied only by tests/harnesses that
 // need a throwaway rollouts root; no production call site passes it.
 export function platformRedactionScope(home?: string): RedactionScope {
-  return { artifactRoots: [transcriptsDir(home)] };
+  return { artifactRoots: transcriptsDirs(home) };
 }
 
 // The real (symlink-resolved) path, or null when the path does not exist or cannot
@@ -114,6 +114,24 @@ export function resolveRedactableArtifact(filePath: string, scope: RedactionScop
 export interface RedactionDetail {
   readonly redactedKeys: number;
   readonly struck: readonly RedactionTarget[];
+}
+
+const LOGS_DIR = `${sep}.system_generated${sep}logs${sep}`;
+
+// The CLI writes one conversation's records into several files under its logs
+// folder (full, truncated, and both again in chunks), so a key struck from one
+// of them has to be struck from all. A path outside a logs folder has no copies.
+function transcriptCopies(realPath: string): string[] {
+  const at = realPath.lastIndexOf(LOGS_DIR);
+  if (at === -1) return [realPath];
+  const logs = realPath.slice(0, at + LOGS_DIR.length);
+  try {
+    return readdirSync(logs, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl'))
+      .map((entry) => join(entry.parentPath, entry.name));
+  } catch {
+    return [realPath];
+  }
 }
 
 const TMP_SUFFIX = '.aka-redact.tmp';
@@ -205,13 +223,17 @@ export function redactLeakedKeysDetailed(
     if (target.rawValue === '') continue;
     const artifactPath = resolveRedactableArtifact(target.where.filePath, scope);
     if (artifactPath === null) continue;
-    const existing = byFile.get(artifactPath);
-    if (existing === undefined) byFile.set(artifactPath, [target]);
-    else existing.push(target);
+    for (const path of new Set([artifactPath, ...transcriptCopies(artifactPath)])) {
+      const existing = byFile.get(path);
+      if (existing === undefined) byFile.set(path, [target]);
+      else existing.push(target);
+    }
   }
 
-  let redactedKeys = 0;
-  const struck: RedactionTarget[] = [];
+  // A target counts when at least one file was rewritten without its value and no
+  // file that may still hold it was left as it was.
+  const rewritten = new Set<RedactionTarget>();
+  const left = new Set<RedactionTarget>();
   for (const [filePath, fileTargets] of byFile) {
     let content: string;
     let mode: number;
@@ -222,7 +244,9 @@ export function redactLeakedKeysDetailed(
       mode = statSync(filePath).mode & 0o777;
       content = readFileSync(filePath, 'utf8');
     } catch {
-      continue; // unreadable or vanished artifact — skip, don't abort the batch
+      // unreadable or vanished artifact — skip, don't abort the batch
+      for (const target of fileTargets) left.add(target);
+      continue;
     }
     // Before the strike loop, so every artifact this pass opens gets an earlier
     // run's stranded copy cleared even when nothing here turns out to match. It
@@ -274,15 +298,17 @@ export function redactLeakedKeysDetailed(
       } catch {
         // temp file may not exist — nothing to clean up
       }
-      continue; // write failed — don't count keys that were not persisted
+      // write failed — don't count keys that were not persisted
+      for (const target of struckHere) left.add(target);
+      continue;
     }
     // Count only after the rewrite is on disk, so the returned count reflects keys
     // actually redacted rather than merely matched.
-    redactedKeys += struckHere.length;
-    struck.push(...struckHere);
+    for (const target of struckHere) rewritten.add(target);
   }
 
-  return { redactedKeys, struck };
+  const struck = [...rewritten].filter((target) => !left.has(target));
+  return { redactedKeys: struck.length, struck };
 }
 
 /**

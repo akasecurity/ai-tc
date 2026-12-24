@@ -32,26 +32,30 @@ write. Do the following in order:
    2. **Adjust** — "change one or more levels, keep the rest as I recommend"
 
    If they choose **Adjust**, ask again — same decision rules — to collect the
-   new level (monitor/warn/redact/block) for each pack they want to change,
-   then merge those overrides over the severity-floor defaults to form the
-   full 8-pack map.
+   new level (monitor/warn/redact/block) for each pack they want to change.
 
-3. **Write the chosen posture.** The default map is the severity floor,
-   so when the user keeps the defaults, write the floor directly; when they
-   adjusted packs, write the merged 8-pack map:
+3. **Write the chosen posture.** The default map is the severity floor, so
+   write the floor first. It only fills packs that have no level yet: a level
+   set in an earlier run stays. When the user adjusted packs, then write **only
+   the changed packs**, never the full map, which would lower those earlier
+   levels without a word:
 
    ```bash
    # Kept the recommended defaults
    node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/onboard.js" --floor
 
-   # Adjusted one or more packs — <json> is the merged 8-pack map
-   node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/onboard.js" --posture '<json>'
+   # Adjusted one or more packs — <changed-packs-json> holds only those packs
+   node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/onboard.js" --floor
+   node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/onboard.js" --posture '<changed-packs-json>'
    ```
 
-   Either write prints only `✓ Set all K detection categories` (the `--floor`
+   Each write prints only `✓ Set all K detection categories` (the `--floor`
    write appends ` — safe defaults`) — which is the honest confirmation here,
-   because nothing was scanned or suppressed. Show that line to the user; do
-   **not** invent a dismissed count or any calibration counts.
+   because nothing was scanned or suppressed. Show the `--floor` line to the
+   user. The `--posture` line counts only the changed packs, so do not show it:
+   name those packs and their new levels instead. If the `--posture` write
+   fails, say that the changes were not saved. Do **not** invent a dismissed
+   count or any calibration counts.
 
 4. **Rejoin the spine at the installed summary (step 6).** Read
    [finish.md](finish.md) and continue with step 6 to show the installed summary

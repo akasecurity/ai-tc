@@ -31,11 +31,12 @@ Two limits of this host are worth knowing before you consent, because they are
 weaker than the Claude Code and Codex plugins' equivalents:
 
 - **The `agy` CLI documents no ephemeral mode.** Every run is written to your
-  conversation store under `~/.gemini/antigravity/brain/`, raw values and
-  all — the same store this backfill scans. AKA therefore **deletes the judge's
-  own conversation itself** as soon as the run ends. That deletion is best
-  effort: if the process is killed between the write and the cleanup, the
-  conversation stays on disk until you remove it.
+  conversation store, raw values and all: under `~/.gemini/antigravity-cli/`
+  (`brain/` and `conversations/`), with `~/.gemini/antigravity/` read and
+  cleaned too. This backfill scans the `brain/` folders of both. AKA therefore
+  **deletes the judge's own conversation itself** as soon as the run ends. That
+  deletion is best effort: if the process is killed between the write and the
+  cleanup, the conversation stays on disk until you remove it.
 - **Deleting the conversation is not network isolation.** It is a local-write
   cleanup only; it cannot recall what was already sent.
 
@@ -191,7 +192,7 @@ Antigravity session already uses), not a purely local review. **A copy of each v
 leaves the machine.** The rollouts those values came from stay on disk
 untouched — nothing here removes them; that is the separate redaction step in
 step 6. The judge's own conversation IS written to your local Antigravity
-history under `~/.gemini/antigravity/brain/` — this host has no ephemeral
+history under `~/.gemini/antigravity-cli/` — this host has no ephemeral
 mode — and AKA deletes that conversation itself as soon as the run ends, best
 effort; a killed process can leave it behind. That cleanup is a local-write
 guard only, not network isolation. The findings are also
@@ -272,7 +273,7 @@ consent, the scan fails, or nothing is found: the severity floor
 Only when step 3 printed a `Plan saved to:` path. Read
 [references/confirm-and-apply.md](references/confirm-and-apply.md) and follow it:
 the calibrated result, any level that would be **lowered**, the false positives
-to be suppressed, exception offers, the question whether to apply, adjusting
+to be suppressed and for how long, the question whether to apply, adjusting
 categories (4b), and the write (5). Do **not** write anything before the user has
 confirmed there.
 

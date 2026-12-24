@@ -83,7 +83,7 @@ describe('a call that ran without a custom rule', () => {
   it('is not counted when it was refused for time, with no finding', async () => {
     await call([CUSTOM_VALUE, 'two'], SPENT);
     expect(JSON.stringify(outputs)).toContain('"permissionDecision":"deny"');
-    expect(JSON.stringify(outputs)).toContain('too large for AKA to scan');
+    expect(JSON.stringify(outputs)).toContain('did not finish scanning');
     expect(reasons()).toBeNull();
   });
 

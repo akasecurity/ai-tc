@@ -276,13 +276,16 @@ function seedPolicy(home: string, policy: BuiltinPolicyId): void {
   }
 }
 
-function runPreToolUse(home: string) {
+function runPreToolUse(
+  home: string,
+  toolCall: unknown = { name: 'run_command', args: { CommandLine: `deploy ${SECRET}` } },
+) {
   return runHook(
     'pre-tool-use',
     [],
     home,
     JSON.stringify({
-      toolCall: { name: 'run_command', args: { CommandLine: `deploy ${SECRET}` } },
+      toolCall,
       stepIdx: 0,
       conversationId: 'conv-enforce',
       workspacePaths: ['/tmp'],
@@ -314,6 +317,42 @@ describe('pre-tool-use enforcement — a redact this host cannot perform', () =>
     const decided = soleObject(run) as { decision: string; reason?: string };
     expect(decided.decision).toBe('deny');
     expect(decided.reason ?? '').toContain(RULE_ID);
+  });
+
+  it.each([
+    ['write_file', { Path: '/tmp/a.txt', Content: `sid = ${SECRET}` }],
+    ['edit_file', { Path: '/tmp/a.txt', Target: 'a', Replacement: `sid = ${SECRET}` }],
+    [
+      'edit_file',
+      {
+        Path: '/tmp/a.txt',
+        Edits: [
+          { Target: 'a', Replacement: 'b' },
+          { Target: 'c', Replacement: `sid = ${SECRET}` },
+        ],
+      },
+    ],
+  ])('denies %s when a text it writes is blocked', (name, args) => {
+    const run = withTempHome((home) => {
+      seedPolicy(home, 'block');
+      return runPreToolUse(home, { name, args });
+    }, 'aka-agy-enforce-file-');
+
+    const decided = soleObject(run) as { decision: string; reason?: string };
+    expect(decided.decision).toBe('deny');
+    expect(decided.reason ?? '').toContain(RULE_ID);
+  });
+
+  it('allows an edit that removes the value', () => {
+    const run = withTempHome((home) => {
+      seedPolicy(home, 'block');
+      return runPreToolUse(home, {
+        name: 'edit_file',
+        args: { Path: '/tmp/a.txt', Target: `sid = ${SECRET}`, Replacement: 'sid =' },
+      });
+    }, 'aka-agy-enforce-remove-');
+
+    expect(soleObject(run)).toEqual({ decision: 'allow' });
   });
 });
 

@@ -32,6 +32,7 @@ import {
   decideInputPointerDeny,
   decidePreToolUse,
   denyPointerMessage,
+  fieldTexts,
   NO_REWRITE_REDACT_NOTE,
   SCANNABLE_FIELDS,
 } from '../../src/hooks/pre-tool-use-decision.ts';
@@ -97,6 +98,11 @@ describe('SCANNABLE_FIELDS', () => {
     // fire on text the host is about to run.
     expect(SCANNABLE_FIELDS).toEqual({
       run_command: [{ field: 'CommandLine', executable: true }],
+      write_file: [{ field: 'Content', executable: false }],
+      edit_file: [
+        { field: 'Replacement', executable: false },
+        { field: 'Replacement', list: 'Edits', executable: false },
+      ],
       write_to_file: [{ field: 'CodeContent', executable: false }],
       replace_file_content: [{ field: 'ReplacementContent', executable: false }],
     });
@@ -107,6 +113,45 @@ describe('SCANNABLE_FIELDS', () => {
     // field name there would scan nothing while reading as covered, so the
     // absence is deliberate — see the module comment.
     expect(SCANNABLE_FIELDS).not.toHaveProperty('multi_replace_file_content');
+  });
+});
+
+describe('fieldTexts', () => {
+  const LISTED: ScannableField = { field: 'Replacement', list: 'Edits', executable: false };
+
+  it('reads a plain argument', () => {
+    expect(fieldTexts({ CodeContent: 'body' }, WRITE_CONTENT)).toEqual(['body']);
+  });
+
+  it('keeps the entries of a list apart, so no rule matches across two of them', () => {
+    const args = {
+      Edits: [
+        { Target: 'API_KEY=old', Replacement: 'API_KEY=' },
+        { Target: 'LOG_LEVEL=x', Replacement: 'LOG_LEVEL=information' },
+      ],
+    };
+    expect(fieldTexts(args, LISTED)).toEqual(['API_KEY=', 'LOG_LEVEL=information']);
+  });
+
+  it('skips entries that carry no text and still reads the ones that do', () => {
+    const args = {
+      Edits: [
+        null,
+        'x',
+        { Target: 'a' },
+        { Replacement: 7 },
+        { Replacement: '' },
+        { Replacement: 'kept' },
+      ],
+    };
+    expect(fieldTexts(args, LISTED)).toEqual(['kept']);
+  });
+
+  it('is empty when the argument is absent or has another type', () => {
+    expect(fieldTexts({}, WRITE_CONTENT)).toEqual([]);
+    expect(fieldTexts({ CodeContent: 7 }, WRITE_CONTENT)).toEqual([]);
+    expect(fieldTexts({}, LISTED)).toEqual([]);
+    expect(fieldTexts({ Edits: 'text' }, LISTED)).toEqual([]);
   });
 });
 

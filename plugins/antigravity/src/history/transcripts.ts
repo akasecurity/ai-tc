@@ -34,8 +34,8 @@
 //     call id and no begin/end pair, so `parseTranscriptToolCalls`'s
 //     `exec_command_begin`/`exec_command_end` correlation matches nothing here
 //     either.
-//   - TOOL ARGUMENTS as scan input. `run_command` carries `CommandLine` and
-//     `write_to_file` carries `CodeContent`; a secret pasted into either is
+//   - TOOL ARGUMENTS as scan input. `run_command` carries `CommandLine`, and
+//     the file tools carry the text they write; a secret pasted into either is
 //     therefore NOT seen by the historical secret scan, which reads only the
 //     message text below. Live PreToolUse capture does see tool input.
 //
@@ -411,8 +411,9 @@ export function peekSessionOriginator(transcriptPath: string): string | undefine
 // pairs — a tool call rides inline on a single record as
 // `tool_calls: [{ name, args }]`, carries no call id, and reports completion
 // through that record's own `status` and `exit_code`. Observed names are
-// `view_file`, `run_command`, `list_dir`, `grep_search`, `write_to_file` and
-// `manage_task`; none of them is `apply_patch`, which is a Codex tool.
+// `view_file`, `run_command`, `list_dir`, `grep_search`, `manage_task`, and for
+// writing `write_file` and `edit_file` (`write_to_file` on versions up to
+// 1.4.0); none of them is `apply_patch`, which is a Codex tool.
 //
 // So every line here fails the `payload` test and the parse yields nothing.
 // Porting it is a separate change from the message parser: `ToolCallRecord`

@@ -11,10 +11,16 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { baseMetadata, captureScopeKey } from '../../src/hooks/shared.ts';
+import {
+  baseMetadata,
+  callMetadata,
+  captureScopeKey,
+  targetPathOf,
+} from '../../src/hooks/shared.ts';
 
 // The userinfo in an scp-style remote (`<user>@<host>:path`) reads as an email
 // address to a scanner, so the fixture builds it from parts.
@@ -307,5 +313,38 @@ describe('baseMetadata keeps the slug on the FIRST root', () => {
     const input = { conversationId: 'c', workspacePaths: [personal, work] };
     expect(baseMetadata(input)).toEqual({ sessionId: 'c', repo: 'dotfiles' });
     expect(captureScopeKey(input, join(work, 'a.ts'))).toBe(WORK_KEY);
+  });
+});
+
+describe('targetPathOf: the file a call names, as a path', () => {
+  it('is recorded beside the tool that names it', () => {
+    expect(callMetadata({ conversationId: 'c' }, 'write_file', '/a/new.txt')).toMatchObject({
+      sessionId: 'c',
+      toolName: 'write_file',
+      filePath: '/a/new.txt',
+    });
+  });
+
+  it('reads Path, then the TargetFile of older versions, then nothing', () => {
+    expect(targetPathOf({ Path: '/a/new.txt', TargetFile: '/a/old.txt' })).toBe('/a/new.txt');
+    expect(targetPathOf({ TargetFile: '/a/old.txt' })).toBe('/a/old.txt');
+    expect(targetPathOf({ CommandLine: 'ls' })).toBeUndefined();
+  });
+
+  it('turns a file: URL into its path, so the write is keyed by the checkout it lands in', () => {
+    const work = checkout('work', WORK);
+    const target = join(checkout('personal', PERSONAL), 'a b.txt');
+    const path = targetPathOf({ Path: pathToFileURL(target).href });
+    expect(path).toBe(target);
+    expect(captureScopeKey({ workspacePaths: [work] }, path)).toBe(PERSONAL_KEY);
+  });
+
+  it('gives a file: URL that names no local path no key, never the key of the root', () => {
+    const work = checkout('work', WORK);
+    const url = pathToFileURL(join(work, 'a-b.txt')).href.replace('a-b.txt', 'a%2Fb.txt');
+    const path = targetPathOf({ Path: url });
+    expect(captureScopeKey({ workspacePaths: [work] }, path)).toBeUndefined();
+    const metadata = callMetadata({ workspacePaths: [work] }, 'write_file', path);
+    expect(metadata).toEqual({ repo: 'work-repo', toolName: 'write_file' });
   });
 });

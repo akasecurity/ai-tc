@@ -56,6 +56,11 @@ export type GatewayOpen =
  * user is told: see `storeDegradedMessage`. A bare catch made every cause read
  * as the same one, and the advice that generic message gives is wrong — and
  * destructive — for the newer-store case.
+ *
+ * The open sets `readWhileLocked`, so it is for one hook: past another
+ * connection's lock, the writes of this gateway hardly wait for as long as it is
+ * open. A process that runs more than one hook closes it after each, and a caller
+ * that keeps a gateway longer calls `resolveDataGateway` without the flag.
  */
 export function openGateway(config: PluginConfig): GatewayOpen {
   try {

@@ -81,7 +81,7 @@ export async function runUserPromptSubmit(
   // failure is observable: still allow — fail-open — but tell the user once
   // per session that nothing is being scanned, instead of staying silent (or
   // worse, nudging "AKA is active and monitoring" below).
-  const opened = openGateway(config);
+  const opened = openGateway(config, { readWhileLocked: true });
   if (opened.gateway === null) {
     if (claimStoreDegradedWarning(config.dataDir, sessionId, opened.error)) {
       await emit({ systemMessage: storeDegradedMessage(config.dbPath, opened.error, 'prompt') });

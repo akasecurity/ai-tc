@@ -44,7 +44,7 @@ async function main(): Promise<void> {
   const config = loadConfig();
   await runPreModelSwitch(toModel, getString(input, 'session_id'), getString(input, 'cwd'), {
     config,
-    openGateway: () => openGatewayOrNull(config),
+    openGateway: () => openGatewayOrNull(config, { readWhileLocked: true }),
     emit,
     warnIfStoreRedirected,
     transcriptPath: getString(input, 'transcript_path'),

@@ -174,7 +174,7 @@ export async function runPreToolUse(
   if (
     options.mode === 'hook' &&
     (await handleSubagentSpawn(
-      () => openGatewayOrNull(loadConfigOnce()),
+      () => openGatewayOrNull(loadConfigOnce(), { readWhileLocked: true }),
       toolName,
       toolInput,
       sessionId,
@@ -715,7 +715,7 @@ async function noteStillHolds(
       texts.push(text);
     }
     if (texts.length === 0) return true;
-    const opened = openGateway(config);
+    const opened = openGateway(config, { readWhileLocked: true });
     if (opened.gateway === null) return true;
     const runtime = createPluginRuntime(opened.gateway, config.settings, {
       dataDir: config.dataDir,

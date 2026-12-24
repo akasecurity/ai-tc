@@ -36,12 +36,17 @@ export {
  * as the same one, and the advice that generic message gives is wrong — and
  * destructive — for the newer-store case.
  *
- * `readWhileLocked: false` is for a caller that can leave the call to another
- * hook: under a lock it gets no gateway, and nothing it would record is lost.
+ * Every caller says what it wants under another connection's lock. `true` is for
+ * a hook, which has to answer: it gets a gateway whose writes hardly wait, and
+ * which must be closed when that hook is done, by the process exit or by
+ * `closingGateways`. `false` is for a caller that keeps its gateway longer, or
+ * that can leave the call to another hook: if the open meets a lock that lasts, it
+ * gets no gateway. While `reuseGateways` is on, every caller
+ * gets the held gateway, which is opened with `true` whatever the caller says.
  */
 export function openGateway(
   config: PluginConfig,
-  { readWhileLocked = true }: { readWhileLocked?: boolean } = {},
+  { readWhileLocked }: { readWhileLocked: boolean },
 ): GatewayOpen {
   try {
     if (reuseGateway) return { gateway: heldGatewayFor(config) };
@@ -157,6 +162,9 @@ export async function dropHeldGateway(): Promise<void> {
  * A caller that WARNS wants `openGateway` — it cannot say anything true about
  * the failure from a null alone.
  */
-export function openGatewayOrNull(config: PluginConfig): DataGateway | null {
-  return openGateway(config).gateway;
+export function openGatewayOrNull(
+  config: PluginConfig,
+  options: { readWhileLocked: boolean },
+): DataGateway | null {
+  return openGateway(config, options).gateway;
 }

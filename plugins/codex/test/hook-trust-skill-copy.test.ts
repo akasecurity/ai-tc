@@ -18,13 +18,13 @@ describe('skills that report on hooks pass the Codex session id', () => {
   it.each(['health', 'findings', 'recommend'])('%s', (name) => {
     const line = skill(name)
       .split('\n')
-      .find((l) => l.startsWith(`node "\${PLUGIN_ROOT}/scripts/query.js" ${name}`));
+      .find((l) => l.startsWith(`node "/<plugin-root>/scripts/query.js" ${name}`));
     expect(line).toContain('--session "${CODEX_SESSION_ID}"');
   });
 
   it('setup', () => {
     expect(skill('setup')).toContain(
-      'node "${PLUGIN_ROOT}/scripts/intro.js" "${PLUGIN_ROOT}/.codex-plugin/plugin.json" --session "${CODEX_SESSION_ID}"',
+      'node "/<plugin-root>/scripts/intro.js" "/<plugin-root>/.codex-plugin/plugin.json" --session "${CODEX_SESSION_ID}"',
     );
   });
 
@@ -44,7 +44,7 @@ describe('skills that report on hooks pass the Codex session id', () => {
 
   it('setup summary', () => {
     expect(skill('setup')).toContain(
-      'node "${PLUGIN_ROOT}/scripts/firstrun.js" --surfaced <count> --live-keys <count> --session "${CODEX_SESSION_ID}"',
+      'node "/<plugin-root>/scripts/firstrun.js" --surfaced <count> --live-keys <count> --session "${CODEX_SESSION_ID}"',
     );
   });
 

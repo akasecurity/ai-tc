@@ -19,5 +19,10 @@
   "command-risk/sql-log-webshell": "SQL write of a web script",
   "command-risk/secret-env-into-egress": "Secret env sent out",
   "command-risk/process-secret-read": "Process or cluster secret read",
-  "command-risk/vite-dev-server-exploit-path": "Vite dev-server exploit path"
+  "command-risk/vite-dev-server-exploit-path": "Vite dev-server exploit path",
+  "command-risk/remote-code-run": "Remote code run",
+  "command-risk/scheduled-download-run": "Scheduled download run",
+  "command-risk/reverse-shell": "Reverse shell",
+  "command-risk/reverse-shell-script": "Scripted reverse shell",
+  "command-risk/disk-device-overwrite": "Disk device overwrite"
 }

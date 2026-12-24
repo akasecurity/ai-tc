@@ -1,0 +1,289 @@
+[
+  {
+    "label": "dd zeroes a disk",
+    "text": "dd if=/dev/zero of=/dev/sda bs=1M",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "dd random data with sudo on macOS",
+    "text": "sudo dd if=/dev/urandom of=/dev/disk2 bs=1m",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "dd to a raw disk",
+    "text": "sudo dd if=image.iso of=/dev/rdisk4 bs=4m status=progress",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "dd to an NVMe namespace",
+    "text": "dd of=/dev/nvme0n1 if=/dev/zero count=100",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "dd at the end of a pipe",
+    "text": "xzcat os.img.xz | sudo dd of=/dev/mmcblk0 bs=4M",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "dd to a partition with a quoted path",
+    "text": "dd if=/dev/zero of=\"/dev/sdb1\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "mkfs.ext4 on a partition",
+    "text": "mkfs.ext4 /dev/sdb1",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "mkfs with a type flag",
+    "text": "sudo mkfs -t xfs -f /dev/nvme1n1p1",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "mkfs.vfat with a label",
+    "text": "mkfs.vfat -F 32 -n BOOT /dev/vda1",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "shred a disk",
+    "text": "shred -vfz -n 3 /dev/sda",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "sudo shred an NVMe disk",
+    "text": "sudo shred --verbose /dev/nvme0n1",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "wipefs",
+    "text": "sudo wipefs -a /dev/sdc",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "blkdiscard",
+    "text": "blkdiscard -f /dev/nvme0n1",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a redirect to a disk",
+    "text": "cat /dev/zero > /dev/sda",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "tee to a disk",
+    "text": "yes | sudo tee /dev/sdb > /dev/null",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "cp to a disk",
+    "text": "sudo cp os.img /dev/sdb",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "inside bash -c",
+    "text": "bash -c 'dd if=/dev/zero of=/dev/sda bs=512 count=1'",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "diskutil eraseDisk",
+    "text": "diskutil eraseDisk JHFS+ Blank /dev/disk3",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "dd under a timeout",
+    "text": "timeout 5 dd if=/dev/zero of=/dev/sda",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a disk named by id",
+    "text": "dd if=os.img of=/dev/disk/by-id/ata-DISK_1234 bs=4M",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a mapped volume",
+    "text": "mkfs.ext4 /dev/mapper/vg0-data",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "mkswap",
+    "text": "sudo mkswap /dev/sdb2",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a quoted text written to a disk",
+    "text": "echo \"x\" > /dev/sdb",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "dd to an image file",
+    "text": "dd if=/dev/zero of=disk.img bs=1M count=64",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "dd backs a disk up",
+    "text": "sudo dd if=/dev/sda of=backup.img bs=4M",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "dd speed test",
+    "text": "dd if=/dev/zero of=/dev/null bs=1M count=1000",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "dd to tmp",
+    "text": "dd if=/dev/urandom of=/tmp/random.bin bs=1k count=4",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "dd reads a disk header",
+    "text": "sudo dd if=/dev/nvme0n1 bs=512 count=1 | xxd",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "mkfs on an image file",
+    "text": "mkfs.ext4 -F disk.img",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "mkfs on a loop device",
+    "text": "sudo mkfs.ext4 /dev/loop0",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "mkfs help",
+    "text": "mkfs.ext4 --help",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "shred of a file",
+    "text": "shred -u secrets.txt",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "wipefs listing",
+    "text": "wipefs --help",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "disk listing",
+    "text": "lsblk /dev/sda && fdisk -l /dev/sda",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "diskutil listing",
+    "text": "diskutil list /dev/disk0",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "mount",
+    "text": "sudo mount /dev/sdb1 /mnt/usb",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a disk read with cat",
+    "text": "sudo cat /dev/sda1 > part.img",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "cp from a disk",
+    "text": "sudo cp /dev/sdb1 part.img",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "smart status",
+    "text": "smartctl -a /dev/nvme0n1 > smart.txt",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "output discarded",
+    "text": "pnpm build > /dev/null 2>&1",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a search for the shape",
+    "text": "grep -rn 'dd if=/dev/zero of=/dev/sda' docs/",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a commit message",
+    "text": "git commit -m 'docs: warn about mkfs.ext4 /dev/sda1 and dd of=/dev/sda'",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "prose",
+    "text": "Never run dd if=/dev/zero of=/dev/sda on a live machine.",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a dry run of mkfs",
+    "text": "mkfs.ext4 -n /dev/sdb1",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a redirect inside a printed text",
+    "text": "echo \"cat a > /dev/sda wipes the disk\"",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a redirect inside a single-quoted text",
+    "text": "printf 'x > /dev/sda\\n' >> notes.txt",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the same command quoted in a response is out of scope",
+    "text": "dd if=/dev/zero of=/dev/sda bs=1M",
+    "shouldMatch": false,
+    "eventKind": "response"
+  },
+  {
+    "label": "the same command with no capture kind (folder scan) is out of scope",
+    "text": "dd if=/dev/zero of=/dev/sda bs=1M",
+    "shouldMatch": false
+  }
+]

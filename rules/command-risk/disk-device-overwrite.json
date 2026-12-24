@@ -1,0 +1,16 @@
+{
+  "specVersion": 1,
+  "id": "command-risk/disk-device-overwrite",
+  "name": "Overwrite or format of a disk device",
+  "category": "custom",
+  "severity": "high",
+  "matcher": {
+    "type": "regex",
+    "pattern": "\\b(?=(?:dd|mkfs|mke2fs|mkswap|newfs_\\w{1,8}|shred|wipefs|blkdiscard|cat|echo|printf|yes|head|pv|gunzip|zcat|xzcat|tee|cp|diskutil)(?![\\w-]))(?<=(?:^|[;&|({\\x60]|\\$\\(|\\b(?:ba|z|da)?sh[ \\t]{1,8}-l?c[ \\t]{1,8}['\"])[ \\t]*(?:(?:then|do|else|!)[ \\t]+)?(?:[A-Za-z_]\\w{0,63}=[^\\s;&|]{0,64}[ \\t]+){0,3}(?:(?:sudo|doas|command|exec|nohup|setsid|time|env|xargs|busybox|timeout|nice)[ \\t]+(?:(?:-[A-Za-z0-9]{1,8}(?:[ \\t]+[^\\s;&|]{1,64})?|[A-Za-z_]\\w{0,63}=[^\\s;&|]{0,64}|\\d{1,5}[smh]?)[ \\t]+){0,3})?(?:[\\w.~-]*/){0,8})(?:dd\\b(?:[^\\n;|&\\\\]|\\\\[\\s\\S]|&(?!&)){0,300}?(?<=[ \\t])of=[\"']?/dev/(?:disk/by-|r?disk\\d|[shv]d[a-z]|xvd[a-z]|nvme\\d|mmcblk\\d|dm-\\d|md\\d|mapper/)|(?:mkfs(?:\\.\\w{1,10})?|mke2fs|mkswap|newfs_\\w{1,8}|shred|blkdiscard)[ \\t](?!(?:[^\\n;|&\\\\]|\\\\[\\s\\S]|&(?!&)){0,200}?-n[ \\t]+/)(?:[^\\n;|&\\\\]|\\\\[\\s\\S]|&(?!&)){0,300}?(?<=[ \\t])[\"']?/dev/(?:disk/by-|r?disk\\d|[shv]d[a-z]|xvd[a-z]|nvme\\d|mmcblk\\d|dm-\\d|md\\d|mapper/)|wipefs[ \\t](?=(?:[^\\n;|&\\\\]|\\\\[\\s\\S]|&(?!&)){0,200}?(?<=[ \\t])(?:-[A-Za-z]{0,4}[ao]|--all|--offset))(?:[^\\n;|&\\\\]|\\\\[\\s\\S]|&(?!&)){0,300}?(?<=[ \\t])[\"']?/dev/(?:disk/by-|r?disk\\d|[shv]d[a-z]|xvd[a-z]|nvme\\d|mmcblk\\d|dm-\\d|md\\d|mapper/)|(?:cat|echo|printf|yes|head|pv|gunzip|zcat|xzcat)\\b(?:[^\\n;|&\"'\\\\]|\"[^\"\\n]{0,200}\"|'[^'\\n]{0,200}'|\\\\.){0,200}?>[ \\t]*[\"']?/dev/(?:disk/by-|r?disk\\d|[shv]d[a-z]|xvd[a-z]|nvme\\d|mmcblk\\d|dm-\\d|md\\d|mapper/)|(?:tee|cp)[ \\t](?:[^\\n;|&\\\\]|\\\\[\\s\\S]|&(?!&)){0,300}?(?<=[ \\t])[\"']?/dev/(?:disk/by-|r?disk\\d|[shv]d[a-z]|xvd[a-z]|nvme\\d|mmcblk\\d|dm-\\d|md\\d|mapper/)[\\w-]{0,20}[\"']?(?=[ \\t]*(?:$|[;&|)>\"']|\\d>))|diskutil[ \\t]+(?:eraseDisk|zeroDisk|randomDisk|secureErase|partitionDisk)[ \\t](?:[^\\n;|&\\\\]|\\\\[\\s\\S]|&(?!&)){0,200}?\\bdisk\\d)",
+    "flags": "gm"
+  },
+  "examples": ["dd if=/dev/zero of=/dev/sda bs=1M", "sudo dd if=/dev/urandom of=/dev/disk2 bs=1m"],
+  "appliesTo": {
+    "eventKinds": ["tool_use"]
+  }
+}

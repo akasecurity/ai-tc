@@ -10,7 +10,7 @@
 // Regenerate after adding/removing a rule or pack under rules/:
 //   pnpm --filter @akasecurity/plugin-sdk gen:bundled-packs
 //
-// 10 packs / 142 rules.
+// 10 packs / 147 rules.
 /* eslint-disable simple-import-sort/imports */
 import type { BuiltinPolicyId } from '@akasecurity/schema';
 import agentEgressAgentProbeHost from '../../../rules/agent-egress/agent-probe-host.json';
@@ -65,6 +65,7 @@ import commandRiskCredentialFileAccess from '../../../rules/command-risk/credent
 import commandRiskCredentialFileGrep from '../../../rules/command-risk/credential-file-grep.json';
 import commandRiskCredentialFileRead from '../../../rules/command-risk/credential-file-read.json';
 import commandRiskCurlPipeShell from '../../../rules/command-risk/curl-pipe-shell.json';
+import commandRiskDiskDeviceOverwrite from '../../../rules/command-risk/disk-device-overwrite.json';
 import commandRiskDownloadThenExecute from '../../../rules/command-risk/download-then-execute.json';
 import commandRiskDownloadedFileExecutedLater from '../../../rules/command-risk/downloaded-file-executed-later.json';
 import commandRiskGitForcePush from '../../../rules/command-risk/git-force-push.json';
@@ -76,7 +77,11 @@ import commandRiskPkillBroad from '../../../rules/command-risk/pkill-broad.json'
 import commandRiskProcessSecretRead from '../../../rules/command-risk/process-secret-read.json';
 import commandRiskProtectedPathAccess from '../../../rules/command-risk/protected-path-access.json';
 import commandRiskReconThenEgress from '../../../rules/command-risk/recon-then-egress.json';
+import commandRiskRemoteCodeRun from '../../../rules/command-risk/remote-code-run.json';
+import commandRiskReverseShellScript from '../../../rules/command-risk/reverse-shell-script.json';
+import commandRiskReverseShell from '../../../rules/command-risk/reverse-shell.json';
 import commandRiskRmRfHomeOrShared from '../../../rules/command-risk/rm-rf-home-or-shared.json';
+import commandRiskScheduledDownloadRun from '../../../rules/command-risk/scheduled-download-run.json';
 import commandRiskSecretEnvIntoEgress from '../../../rules/command-risk/secret-env-into-egress.json';
 import commandRiskSqlLogWebshell from '../../../rules/command-risk/sql-log-webshell.json';
 import commandRiskViteDevServerExploitPath from '../../../rules/command-risk/vite-dev-server-exploit-path.json';
@@ -290,7 +295,7 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
   {
     packId: 'command-risk',
     name: 'Risky agent commands',
-    version: '0.5.0',
+    version: '0.6.0',
     defaultPolicy: 'warn',
     rawRules: [
       commandRiskPkillBroad,
@@ -314,6 +319,11 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       commandRiskSecretEnvIntoEgress,
       commandRiskProcessSecretRead,
       commandRiskViteDevServerExploitPath,
+      commandRiskRemoteCodeRun,
+      commandRiskScheduledDownloadRun,
+      commandRiskReverseShell,
+      commandRiskReverseShellScript,
+      commandRiskDiskDeviceOverwrite,
     ],
     shortNames: {
       'command-risk/pkill-broad': 'Broad pkill',
@@ -337,6 +347,11 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'command-risk/secret-env-into-egress': 'Secret env sent out',
       'command-risk/process-secret-read': 'Process or cluster secret read',
       'command-risk/vite-dev-server-exploit-path': 'Vite dev-server exploit path',
+      'command-risk/remote-code-run': 'Remote code run',
+      'command-risk/scheduled-download-run': 'Scheduled download run',
+      'command-risk/reverse-shell': 'Reverse shell',
+      'command-risk/reverse-shell-script': 'Scripted reverse shell',
+      'command-risk/disk-device-overwrite': 'Disk device overwrite',
     },
   },
   {

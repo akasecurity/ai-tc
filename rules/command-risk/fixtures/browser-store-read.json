@@ -315,5 +315,17 @@
     "text": "cp -r ~/.config/google-chrome /tmp/x",
     "shouldMatch": false,
     "eventKind": "tool_use"
+  },
+  {
+    "label": "rsync with -x, which stays on one file system",
+    "text": "rsync -x ~/.config/google-chrome/Default/Cookies /tmp/c",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "zip leaves the cookie file out",
+    "text": "zip -r b.zip . -x .config/google-chrome/Default/Cookies",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
   }
 ]

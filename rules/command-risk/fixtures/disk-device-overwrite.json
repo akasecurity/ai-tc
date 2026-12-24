@@ -345,5 +345,11 @@
     "text": "wipefs --no-act -a /dev/sda",
     "shouldMatch": false,
     "eventKind": "tool_use"
+  },
+  {
+    "label": "a wipefs of disks listed by a substitution",
+    "text": "wipefs -a $(lsblk -dn -o NAME) /dev/sda",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
   }
 ]

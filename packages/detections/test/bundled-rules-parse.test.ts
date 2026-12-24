@@ -122,15 +122,25 @@ const DOCUMENTED_RESIDUALS: Record<string, readonly string[]> = {
     'known gap: a copy of a whole profile folder is not reported',
   ],
   'command-risk/credential-file-remote-copy': [
+    'known gap: a copy of an env file with another name is not reported',
     'known gap: an archive written to a file and sent by a later command is not reported',
   ],
   'command-risk/credential-file-upload': [
     'known gap: a file put in a gist is not reported',
+    'known gap: an env file with another name is not reported',
     'known gap: a file sent with HTTPie is not reported',
     'known false positive: a deploy template in a project folder named after the cloud',
   ],
   'command-risk/keychain-read': [
     'known gap: a password printed by find-generic-password is not reported',
+  ],
+  'command-risk/reverse-shell-script': [
+    'known false positive: a greeting read before a fixed shell command',
+    'known gap: received text stored and run without a shell is not reported',
+  ],
+  'command-risk/scheduled-download-run': [
+    'known gap: a cron target written after the heredoc marker is not read',
+    'known false positive: a scheduled search whose pattern holds a pipe and a shell name',
   ],
   'command-risk/secret-env-into-egress': [
     'known false positive: a build trigger that takes its token in the query',

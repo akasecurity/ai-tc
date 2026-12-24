@@ -26,7 +26,7 @@ export {
 
 /**
  * Open the data gateway, fail-open: any store-open failure (corrupt aka.db,
- * bad permissions, a held lock, a store written by a NEWER AKA build) yields a
+ * bad permissions, a lock that keeps the rules from being read, a store written by a NEWER AKA build) yields a
  * null gateway instead of a throw, so the caller can both keep the session
  * alive AND know that detection is off — a silent catch at the hook entry
  * can't tell those apart.
@@ -39,7 +39,7 @@ export {
 export function openGateway(config: PluginConfig): GatewayOpen {
   try {
     if (reuseGateway) return { gateway: heldGatewayFor(config) };
-    const gateway = resolveDataGateway(config);
+    const gateway = resolveDataGateway(config, { readWhileLocked: true });
     openedGateways?.push(gateway);
     return { gateway };
   } catch (error) {
@@ -105,7 +105,7 @@ function heldGatewayFor(config: PluginConfig): DataGateway {
     }
     void dropHeldGateway();
   }
-  const real = resolveDataGateway(config);
+  const real = resolveDataGateway(config, { readWhileLocked: true });
   // The runtime a hook creates closes the gateway it is given when the hook is
   // done. What is handed out ignores that close, and the held one is closed by
   // `dropHeldGateway`.

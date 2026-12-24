@@ -171,6 +171,56 @@ describe('opening a store whose write lock is held', () => {
   });
 });
 
+describe('opening a store for reading while its write lock is held', () => {
+  // The OPEN PATH is this describe's subject, so it keeps the full open.
+  const store = useTempStore('aka-fault-locked-read-');
+  const openToRead = () => openLocalDatabase(store.dataDir, { readWhileLocked: true });
+
+  it('opens and reads, and no write after that waits as long again', async () => {
+    const seed = store.open();
+    const seeded = captureEvent();
+    seed.recordCapture(seeded, [captureFinding(seeded.id)]);
+    seed.close();
+    const lock = lockStore(store.dbFile, { onCleanup: store.onCleanup });
+
+    const db = openToRead();
+    const opened = performance.now();
+    for (let i = 0; i < 5; i += 1) {
+      const lost = captureEvent();
+      db.recordCapture(lost, [captureFinding(lost.id)]);
+    }
+    // Five full waits are ten seconds.
+    expect(performance.now() - opened).toBeLessThan(5_000);
+    expect(await db.findings.recentFindings()).toHaveLength(1);
+    lock.release();
+
+    // The control: the same handle writes once the lock is gone.
+    const kept = captureEvent();
+    db.recordCapture(kept, [captureFinding(kept.id)]);
+    expect(await db.findings.recentFindings()).toHaveLength(2);
+    db.close();
+  });
+
+  it('still fails when the open has something to write', () => {
+    store.open().close();
+    const raw = store.openRaw();
+    raw.exec('DELETE FROM _pack_write_gate');
+    raw.close();
+    const lock = lockStore(store.dbFile, { onCleanup: store.onCleanup });
+    const err = errorFrom(openToRead);
+    lock.release();
+    expect(primaryCode(err)).toBe(SQLITE_BUSY);
+  });
+
+  it('still fails when another connection holds the store exclusively', () => {
+    store.open().close();
+    const lock = lockStore(store.dbFile, { exclusive: true, onCleanup: store.onCleanup });
+    const err = errorFrom(openToRead);
+    lock.release();
+    expect(primaryCode(err)).toBe(SQLITE_BUSY);
+  });
+});
+
 // The state a WAL store is in while its last connection closes: that connection
 // checkpoints the log and deletes it under an EXCLUSIVE lock on the database
 // file, and for that stretch no other connection can take even a shared lock.

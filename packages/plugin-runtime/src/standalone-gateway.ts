@@ -84,9 +84,12 @@ export class StandaloneDataGateway
   constructor(
     dataDir: string,
     detections: InstalledPackInput[] = [],
-    meta?: { recordedBy?: string },
+    meta?: { recordedBy?: string; readWhileLocked?: boolean | undefined },
   ) {
-    this.db = openLocalDatabase(dataDir, { shippedRegexMatchers: shippedRegexMatchers() });
+    this.db = openLocalDatabase(dataDir, {
+      shippedRegexMatchers: shippedRegexMatchers(),
+      readWhileLocked: meta?.readWhileLocked,
+    });
     this.dataDir = dataDir;
     this.db.installedPacks.recordInventory(detections, meta);
   }

@@ -36,6 +36,7 @@ import { captureId } from './ids.ts';
  * the enum the capture path is defined by.
  */
 const CAPTURE_GRAIN: ReadonlySet<string> = new Set<string>(EventKind.options);
+import { BUSY_TIMEOUT_MS, setBusyTimeout } from './internal/busy-timeout.ts';
 import {
   backupPath,
   discardStore,
@@ -376,7 +377,7 @@ function closeQuietly(db: DatabaseSync): void {
 function openWithPragmas(file: string): DatabaseSync {
   const db = new DatabaseSync(file);
   try {
-    db.exec('PRAGMA busy_timeout = 2000');
+    setBusyTimeout(db, BUSY_TIMEOUT_MS);
     db.exec('PRAGMA journal_mode = WAL');
     db.exec('PRAGMA foreign_keys = ON');
     registerSqlFunctions(db);
@@ -483,6 +484,7 @@ function openAndInitialize(
   base: string,
   skipTags: ReadonlySet<string> | undefined,
   shippedRegexMatchers: readonly { pattern: string; flags: string }[],
+  readWhileLocked: boolean,
 ) {
   let db = openWithPragmas(file);
   try {
@@ -505,7 +507,7 @@ function openAndInitialize(
       );
     }
 
-    applyMigrations(db, file, { skipTags });
+    applyMigrations(db, file, { skipTags, readWhileLocked });
     tightenPerms(file);
 
     // Rewrites the Claude Code mod's policy snapshot after any write to the
@@ -598,7 +600,8 @@ export interface OpenLocalDatabaseOptions {
    * mid-build rolls it back for the next hook to start again. The build also
    * holds the write lock throughout, and a default open writes on its way in, so
    * every other process that opens the store meanwhile waits out its busy
-   * timeout and fails to open it. Opt in only from a pass that runs with no
+   * timeout and fails to open it, or with `readWhileLocked` drops what it would
+   * record. Opt in only from a pass that runs with no
    * session live, never on a request path. A read that names one of those
    * indexes has to work without it.
    */
@@ -617,6 +620,15 @@ export interface OpenLocalDatabaseOptions {
    * or an earlier snapshot's vetting, which the plugin's own sync restores.
    */
   shippedRegexMatchers?: readonly { pattern: string; flags: string }[] | undefined;
+  /**
+   * Open for reading when another connection holds the write lock past the busy
+   * timeout, where an open would otherwise fail with SQLITE_BUSY. For a caller that
+   * has to answer now and needs the store's rules more than its writes: a hook. The
+   * writes on the handle then hardly wait for the next ten seconds, and a write that
+   * finds the lock still held is dropped or refused as usual. A store that needs a
+   * migration, or that another connection holds exclusively, still fails to open.
+   */
+  readWhileLocked?: boolean | undefined;
 }
 
 // The set a default open skips, allocated once.
@@ -678,6 +690,7 @@ export function openLocalDatabase(
     dirname(dir),
     options.applyDeferredMigrations === true ? undefined : DEFERRED_TAGS,
     options.shippedRegexMatchers ?? [],
+    options.readWhileLocked === true,
   );
 
   // The one derivation of a capture's row id, shared by the write and the

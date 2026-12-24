@@ -116,6 +116,10 @@ a thread that is already blocked.
    somewhere else, edit `hooks.json` and replace `${PLUGIN_ROOT:-…}` with the
    absolute path to the plugin directory.
 
+The aka-health, aka-findings and aka-recommend skills and this wizard say so when
+the PreToolUse hook left no mark for their own command, or when they could not
+check it, and then give no health score. They do not check the other hooks.
+
 Do not take `agy plugin validate` as proof that the hooks run. From 1.4.6 on it
 names a `hooks.json` that is rejected, but 1.1.28 and 1.2.17 answer `[ok]` for the
 same file.

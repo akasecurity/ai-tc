@@ -14,6 +14,7 @@ import {
   parseSurfacedCount,
   runFirstRun,
   runFirstRunFailOpen,
+  storeUnavailable,
 } from '../src/firstrun-core.ts';
 import { readPostureBlock } from '../src/posture.ts';
 import { readFrameJsonBlock } from '../src/setup-frame-json.ts';
@@ -64,6 +65,33 @@ describe('parseSurfacedCount', () => {
     expect(parseSurfacedCount(['--surfaced', 'lots'])).toBeUndefined();
     expect(parseSurfacedCount(['--surfaced', '-1'])).toBeUndefined();
     expect(parseSurfacedCount(['--surfaced', '2.5'])).toBeUndefined();
+  });
+});
+
+describe('the note for a store that cannot be read', () => {
+  async function note(hooks: 'running' | 'missing'): Promise<string> {
+    const out: string[] = [];
+    await runFirstRunFailOpen({
+      argv: [],
+      gateway: {
+        healthSummary: () => Promise.reject(new Error('unreadable')),
+        recentFindings: () => Promise.reject(new Error('unreadable')),
+      } as unknown as DataGateway,
+      hooks,
+      readPosture: () => Promise.resolve(''),
+      stdout: (s) => out.push(s),
+    });
+    return out.join('');
+  }
+
+  it('still says when the hooks are not running', async () => {
+    expect(await note('missing')).toContain("aka-antigravity's PreToolUse hook left no mark");
+  });
+
+  it('says nothing about them when they are', async () => {
+    const out = await note('running');
+    expect(out).not.toBe('');
+    expect(out).not.toContain('aka-antigravity');
   });
 });
 
@@ -370,5 +398,17 @@ describe('runFirstRunFailOpen — degrades to the store-unavailable note on a st
       true,
     );
     expect(surface.status).not.toContain("I couldn't check my records just now");
+  });
+});
+
+describe('storeUnavailable', () => {
+  const PROMISE = "I'll fill in as you work";
+
+  it('promises to fill in only when the hook is running', () => {
+    expect(storeUnavailable('running')).toContain(PROMISE);
+    for (const state of ['missing', 'unknown'] as const) {
+      expect(storeUnavailable(state)).toContain("I couldn't check my records just now");
+      expect(storeUnavailable(state)).not.toContain(PROMISE);
+    }
   });
 });

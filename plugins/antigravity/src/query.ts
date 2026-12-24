@@ -4,6 +4,9 @@
  *
  *   node scripts/query.js <findings|health|recommend|audit|tokens|exceptions>
  *
+ * `--session <id>` names the Antigravity session the skill runs in, so a screen
+ * with a health score can tell whether a hook ran there (see ./hook-notice).
+ *
  * Resolves the data gateway from config (the local SQLite store), renders its
  * plain data to monochrome terminal text, prints it, and exits.
  * Adapter-only: the gateway + data shapes live in @akasecurity/plugin-runtime /
@@ -18,6 +21,8 @@ import { resolveDataGateway } from '@akasecurity/plugin-runtime';
 import { loadConfig } from '@akasecurity/plugin-sdk';
 import { isWebChatCaptureConsentValid, webChatCaptureOf } from '@akasecurity/schema';
 
+import type { HookState } from './hook-notice.ts';
+import { hookNotice, hookState, sessionArg } from './hook-notice.ts';
 import { fenced } from './present.ts';
 import {
   renderDetections,
@@ -46,6 +51,10 @@ function parseSeverity(argv: string[]): Severity | undefined {
   return undefined;
 }
 
+// The screens with a health score, whose skills pass `--session`.
+const SCREENS_WITH_HOOK_STATE = new Set<string>(['findings', 'health', 'recommend']);
+
+let hooks: HookState = 'running';
 try {
   const config = loadConfig();
   if (sub === 'exceptions') {
@@ -73,12 +82,14 @@ try {
   } else {
     // Resolve the gateway at the configured data dir / connection (same config
     // the hooks use), so the read commands stay in step with the active run mode.
+    if (SCREENS_WITH_HOOK_STATE.has(sub)) hooks = hookState(config.dataDir, sessionArg(args));
     const gateway = resolveDataGateway(config);
     try {
       const severity = parseSeverity(args);
       process.stdout.write(
         `${fenced(
           await runQuery(sub, gateway, {
+            hooks,
             ...(severity !== undefined ? { severity } : {}),
             // Resolved here rather than inside render.ts, which reads no
             // files: this is the settings-holding boundary, and it is the
@@ -96,7 +107,12 @@ try {
     }
   }
 } catch {
-  process.stdout.write('AKA could not read your data yet. It populates as you use Antigravity.\n');
+  const notice = hookNotice(hooks);
+  process.stdout.write(
+    notice !== undefined
+      ? `${fenced(`AKA could not read your data yet.\n\n${notice}`)}\n`
+      : 'AKA could not read your data yet. It populates as you use Antigravity.\n',
+  );
 }
 
 process.exit(0);

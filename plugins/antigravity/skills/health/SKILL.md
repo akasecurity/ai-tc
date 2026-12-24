@@ -13,9 +13,15 @@ that Markdown would otherwise collapse. Do not reformat or summarize the table;
 you may add at most one short sentence of context after it.
 
 ```bash
-node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/query.js" health
+node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/query.js" health --session "$ANTIGRAVITY_CONVERSATION_ID"
 ```
 
 This reads the local store at `~/.aka/data/aka.db` (detection activity, action
 breakdown, category coverage, last 7 days). It is read-only. If the store is
-empty, the script says so — relay that as-is; nothing is wrong.
+empty, the script says so — relay that as-is.
+
+If the output says "aka-antigravity's PreToolUse hook left no mark for this
+command", your one sentence of context must repeat that commands may go unchecked
+in this session and that the version of the plugin is the first thing to check. If
+it says "Could not check whether Antigravity runs aka-antigravity's PreToolUse hook
+in this session", say that instead. Do not call the setup healthy in either case.

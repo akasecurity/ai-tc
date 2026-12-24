@@ -4,7 +4,7 @@
 
 Run the first-run script and relay its **install-complete summary** AKA_SHOW
 region per the execution contract (live findings/recommendation counts, the
-health score, and the per-category posture just written or floored). The
+health score when the hooks run, and the per-category posture just written or floored). The
 script wraps that summary in a Markdown code fence; paste it between the
 markers exactly as printed and do **not** add another code fence, strip the
 fence, or reformat it (it is space-aligned monospace that Markdown would
@@ -33,7 +33,7 @@ is additive and machine-only; only the fenced install summary above is
 user-facing.
 
 ```bash
-node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/firstrun.js" --surfaced <count> --live-keys <count>
+node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/firstrun.js" --surfaced <count> --live-keys <count> --session "$ANTIGRAVITY_CONVERSATION_ID"
 ```
 
 **Then hand off to the dashboard.** When the payload carries a positive
@@ -101,14 +101,24 @@ declining keeps the plugin fully functional standalone.
 the installer fails for any reason — Node missing, network/registry error, a
 non-zero exit, or the checksum check rejecting a bad download — briefly report
 what happened, show the one-liner so they can retry later, and continue the
-wizard normally. The plugin is already fully set up and works on its own; a
-failed CLI install changes nothing about that.
+wizard normally. The hooks and this setup work without the CLI; the dashboard
+needs it.
 
-**Close the wizard.** The first-run summary already confirmed the saved posture,
-reported the health score, and pointed at the aka-dashboard and aka-scan
-skills. Whichever way the CLI offer went — installed, declined, or a failed
-install you already reported — end with one warm close: "That's it — I'm
+**Close the wizard.** The first-run summary already confirmed the saved posture
+and pointed at the aka-dashboard and aka-scan skills. How to close does not depend
+on the CLI offer, whether they installed it, declined, or the install failed.
+
+If the summary said "You're all set", end with one warm close: "That's it — I'm
 watching out for Antigravity going forward."
+
+If it said that the records could not be checked, and nothing about the PreToolUse
+hook, close with: "Your settings are saved. I could not read my records just now; run
+the aka-health skill later."
+
+Otherwise do not say that Antigravity is being watched. Close with: "Your
+settings are saved. I could not confirm that Antigravity runs the aka-antigravity
+hooks — they check nothing while it does not. The summary above says what to look
+at."
 
 Before you finish, confirm every AKA_SHOW region on the path you took was
 relayed to the user. If you summarized one instead of pasting it, paste it now.

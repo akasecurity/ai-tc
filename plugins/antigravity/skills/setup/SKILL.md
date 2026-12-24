@@ -68,7 +68,8 @@ installed somewhere else, write the absolute path of the plugin folder, two leve
 above this skill's folder, in place of `${PLUGIN_ROOT:-…}`.
 
 They are written for a POSIX shell (sh, bash, zsh). PowerShell does not know
-`${PLUGIN_ROOT:-…}`, so write the absolute path there too. It has no `<<'AKA_FRAME'`
+`${PLUGIN_ROOT:-…}`, so write the absolute path there too, and
+`$env:ANTIGRAVITY_CONVERSATION_ID` for `$ANTIGRAVITY_CONVERSATION_ID`. It has no `<<'AKA_FRAME'`
 either: the commands in `references/leaked-keys.md` need a POSIX shell. Without
 one, tell the user that this step cannot run here, change nothing, and go on with
 the dashboard.
@@ -113,8 +114,14 @@ the fence, or reformat it (unfenced, Markdown collapses the indentation and
 mangles the `●` lines).
 
 ```bash
-node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/intro.js" "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/plugin.json"
+node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/intro.js" "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/plugin.json" --session "$ANTIGRAVITY_CONVERSATION_ID"
 ```
+
+If the card ends with "aka-antigravity's PreToolUse hook left no mark for this
+command", Antigravity most likely does not run the plugin's hooks. "Could not check
+whether Antigravity runs aka-antigravity's PreToolUse hook in this session" means
+it is not known. The card already says what to check, so relay it and continue with
+the wizard; its settings apply once the hooks run.
 
 ## 0b. Repo-aware posture check — tighten-only, working-tree only
 

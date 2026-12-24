@@ -21,6 +21,7 @@
 import { createPluginRuntime, loadConfig } from '@akasecurity/plugin-sdk';
 import { SOURCE_TOOL } from '@akasecurity/schema';
 
+import { screenMarker } from '../hook-notice.ts';
 import { HOOK_SCAN_DEADLINE_MS, largeInputBound } from './large-input.ts';
 import { ALLOW, decideInputPointerDeny, SCANNABLE_FIELDS } from './pre-tool-use-decision.ts';
 import { inputTexts, scanCall } from './scan-input.ts';
@@ -64,6 +65,9 @@ async function main(): Promise<unknown> {
   if (pointerDeny) return pointerDeny;
 
   const config = loadConfig();
+  // The health and setup screens report whether this hook is on, and it is their
+  // own command that shows it (see ../hook-notice.ts).
+  const markAnswered = screenMarker(config.dataDir, getString(input, 'conversationId'), call);
   // A symlinked store path redirects the corpus without failing anything;
   // say so once per session (stderr, so the stdout contract is untouched).
   warnIfStoreRedirected(config, getString(input, 'conversationId'));
@@ -110,11 +114,13 @@ async function main(): Promise<unknown> {
   // attribute and the metadata is a wire shape.
   const scopeKey = captureScopeKey(input, targetFile);
 
-  return scanCall(
+  const answer = await scanCall(
     runtime,
     { kind, sourceTool: SOURCE_TOOL.Antigravity, metadata, scopeKey },
     { name: call.name, texts: inputTexts(call.args, fields) },
   );
+  markAnswered(answer);
+  return answer;
 }
 
 await runHookFailOpen(main, 'pre-tool-use-threw', ALLOW);

@@ -606,6 +606,19 @@ describe('a rule stays within the budget on its own repeated parts', () => {
   });
 });
 
+// A quote that could be read two ways costs exponential time, which a short run
+// shows and a long one would never finish.
+describe('a quoted argument before a pipe is read one way', () => {
+  it.each(['command-risk/curl-pipe-shell', 'command-risk/remote-code-run'])('%s', (id) => {
+    const rule = bundled.find((r) => r.id === id);
+    if (rule === undefined) throw new Error(`the ${id} rule is missing`);
+    const text = `curl x | grep ${'" '.repeat(36)}`;
+    const start = threadCpuMs();
+    scan(text, [rule], { eventKind: 'tool_use' });
+    expect(threadCpuMs() - start).toBeLessThan(BUDGET_MS);
+  });
+});
+
 describe('the probe battery itself', () => {
   // Without this, the suite above passes trivially if the probes stop being
   // adversarial (a refactor drops the terminator, shrinks the lengths, …) —

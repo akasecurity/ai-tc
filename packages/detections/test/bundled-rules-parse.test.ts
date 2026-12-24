@@ -131,6 +131,10 @@ const DOCUMENTED_RESIDUALS: Record<string, readonly string[]> = {
     'known gap: a file sent with HTTPie is not reported',
     'known false positive: a deploy template in a project folder named after the cloud',
   ],
+  'command-risk/curl-pipe-shell': [
+    'known false positive: a quoted search pattern that starts with a space',
+    'known gap: a filter after the closing quote of a wrapped download is not followed',
+  ],
   'command-risk/keychain-read': [
     'known gap: a password printed by find-generic-password is not reported',
   ],

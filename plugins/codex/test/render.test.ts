@@ -1076,7 +1076,7 @@ describe('read-surface footers name skills this host can actually invoke', () =>
 // With findings in the store these screens are full, and the notice must not be
 // left to the empty ones.
 describe.each([
-  { hooks: 'missing', footer: 'PreToolUse hook not running' },
+  { hooks: 'missing', footer: 'PreToolUse hook left no mark' },
   { hooks: 'unknown', footer: 'PreToolUse hook not checked' },
 ] as const)('screens with content while the hooks are $hooks', ({ hooks, footer }) => {
   const status = {

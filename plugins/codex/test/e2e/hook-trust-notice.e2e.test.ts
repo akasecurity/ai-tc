@@ -152,7 +152,7 @@ describe('the health score', () => {
       sessionStart(home, SESSION_ID);
       const out = health(home);
       expect(out).toContain(NOTICE);
-      expect(out).toContain('PreToolUse hook not running');
+      expect(out).toContain('PreToolUse hook left no mark');
       expectNoScore(out);
     });
   });

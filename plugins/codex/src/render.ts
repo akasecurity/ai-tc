@@ -676,7 +676,7 @@ function renderStatusBar(
       `${SHADE.medium}${String(u.medium)} ${SHADE.light}${String(u.low)}`;
     const health = {
       running: `health ${String(s.score)}/100`,
-      missing: 'PreToolUse hook not running',
+      missing: 'PreToolUse hook left no mark',
       unknown: 'PreToolUse hook not checked',
     }[opts.hooks ?? 'running'];
     return `▸▸ AKA   ${health}   ${unreviewed}   ⚑ ${String(s.openFindings)} open findings`;

@@ -46,7 +46,8 @@ const SCREEN_FILE = /(?:^|[\\/])((?:query|intro|firstrun)\.js)$/;
  * is replaced. Before it may come variables, `exec` and `env` with variables of
  * its own, in that order: `exec A=b node` looks for a program named `A=b`, and node
  * never starts. Node may be named by its path and take the listed options, none of
- * which keeps it from running the script.
+ * which keeps it from running the script. A heap of a few megabytes does: node runs
+ * out of memory before the screen is done, so a size counts from three digits on.
  */
 const SCREEN_RUN =
   /(?:^|[;&|(\n])\s{0,16}(?:[A-Za-z_]\w{0,64}=[^\s;&|()<>]{0,256}\s{1,8}){0,8}(?:exec\s{1,8})?(?:(?:\/usr\/bin\/)?env\s{1,8}(?:[A-Za-z_]\w{0,64}=[^\s;&|()<>]{0,256}\s{1,8}){0,8})?(?:[^\s;&|()<>=]{0,256}[\\/])?node(?:\.exe)?\s{1,8}(?:--(?:no-warnings|no-deprecation|trace-warnings|enable-source-maps|max-old-space-size=\d{3,8})\s{1,8}){0,8}(?:[^\s;&|()<>]{0,1024}[\\/])?(?:query\.js\s{1,8}(?:findings|health|recommend)|intro\.js|firstrun\.js)(?=\s)[^;&|\n]*\s--session(?=\s|$)/;

@@ -24,11 +24,20 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { openLocalDatabase } from '@akasecurity/persistence';
-import { bundledDetections, LARGE_INPUT_THRESHOLD_CHARS } from '@akasecurity/plugin-sdk';
+import {
+  bundledDetections,
+  LARGE_INPUT_THRESHOLD_CHARS,
+  ruleProbeKey,
+} from '@akasecurity/plugin-sdk';
 import type { BuiltinPolicyId } from '@akasecurity/schema';
 import { POINTER_TOKEN_ANCHORED } from '@akasecurity/schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  CUSTOM_PACK,
+  CUSTOM_VALUE,
+  trustCustomRule,
+} from '../../../../test/helpers/custom-pack.ts';
 import { ISSUED_TWILIO_SID } from '../../../../test/helpers/issued-secret.ts';
 import { removeTrees } from '../../../../test/helpers/remove-tree.ts';
 import {
@@ -407,5 +416,65 @@ describe('runPreToolUse on the cli dialect — a warned command beside a redacte
       { rule_id: COMMAND_RULE, action_taken: 'warn' },
       { rule_id: RULE_ID, action_taken: 'redact' },
     ]);
+  });
+});
+
+describe.each(DIALECTS)('runPreToolUse without the scan worker on the $kind dialect', (d) => {
+  it('counts a call that ran without a custom rule, once', async () => {
+    const db = openLocalDatabase(join(akaHome, 'data'));
+    try {
+      db.installedPacks.recordInventory([...bundledDetections(), CUSTOM_PACK]);
+      db.installedPacks.setPolicy(CUSTOM_PACK.namespace, CUSTOM_PACK.packId, 'warn');
+    } finally {
+      db.close();
+    }
+    const counted: string[] = [];
+    const drive = (scanWorkerUrl?: URL) =>
+      runPreToolUse(d.event, JSON.stringify(d.payload(`echo ${CUSTOM_VALUE}`, cwd)), {
+        akaHome,
+        ...(scanWorkerUrl === undefined ? {} : { scanWorkerUrl }),
+        countFailOpen: (reason) => {
+          counted.push(reason);
+        },
+      });
+    await drive(pathToFileURL(join(root, 'no-worker-here', 'scan-worker.js')));
+    expect(findingRules()).toEqual([]);
+    expect(counted).toEqual(['rules-skipped']);
+
+    // The control: with its worker the rule finds the value, and nothing is counted.
+    const vetted = openLocalDatabase(join(akaHome, 'data'));
+    try {
+      trustCustomRule(vetted, ruleProbeKey);
+    } finally {
+      vetted.close();
+    }
+    await drive();
+    expect(findingRules()).toEqual([CUSTOM_PACK.rules[0]?.id]);
+    expect(counted).toEqual(['rules-skipped']);
+  });
+
+  // Another rule blocks here. Only a hook that can refuse stops the content.
+  it('counts by whether the content went on, not by the policy', async () => {
+    const db = openLocalDatabase(join(akaHome, 'data'));
+    try {
+      db.installedPacks.recordInventory([...bundledDetections(), CUSTOM_PACK]);
+      db.installedPacks.setPolicy(FIXTURE.namespace, FIXTURE.packId, 'block');
+    } finally {
+      db.close();
+    }
+    const counted: string[] = [];
+    await runPreToolUse(
+      d.event,
+      JSON.stringify(d.payload(`echo ${CUSTOM_VALUE} ${FIXTURE.example}`, cwd)),
+      {
+        akaHome,
+        scanWorkerUrl: pathToFileURL(join(root, 'no-worker-here', 'scan-worker.js')),
+        countFailOpen: (reason) => {
+          counted.push(reason);
+        },
+      },
+    );
+    expect(findingRules()).toEqual([RULE_ID]);
+    expect(counted).toEqual([]);
   });
 });

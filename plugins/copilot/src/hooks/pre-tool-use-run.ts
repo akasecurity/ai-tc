@@ -47,6 +47,7 @@ import type { ScannedField } from './pre-tool-use-decision.ts';
 import {
   decideInputPointerDeny,
   decidePreToolUse,
+  deniesCall,
   fieldIsRewritable,
   scannableFieldsFor,
 } from './pre-tool-use-decision.ts';
@@ -55,6 +56,7 @@ import {
   baseMetadata,
   callKind,
   callScopeKey,
+  countFailOpen,
   noticeWriter,
   parseJson,
   writeNotice,
@@ -188,6 +190,9 @@ export const runPreToolUse: HookHandler = async (event, stdin, options = {}) => 
   }
 
   const decision = decidePreToolUse(dialect, call.name, toolInput, scanned);
+  if (!deniesCall(decision.output) && runtime.ranWithoutRules()) {
+    countFailOpen('rules-skipped', options.countFailOpen);
+  }
   // `notice` is set only on a dialect whose stdout has no field to carry it, so
   // this never competes with the payload below for the single JSON object
   // stdout takes.

@@ -50,6 +50,7 @@ import {
   baseMetadata,
   captureScopeKey,
   countFailOpen,
+  isPromptBlock,
   noticeWriter,
   parseJson,
   writeNotice,
@@ -164,12 +165,16 @@ export const runUserPromptSubmit: HookHandler = async (event, stdin, options = {
     await runtime.close();
   }
 
+  const decision = promptDecision(capture.event, dialect, result);
+  const refused = decision.output !== null && isPromptBlock(decision.output);
   // A prompt whose scan did not finish and that was not refused was sent with
   // no verdict on it — counted like any fail-open. A refused one was stopped.
-  if (result.scanIncomplete !== undefined && !refuses)
+  if (result.scanIncomplete !== undefined && !refuses) {
     countFailOpen('input-unscanned', options.countFailOpen);
+  } else if (!refused && runtime.ranWithoutRules()) {
+    countFailOpen('rules-skipped', options.countFailOpen);
+  }
 
-  const decision = promptDecision(capture.event, dialect, result);
   // Set only on a dialect whose stdout has no field to carry it, so this never
   // competes with the payload below for the single JSON object stdout takes.
   if (decision.notice !== undefined) {

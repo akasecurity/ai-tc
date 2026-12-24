@@ -954,3 +954,139 @@ describe('a diagnostics sink that rejects', () => {
     }
   });
 });
+
+describe('ranWithoutRules', () => {
+  const BLOCK = new Set([PULLED.id]);
+
+  async function skips(
+    gateway: DataGateway,
+    opts: Parameters<typeof createPluginRuntime>[2],
+    texts: string[] = [TOKEN_TEXT],
+  ): Promise<{ skipped: boolean; actions: string[] }> {
+    const actions: string[] = [];
+    const runtime = createPluginRuntime(gateway, settings(), {
+      diagnostics: () => undefined,
+      ...opts,
+    });
+    expect(runtime.ranWithoutRules()).toBe(false);
+    for (const text of texts) {
+      const result = await runtime.capture({ kind: 'prompt', sourceTool: 'claude-code', text });
+      actions.push(result.action);
+    }
+    await runtime.close();
+    return { skipped: runtime.ranWithoutRules(), actions };
+  }
+
+  it('is false when every rule ran', async () => {
+    const { factory } = scriptedFactory();
+    const seen = await skips(fakeGateway(bundle([PULLED])), {
+      isolatedScanner: factory,
+      blockRules: BLOCK,
+    });
+    // The control: the rule was there and refused the text.
+    expect(seen).toEqual({ skipped: false, actions: ['block'] });
+  });
+
+  it('is true when a rule could not be time-checked', async () => {
+    const { factory } = scriptedFactory({ probe: NO_WORKER });
+    const seen = await skips(
+      fakeGateway(bundle([PULLED, OTHER])),
+      { isolatedScanner: factory, blockRules: BLOCK },
+      [TOKEN_TEXT, 'more text'],
+    );
+    expect(seen).toEqual({ skipped: true, actions: ['log', 'log'] });
+  });
+
+  it('is true when a time check overran without using CPU', async () => {
+    const { factory } = scriptedFactory({
+      probe: { status: 'ok', verdict: 'uncorroborated', worstMs: 900, corroboratedMs: 0.2 },
+    });
+    const seen = await skips(fakeGateway(bundle([PULLED])), { isolatedScanner: factory });
+    expect(seen.skipped).toBe(true);
+  });
+
+  it('hears of a rule that the pass had no time left to check', async () => {
+    const skipped: string[] = [];
+    const safe = await filterUnsafeRules([PULLED], fakeGateway(bundle()), {
+      passBudgetMs: 0,
+      diagnostics: () => undefined,
+      onSkipped: (rule) => skipped.push(rule.id),
+    });
+    expect(safe).toEqual([]);
+    expect(skipped).toEqual([PULLED.id]);
+  });
+
+  it('is false for a rule that this pass quarantined', async () => {
+    const { factory } = scriptedFactory({
+      probe: { status: 'ok', verdict: 'over-budget', worstMs: 900, corroboratedMs: 900 },
+    });
+    const gateway = fakeGateway(bundle([PULLED]));
+    const seen = await skips(gateway, { isolatedScanner: factory });
+    expect(seen).toEqual({ skipped: false, actions: ['log'] });
+    expect([...gateway.verdicts.values()].map((v) => v.verdict)).toEqual(['quarantined']);
+  });
+
+  it('is false for a rule that was quarantined before, whose verdict is stored', async () => {
+    const { factory } = scriptedFactory();
+    const stored = new Map<string, RuleProbeVerdictEntry>([
+      [ruleProbeKey(PULLED) ?? '', { verdict: 'quarantined', worstProbeMs: 12 }],
+    ]);
+    const seen = await skips(fakeGateway(bundle([PULLED]), stored), {
+      isolatedScanner: factory,
+      blockRules: BLOCK,
+    });
+    expect(seen).toEqual({ skipped: false, actions: ['log'] });
+  });
+
+  it('is true when a scan lost its worker', async () => {
+    const { factory } = scriptedFactory({ scan: NO_WORKER });
+    const seen = await skips(fakeGateway(bundle([PULLED]), clearedByPreflight(PULLED)), {
+      isolatedScanner: factory,
+    });
+    expect(seen).toEqual({ skipped: true, actions: ['log'] });
+  });
+
+  it('is true for a later text only, when the retry of the first one finished', async () => {
+    const once = (): IsolatedScannerFactory => {
+      let scans = 0;
+      return (data, opts) => ({
+        ...scriptedFactory().factory(data, opts),
+        scan: (text, context) => {
+          scans += 1;
+          return Promise.resolve(
+            scans === 1
+              ? { status: 'timeout', culpritIndex: undefined, elapsedMs: 2_000 }
+              : {
+                  status: 'ok',
+                  findings: scan(text, [...data.verified, ...data.unverified], context),
+                },
+          );
+        },
+      });
+    };
+    const gateway = () => fakeGateway(bundle([PULLED]), clearedByPreflight(PULLED));
+    expect((await skips(gateway(), { isolatedScanner: once() })).skipped).toBe(false);
+    const two = await skips(gateway(), { isolatedScanner: once() }, [TOKEN_TEXT, TOKEN_TEXT]);
+    expect(two.skipped).toBe(true);
+  });
+
+  it('is true for a rule terminated during the scan', async () => {
+    const { factory } = scriptedFactory({
+      scan: { status: 'timeout', culpritIndex: 0, elapsedMs: 2_000 },
+    });
+    const gateway = fakeGateway(bundle([PULLED]), clearedByPreflight(PULLED));
+    const seen = await skips(gateway, { isolatedScanner: factory });
+    expect(seen).toEqual({ skipped: true, actions: ['log'] });
+    expect([...gateway.verdicts.values()].map((v) => v.verdict)).toEqual(['quarantined']);
+  });
+
+  it('is true for a quarantine that could not be stored', async () => {
+    const { factory } = scriptedFactory({
+      probe: { status: 'ok', verdict: 'over-budget', worstMs: 900, corroboratedMs: 900 },
+    });
+    const gateway = fakeGateway(bundle([PULLED]));
+    gateway.setRuleProbeVerdict = () => Promise.reject(new Error('database is locked'));
+    const seen = await skips(gateway, { isolatedScanner: factory });
+    expect(seen).toEqual({ skipped: true, actions: ['log'] });
+  });
+});

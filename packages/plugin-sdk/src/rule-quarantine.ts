@@ -244,6 +244,9 @@ export async function quarantineRule(
  *
  * `opts.diagnostics` receives each line in place of stderr; a throw from it is
  * dropped.
+ *
+ * `opts.onSkipped` is called for each rule left out of this pass with no verdict
+ * stored. A rule whose quarantine is stored is not one of them.
  */
 export async function filterUnsafeRules(
   rules: Rule[],
@@ -254,10 +257,12 @@ export async function filterUnsafeRules(
     passBudgetMs?: number | undefined;
     prober?: RuleProber | undefined;
     diagnostics?: DiagnosticSink | undefined;
+    onSkipped?: ((rule: Rule) => void) | undefined;
   },
 ): Promise<Rule[]> {
   const passBudgetMs = opts?.passBudgetMs ?? PASS_BUDGET_MS;
   const prober = opts?.prober;
+  const onSkipped = opts?.onSkipped;
   const write = diagnosticWriter(opts?.diagnostics);
   const passStart = performance.now();
   const safe: Rule[] = [];
@@ -303,6 +308,7 @@ export async function filterUnsafeRules(
         // never actually timed, just because it was unlucky enough to be late
         // in the list on a slow or cold-cache pass.
         warnUnmeasured(rule, write);
+        onSkipped?.(rule);
         continue;
       }
 
@@ -324,6 +330,7 @@ export async function filterUnsafeRules(
           // it rather than collapsing it into a timing message; reported once for
           // the whole pass, below.
           unmeasurable.set(outcome.reason, (unmeasurable.get(outcome.reason) ?? 0) + 1);
+          onSkipped?.(rule);
           continue;
         }
         // A measurement that had to be TERMINATED is persisted when the thread was
@@ -372,6 +379,7 @@ export async function filterUnsafeRules(
         // user installed is disabled for every later process because one moment
         // on a busy machine looked like backtracking.
         warnUncorroborated(rule, worstMs, corroboratedMs, othersMs, write);
+        onSkipped?.(rule);
         continue;
       }
 
@@ -384,8 +392,12 @@ export async function filterUnsafeRules(
         // Losing the verdict only costs a re-measurement next process, never a
         // wrong decision now — the verdict for THIS pass is already in hand.
       }
-      if (isSafe) safe.push(rule);
-      else warnQuarantined(rule, worstMs, persisted, write);
+      if (isSafe) {
+        safe.push(rule);
+        continue;
+      }
+      warnQuarantined(rule, worstMs, persisted, write);
+      if (!persisted) onSkipped?.(rule);
     }
   } finally {
     for (const [reason, count] of unmeasurable) warnUnmeasurable(reason, count, write);

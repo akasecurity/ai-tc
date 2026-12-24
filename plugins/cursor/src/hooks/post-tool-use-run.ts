@@ -84,6 +84,7 @@ export const runPostToolUse: HookHandler = async (event, stdin, options = {}) =>
   }
 
   if (outcome.unscanned) countFailOpen('response-unscanned', options.countFailOpen);
+  else if (runtime.ranWithoutRules()) countFailOpen('rules-skipped', options.countFailOpen);
 
   const notice = responseNotice(outcome);
   if (notice !== undefined) writeNotice(notice);

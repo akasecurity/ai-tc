@@ -24,9 +24,10 @@ import { ensureDataDirSync, writeOwnerOnlyFileSync } from '@akasecurity/persiste
  * open" means to the person reading `aka status`; a partial scan is just the
  * case where some of the content did get one.
  *
- * Three faults a hook gets past are counted as well, each under a reason of its
+ * Four faults a hook gets past are counted as well, each under a reason of its
  * own (HOOK_FAIL_OPEN_REASONS): one in the session account handling, a mod
- * helper that threw, and a hook that ran out of time in the hook server.
+ * helper that threw, a hook that ran out of time in the hook server, and a scan
+ * that ran without one of the installed rules.
  *
  * Nothing softer is counted. The other fail-opens main() absorbs are not:
  * stdin that never arrives or does not parse, a store or runtime fault the
@@ -65,6 +66,12 @@ export const HOOK_FAIL_OPEN_REASONS = [
   'response-unscanned',
   /** Part of a prompt or of a tool call's arguments was passed on without a scan. */
   'input-unscanned',
+  /**
+   * Content went on after a scan without one or more pulled or custom-pack rules,
+   * because they could not be time-checked or their scan was cut short. A rule with
+   * a stored quarantine is not counted: `aka detections` shows it.
+   */
+  'rules-skipped',
   /** The hook server answered with no opinion because a hook ran out of time. */
   'server-timeout',
 ] as const;

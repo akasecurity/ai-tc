@@ -379,6 +379,8 @@ export function createPluginRuntime(
   // pulled/custom-pack rule, and in-process otherwise. Built once the ruleset
   // is known (see ensureInitialized).
   let scanner: GuardedScanner | undefined;
+  // Whether the timing gate left a rule out without a stored verdict.
+  let gateSkippedRules = false;
   let bundleExceptions: ExceptionBundleEntry[] = [];
   let bundleAllowRules: AllowRuleBundleEntry[] = [];
   let initialized = false;
@@ -491,6 +493,9 @@ export function createPluginRuntime(
         },
       },
       diagnostics,
+      onSkipped: () => {
+        gateSkippedRules = true;
+      },
     });
     await prober?.close();
     // A rule that clears the timing gate has an EMPIRICAL verdict behind it: it
@@ -1436,6 +1441,10 @@ export function createPluginRuntime(
     return scanner?.degraded() ?? false;
   }
 
+  function ranWithoutRules(): boolean {
+    return gateSkippedRules || (scanner?.ranWithoutRules() ?? false);
+  }
+
   async function close(): Promise<void> {
     try {
       // The worker thread must not outlive the runtime that started it — a
@@ -1458,6 +1467,7 @@ export function createPluginRuntime(
     secretsIn,
     rulesetFingerprint,
     scanIsolationDegraded,
+    ranWithoutRules,
     close,
   };
 }
@@ -1581,5 +1591,9 @@ export interface PluginRuntime {
   // must stop writing once this is true — the fingerprint describes a ruleset
   // that is no longer the one running.
   scanIsolationDegraded(): boolean;
+  // True once this runtime scanned without one or more pulled or custom-pack rules
+  // that could not be time-checked, or whose scan was cut short. A rule left out for
+  // a quarantine stored earlier does not count. Still answers after `close()`.
+  ranWithoutRules(): boolean;
   close(): Promise<void>;
 }

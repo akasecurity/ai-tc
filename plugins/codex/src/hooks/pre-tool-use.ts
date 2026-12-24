@@ -163,6 +163,7 @@ async function main(): Promise<void> {
   if (screen === 'runs' && !refused) {
     markScreenCommand(config.dataDir, sessionId, 'scanned');
   }
+  if (!refused && runtime.ranWithoutRules()) countFailOpen('rules-skipped');
   if (output) await emit(output);
 }
 

@@ -13,10 +13,16 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 
-import { LARGE_INPUT_THRESHOLD_CHARS } from '@akasecurity/plugin-sdk';
+import { openLocalDatabase } from '@akasecurity/persistence';
+import { LARGE_INPUT_THRESHOLD_CHARS, ruleProbeKey } from '@akasecurity/plugin-sdk';
 import { POINTER_TOKEN_ANCHORED } from '@akasecurity/schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  CUSTOM_PACK,
+  CUSTOM_VALUE,
+  trustCustomRule,
+} from '../../../../test/helpers/custom-pack.ts';
 import { tooLargeToScanMessage } from '../../src/exception-guidance.ts';
 import { denyPointerMessage } from '../../src/hooks/pre-tool-use-decision.ts';
 import { runPreToolUse } from '../../src/hooks/pre-tool-use-run.ts';
@@ -294,4 +300,53 @@ describe('runPreToolUse while another connection writes to the store', () => {
       holder.close();
     }
   }, 30_000);
+});
+
+describe('runPreToolUse without the scan worker', () => {
+  it('counts a call that ran without a custom rule, once', async () => {
+    store.seedCustomPack();
+    const counted: string[] = [];
+    const drive = (scanWorkerUrl?: URL) =>
+      runPreToolUse('preToolUse', call('Shell', { command: `echo ${CUSTOM_VALUE}` }), {
+        akaHome: store.akaHome,
+        ...(scanWorkerUrl === undefined ? {} : { scanWorkerUrl }),
+        countFailOpen: (reason) => {
+          counted.push(reason);
+        },
+      });
+    const absent = pathToFileURL(join(store.root, 'no-worker-here', 'scan-worker.js'));
+    expect(await drive(absent)).toBeUndefined();
+    expect(store.findingRules()).toEqual([]);
+    expect(counted).toEqual(['rules-skipped']);
+
+    // The control: with its worker the rule finds the value, and nothing is counted.
+    const vetted = openLocalDatabase(join(store.akaHome, 'data'));
+    try {
+      trustCustomRule(vetted, ruleProbeKey);
+    } finally {
+      vetted.close();
+    }
+    expect(await drive()).toBeDefined();
+    expect(store.findingRules()).toEqual([CUSTOM_PACK.rules[0]?.id]);
+    expect(counted).toEqual(['rules-skipped']);
+  });
+
+  it('counts nothing when another rule refused the call', async () => {
+    store.seedCustomPack();
+    const counted: string[] = [];
+    const output = await runPreToolUse(
+      'preToolUse',
+      call('Shell', { command: `echo ${CUSTOM_VALUE} ${FIXTURE.example}` }),
+      {
+        akaHome: store.akaHome,
+        scanWorkerUrl: pathToFileURL(join(store.root, 'no-worker-here', 'scan-worker.js')),
+        countFailOpen: (reason) => {
+          counted.push(reason);
+        },
+      },
+    );
+    expect(output).toBeDefined();
+    expect(store.findingRules()).toEqual([RULE_ID]);
+    expect(counted).toEqual([]);
+  });
 });

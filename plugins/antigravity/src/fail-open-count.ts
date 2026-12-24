@@ -9,9 +9,9 @@
  *   node scripts/fail-open-count.js
  *
  * A separate process because the tally write is synchronous filesystem work
- * that nothing can interrupt, and this host reads a hook still running at its
- * timeout as a deny: a write that stalls on a wedged home stalls this process,
- * never the hook's exit.
+ * that nothing can interrupt, and Antigravity before 1.5.25 reads a PreToolUse
+ * hook still running at its timeout as a deny: a write that stalls on a wedged
+ * home stalls this process, never the hook's exit.
  *
  * Never throws: `recordHookFailOpen` swallows every filesystem error, and the
  * home lookup, which throws when the platform cannot name a home, is guarded

@@ -1,17 +1,16 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-
 import { describe, expect, it } from 'vitest';
+
+import { readSetupFile, readSetupSkill } from './helpers/setup-skill.ts';
 
 // The setup skill's consent surface is the disclosure the model-judge grant
 // rests on. These assertions pin its SUBSTANCE — a copy edit that drops one of
 // these facts changes what the user consented to, and must fail loudly here
 // rather than ship silently (mirrors the Claude Code plugin's
 // setup-vault-consent-copy.test.ts).
-const skillMd = readFileSync(
-  fileURLToPath(new URL('../skills/setup/SKILL.md', import.meta.url)),
-  'utf8',
-);
+//
+// The text is SKILL.md followed by the files it links to, in the order in which
+// the wizard gets to them.
+const skillMd = readSetupSkill();
 
 describe('SKILL.md model-judge egress disclosure', () => {
   it('names exactly what crosses: the raw value plus the re-masked ~120-character window', () => {
@@ -138,6 +137,45 @@ describe('SKILL.md model-judge egress disclosure', () => {
   });
 });
 
+describe('the files that are read at their step', () => {
+  const flow = readSetupFile('SKILL.md');
+
+  it('tells the model to read a named file whole, before anything of that step', () => {
+    const rule = flow.search(
+      /read that whole file before you say or run anything for that step\.\*\* Never\s+do such a step from memory/,
+    );
+    expect(rule).toBeGreaterThan(-1);
+    expect(rule).toBeLessThan(flow.indexOf('## 0. Show the intro card'));
+  });
+
+  it.each([
+    ['## 1b.', 'references/sighting-share.md'],
+    ['## 2.', 'references/start-light.md'],
+    ['## 3.', 'references/calibrate.md'],
+    ['## 4 and 5.', 'references/confirm-and-apply.md'],
+    ['## 6 and 7.', 'references/finish.md'],
+    ['## 6 and 7.', 'references/leaked-keys.md'],
+  ])('step %s says to read %s', (heading, file) => {
+    const start = flow.indexOf(`\n${heading}`);
+    expect(start).toBeGreaterThan(-1);
+    const step = flow.slice(start, flow.indexOf('\n## ', start + 1)).replace(/\s+/g, ' ');
+    expect(step.toLowerCase()).toContain(`read [${file}](${file}) and `);
+  });
+
+  it('asks for the consent to send findings before the command that sends them', () => {
+    // SKILL.md holds no such command, so the file with the question has to be open.
+    expect(flow).not.toContain('--triage');
+    expect(flow).toContain('Never run its pipe before that consent.');
+    const step = readSetupFile('references/calibrate.md');
+    const question = step.indexOf('Send findings to the model to sort real leaks from noise?');
+    const grant = step.indexOf('onboard.js" --model-judge-consent');
+    const pipe = step.indexOf('backfill.js" --triage');
+    expect(question).toBeGreaterThan(-1);
+    expect(grant).toBeGreaterThan(question);
+    expect(pipe).toBeGreaterThan(grant);
+  });
+});
+
 describe('SKILL.md known-limitation disclosure', () => {
   it('keeps the section and discloses the vault deferral', () => {
     expect(skillMd).toContain('## Known limitations');
@@ -217,14 +255,56 @@ describe('SKILL.md known-limitation disclosure', () => {
     expect(skillMd).toMatch(/live PreToolUse hook does scan those/i);
   });
 
-  it('discloses that a blocked hook surfaces as a deny the user cannot attribute', () => {
-    // The fail-CLOSED consequence. A user seeing "Tool call denied by <hook>"
-    // with no reason attached has no way to tell an AKA policy decision from a
-    // hook that never got to print, so the copy has to name the second case.
-    expect(skillMd).toMatch(/A hook that gets stuck denies the tool call/i);
+  it('discloses what a stuck hook does to the tool call, by version', () => {
+    // Newer versions of the host run the call. Older ones refuse it, and a user
+    // seeing "Tool call denied by <hook>" with no reason attached cannot tell an
+    // AKA policy decision from a hook that never got to print. The copy has to
+    // name both.
+    expect(skillMd).toMatch(/A hook that gets stuck decides nothing/i);
+    expect(skillMd).toMatch(/Newer versions run the call/);
+    expect(skillMd).toMatch(/Older versions deny the call/);
     expect(skillMd).toMatch(/cannot interrupt work that blocks the\s+thread/i);
     // And must not sell the guarantee as absolute — the exact overstatement the
     // wrapper's own docs were corrected for.
-    expect(skillMd).toMatch(/Do not\s+describe AKA's fail-open guarantee to a user as absolute/i);
+    expect(skillMd).toMatch(
+      /Do not describe AKA's scan, or its fail-open guarantee, to a user as absolute/i,
+    );
+  });
+
+  it('sends a user whose hooks do not run to the plugin version, then to the log', () => {
+    // `agy plugin validate` answers [ok] for a rejected hooks.json on 1.1.28 and
+    // 1.2.17, so it cannot come first and must not be offered as proof.
+    const start = skillMd.indexOf("**If the plugin's hooks do not seem to fire at all**");
+    const end = skillMd.indexOf('**On an Antigravity older than 1.1.10', start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const section = skillMd.slice(start, end);
+    const version = section.indexOf('**The version of the plugin**');
+    const log = section.indexOf('**The log of the CLI**');
+    expect(version).toBeGreaterThan(-1);
+    expect(log).toBeGreaterThan(version);
+    expect(section.indexOf('agy plugin validate')).toBeGreaterThan(log);
+    expect(section).toMatch(/Do not take `agy plugin validate` as proof/);
+  });
+
+  // The full text is in a file that is read on demand, so the limits a user has to
+  // know about are named in the part that is always loaded.
+  it.each([
+    /IDE does not run plugin hooks/,
+    /Prompts cannot be blocked or redacted/,
+    /redact policy cannot mask/,
+    /warn is recorded but not shown/,
+    /Tool results are not scanned live/,
+    /multi_replace_file_content/,
+    /history scan\*\* does not read tool-call arguments/,
+    /token usage\*\* is\s+not recorded/,
+    /newer Antigravity versions then run the call/,
+    /check the version of the plugin first, then the CLI\s+log/,
+    /`Stop` hook never runs/,
+    /secret vault is not wired/,
+    /shows no AKA notices/,
+    /--input-format stream-json/,
+  ])('names %s in SKILL.md itself', (limit) => {
+    expect(readSetupFile('SKILL.md')).toMatch(limit);
   });
 });

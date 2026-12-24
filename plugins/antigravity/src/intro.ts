@@ -2,9 +2,9 @@
  * Setup-intro card — the first screen of the aka-setup wizard (the onboarding
  * mock). Invoked by the wizard as:
  *
- *   node scripts/intro.js <path-to-.antigravity-plugin/plugin.json>
+ *   node scripts/intro.js <path-to-plugin.json>
  *
- * The wizard passes the manifest path (it has ${PLUGIN_ROOT} in the shell).
+ * The wizard passes the manifest path (plugin.json in the plugin folder).
  * Factual fields — version, repository, publisher — are read from that
  * manifest so the card never drifts from the actually-installed plugin; the
  * descriptive copy (display name, tagline, "what it adds") is product wording

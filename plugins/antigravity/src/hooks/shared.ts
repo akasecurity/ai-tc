@@ -5,12 +5,14 @@
 // Two things differ from the Claude Code / Codex siblings, and both are
 // load-bearing:
 //
-//  1. THE HOST FAILS CLOSED. Claude Code and Codex read "no output, exit 0" as
-//     "no opinion" (allow). Antigravity does not: a PreToolUse hook that exits
-//     non-zero is read as a `deny`, and one that prints a payload the schema
-//     rejects surfaces as "Tool call denied by <hook>" (invalid_args). A hook
-//     that merely crashes therefore BLOCKS EVERY TOOL CALL — the exact opposite
-//     of this repo's fail-open rule. So every entry here runs through
+//  1. THE HOST CAN FAIL CLOSED. Claude Code and Codex read a hook that fails as
+//     "no opinion" (allow). Antigravity before 1.5.25 does not: a PreToolUse hook
+//     that exits non-zero, runs past its timeout or prints an invalid payload is
+//     read as a `deny`. A hook that merely crashes therefore BLOCKS EVERY TOOL
+//     CALL there — the exact opposite of this repo's fail-open rule. By the
+//     release notes the call runs in those cases from 1.5.25 on (tried: 1.5.21 and
+//     1.6.3, test/fixtures/hooks/host-answers.md), so a refusal counts only when it
+//     is printed in time. Every entry here runs through
 //     `runHookFailOpen`, which writes an explicit host-shaped allow payload
 //     before exiting 0 on every path that yields — a throw, an undecided body,
 //     and a body that outruns the watchdog. It cannot cover a body that blocks
@@ -29,11 +31,12 @@ import { fileURLToPath } from 'node:url';
 import { resolveRepoAttribution } from '@akasecurity/plugin-sdk';
 import type { EventMetadata } from '@akasecurity/schema';
 
-// The host kills a hook that outruns its `timeout` (SIGTERM) and aborts the
-// turn. Because a killed hook never prints, that reads as a deny too — so the
-// hook races its own watchdog and emits the fail-open payload first. Kept
-// comfortably under the 10s registered in hooks.json. Exported so the
-// large-input deadline (./large-input.ts) can be held inside it.
+// The host kills a hook that outruns its `timeout`, and a killed hook never prints.
+// For PreToolUse that is a deny before Antigravity 1.5.25, and from 1.5.25 on the
+// call runs. So the hook races its own watchdog and emits the fail-open payload
+// first, which makes the answer the same on both. Kept comfortably under the 10s
+// registered in hooks.json. Exported so the large-input deadline
+// (./large-input.ts) can be held inside it.
 export const WATCHDOG_MS = 8_000;
 
 // What the watchdog resolves the race with. A value no body can return, so a
@@ -163,13 +166,14 @@ export function primaryWorkspacePath(input: Record<string, unknown>): string | u
 
 // Hook output protocol: write one JSON object to stdout and exit 0.
 //
-// Unlike the Claude Code and Codex adapters, writing NOTHING is not a valid
-// "no opinion" here — see the module header. Callers must always hand `emit` a
-// payload; `runHookFailOpen` guarantees they do.
+// Unlike the Claude Code and Codex adapters, this one never writes NOTHING for "no
+// opinion": an explicit answer does not depend on how a version of the host reads
+// silence. Callers must always hand `emit` a payload; `runHookFailOpen` guarantees
+// they do.
 //
 // The flush must be awaited: hook entries exit right after main(), and exit
 // does not wait for pending pipe writes — anything past the ~64KB pipe buffer
-// is dropped, Antigravity sees invalid JSON, and (fail-closed) denies the call.
+// is dropped, Antigravity sees invalid JSON, and before 1.5.25 denies the call.
 export function emit(output: unknown): Promise<void> {
   return new Promise((resolve) => {
     let settled = false;
@@ -197,7 +201,7 @@ export function emit(output: unknown): Promise<void> {
  * `{}` for the rest — and is written on the three paths where no decision was
  * reached: the body throws, the body declines to decide (returns undefined), or
  * the body outruns the watchdog. This is the fail-open rule (Architecture
- * principles §1) expressed for a host that fails CLOSED.
+ * principles §1) expressed for a host that, before 1.5.25, fails CLOSED.
  *
  * Two of those three are failures, and only those two are counted for
  * `aka status`: a body that threw or outran the watchdog. Declining to decide
@@ -206,18 +210,19 @@ export function emit(output: unknown): Promise<void> {
  * delays the payload — and it is taken by a DETACHED CHILD, so the exit never
  * waits on it either. The tally write is synchronous filesystem work nothing
  * can interrupt; on a wedged home it would hold this process past the host's
- * timeout, which is a deny. Neither a worker thread nor async `fs` would bound
- * that, since exiting waits on both, so the write happens in a process this
- * one does not wait for.
+ * timeout, which is a deny before Antigravity 1.5.25. Neither a worker thread
+ * nor async `fs` would bound that, since exiting waits on both, so the write
+ * happens in a process this one does not wait for.
  *
  * THE BOUND IS WHAT YIELDS, and it is not a detail — a path it does not cover
- * is a denied tool call. The watchdog is a `setTimeout`, so it fires only when
- * the event loop gets a turn, and a body that blocks this thread cannot be
- * preempted from this thread. (`main()` is the first element of the race, so it
+ * ends in the host's timeout: a denied tool call before Antigravity 1.5.25, and
+ * a call that runs without a decision from 1.5.25 on. The watchdog is a
+ * `setTimeout`, so it fires only when the event loop gets a turn, and a body that
+ * blocks this thread cannot be preempted from this thread. (`main()` is the first element of the race, so it
  * is even invoked before the timer is armed: a body that blocks before its
  * first `await` runs with no timer pending at all.) A block that clears inside
- * the host's own 10s (`hooks.json`) still emits and still exits 0 — the denial
- * needs the block to outlast the HOST, not merely the watchdog.
+ * the host's own 10s (`hooks.json`) still emits and still exits 0 — either
+ * outcome needs the block to outlast the HOST, not merely the watchdog.
  *
  * Two blocking stretches sit on the capture path and compose. `openLocalDatabase`
  * is synchronous `node:sqlite`, and its `PRAGMA busy_timeout = 2000` is charged

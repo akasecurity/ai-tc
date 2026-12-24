@@ -35,11 +35,10 @@ import { resolveHeadRoot, resolveWorktreeRoot } from './repo.ts';
 // Measured on an arm64 Mac against `test/fixtures/adversarial/hostile-repo/`:
 // 400 nested directories each carrying a .gitignore, over 5,000 leaf files, took
 // 13.0 s and 645 MB — past the hosts' 10 s hook timeout, on a tree of 5,400
-// files. Claude Code and Codex read a killed hook as "no opinion" and lose the
-// inventory; Antigravity reads it as a DENY and runs this pass from
-// `PreInvocation`, so there the same tree blocks the user's every tool call.
-// A synchronous walk never yields, so no watchdog can preempt it — the bound
-// has to be inside the walk.
+// files. The hosts read a killed hook as "no opinion" and lose the inventory.
+// Antigravity runs this pass from `PreInvocation`, whose timeout does not refuse a
+// tool call either, but the user waits it out. A synchronous walk never yields, so
+// no watchdog can preempt it — the bound has to be inside the walk.
 //
 // WHY IT IS TWO NUMBERS RATHER THAN ONE. Neither half bounds the product on its
 // own, and each is easy to mistake for sufficient:
@@ -120,8 +119,7 @@ export interface ProjectWalkBounds {
  * pattern is what ignores them rather than the directory, measured 852 ms here
  * (arm64 Mac) and stays whole on a runner several times slower. A repository
  * that does cross it is truncated rather than lost, which is the trade — the
- * alternative is the host killing the hook, which on Antigravity denies the
- * user's tool call and stores nothing at all.
+ * alternative is the host killing the hook, which stores nothing at all.
  */
 export const PROJECT_WALK_BOUNDS: ProjectWalkBounds = { maxDepth: 64, budgetMs: 4_000 };
 

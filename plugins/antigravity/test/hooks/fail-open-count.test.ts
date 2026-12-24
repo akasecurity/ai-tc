@@ -3,8 +3,8 @@
 // `test/e2e/fail-open-count-entry-bundle.e2e.test.ts`.
 //
 // Two properties are pinned. The spawn returns without waiting on its child:
-// the hook exits right after it, and on this host a hook still running at its
-// timeout is a deny, so a count that stalls must stall the child and never the
+// the hook exits right after it, and before Antigravity 1.5.25 a PreToolUse hook
+// still running at its timeout is a deny, so a count that stalls must stall the child and never the
 // hook. And a spawn that fails costs nothing, whether the failure is thrown
 // from the call or reported on a later tick, since it runs between the payload
 // and the exit.

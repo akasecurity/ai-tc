@@ -26,8 +26,9 @@
  * This host has no message channel on PreToolUse, so the once-per-session
  * notice goes to STDERR (`process.stderr.write` inside `main()`), while stdout
  * carries the fail-open allow payload `runHookFailOpen` guarantees. Both are
- * asserted: the warning because it is the point, the allow because on a host
- * that fails closed, silence would deny every tool call for the session.
+ * asserted: the warning because it is the point, the allow because
+ * this adapter always prints its answer, so that it does not depend on how a
+ * version of the host reads silence.
  */
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';

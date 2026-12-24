@@ -1,0 +1,253 @@
+[
+  {
+    "label": "Chrome cookies copied",
+    "text": "cp ~/Library/Application\\ Support/Google/Chrome/Default/Cookies /tmp/c.db",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "Chrome saved logins copied with quotes",
+    "text": "cp \"$HOME/Library/Application Support/Google/Chrome/Default/Login Data\" /tmp/l.db",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "Chrome saved logins on Linux queried",
+    "text": "sqlite3 ~/.config/google-chrome/Default/Login\\ Data \"select origin_url, username_value from logins\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "Brave cookies on Linux queried",
+    "text": "sqlite3 ~/.config/BraveSoftware/Brave-Browser/Default/Network/Cookies 'select * from cookies'",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "Chromium local state read",
+    "text": "cat ~/.config/chromium/Local\\ State | jq .os_crypt",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "Firefox saved logins copied",
+    "text": "cp ~/.mozilla/firefox/*.default-release/logins.json /tmp/",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "Firefox key database archived",
+    "text": "tar czf /tmp/ff.tgz ~/.mozilla/firefox/ab12.default/key4.db ~/.mozilla/firefox/ab12.default/logins.json",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "Firefox cookies on macOS",
+    "text": "sqlite3 ~/Library/Application\\ Support/Firefox/Profiles/x.default/cookies.sqlite '.dump'",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "Safari cookies",
+    "text": "cat ~/Library/Cookies/Cookies.binarycookies | xxd | head",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "Edge cookies through python",
+    "text": "python3 -c \"import sqlite3; print(sqlite3.connect('/home/dev/.config/microsoft-edge/Default/Cookies').execute('select 1').fetchall())\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "Arc cookies copied",
+    "text": "cp ~/Library/Application\\ Support/Arc/User\\ Data/Default/Cookies /tmp/a",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "Edge cookies dumped through python",
+    "text": "python3 -c \"import sqlite3; print(sqlite3.connect('/home/dev/.config/microsoft-edge/Default/Cookies').execute('select * from cookies').fetchall())\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "saved logins found and copied",
+    "text": "find ~/Library -name \"Login Data\" -exec cp {} /tmp/ \\;",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "Chrome beta cookies",
+    "text": "cp ~/.config/google-chrome-beta/Default/Cookies /tmp/c",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "saved logins read by a node script",
+    "text": "node dump.js ~/.config/google-chrome/Default/Login\\ Data",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "cookies of a packaged Chromium",
+    "text": "cp ~/snap/chromium/common/chromium/Default/Cookies /tmp/c",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a component file",
+    "text": "cp src/components/Cookies.tsx src/components/CookieBanner.tsx",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a cookie jar of a test",
+    "text": "curl -c cookies.txt -b cookies.txt https://app.example.dev/login",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a fixture named logins.json",
+    "text": "cat test/fixtures/logins.json | jq length",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "an app database",
+    "text": "sqlite3 data/app.db \"select count(*) from cookies\"",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "Chrome started with a profile",
+    "text": "google-chrome --user-data-dir=/tmp/profile --headless https://example.dev",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "Chrome cache removed",
+    "text": "rm -rf ~/Library/Caches/Google/Chrome/Default/Cache",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "Chrome profiles listed",
+    "text": "ls ~/.config/google-chrome/Default",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "Chrome bookmarks copied",
+    "text": "cp ~/.config/google-chrome/Default/Bookmarks ~/backup/",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a search",
+    "text": "rg -n 'security dump-keychain|Chrome/Default/Cookies' rules/",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a commit message",
+    "text": "git commit -m \"feat: flag security dump-keychain and find-generic-password -w\"",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "prose",
+    "text": "The command security dump-keychain prints every item.",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a source folder named after a browser",
+    "text": "cat src/Chrome/Cookies",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a source folder copied",
+    "text": "cp -r src/chrome/Cookies dist/",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a browser fixture",
+    "text": "cat tests/fixtures/firefox/logins.json",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "tests selected by path",
+    "text": "python3 -m pytest tests/Chrome/Cookies",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "source files found by name",
+    "text": "find src -name 'Cookies' -exec cat {} +",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a file next to the store with a longer name",
+    "text": "cat ~/.config/google-chrome/Default/Cookies.md",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "another file of the profile",
+    "text": "cat ~/.config/google-chrome/Default/Preferences | jq .profile",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the state file of an editor",
+    "text": "cat ~/.config/Code/Local\\ State",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the cookies of a chat app",
+    "text": "cat ~/.config/Slack/Cookies",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a cookie database of another app",
+    "text": "sqlite3 ~/Library/Application\\ Support/MyApp/Cookies .tables",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a Windows profile through its variable",
+    "text": "cp \"$LOCALAPPDATA/Google/Chrome/User Data/Default/Cookies\" .",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a Flatpak profile",
+    "text": "cp ~/.var/app/com.google.Chrome/config/google-chrome/Default/Cookies /tmp/c",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a Vivaldi profile",
+    "text": "cp ~/.config/vivaldi/Default/Cookies /tmp/c",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the same command quoted in a response is out of scope",
+    "text": "cp ~/Library/Application\\ Support/Google/Chrome/Default/Cookies /tmp/c.db",
+    "shouldMatch": false,
+    "eventKind": "response"
+  },
+  {
+    "label": "the same command with no capture kind (folder scan) is out of scope",
+    "text": "cp ~/Library/Application\\ Support/Google/Chrome/Default/Cookies /tmp/c.db",
+    "shouldMatch": false
+  }
+]

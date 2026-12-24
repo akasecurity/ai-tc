@@ -24,5 +24,9 @@
   "command-risk/scheduled-download-run": "Scheduled download run",
   "command-risk/reverse-shell": "Reverse shell",
   "command-risk/reverse-shell-script": "Scripted reverse shell",
-  "command-risk/disk-device-overwrite": "Disk device overwrite"
+  "command-risk/disk-device-overwrite": "Disk device overwrite",
+  "command-risk/credential-file-upload": "Credential file upload",
+  "command-risk/credential-file-remote-copy": "Credential file remote copy",
+  "command-risk/keychain-read": "Keychain read",
+  "command-risk/browser-store-read": "Browser store read"
 }

@@ -30,6 +30,10 @@
     "scheduled-download-run",
     "reverse-shell",
     "reverse-shell-script",
-    "disk-device-overwrite"
+    "disk-device-overwrite",
+    "credential-file-upload",
+    "credential-file-remote-copy",
+    "keychain-read",
+    "browser-store-read"
   ]
 }

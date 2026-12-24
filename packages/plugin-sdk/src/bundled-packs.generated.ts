@@ -10,7 +10,7 @@
 // Regenerate after adding/removing a rule or pack under rules/:
 //   pnpm --filter @akasecurity/plugin-sdk gen:bundled-packs
 //
-// 10 packs / 147 rules.
+// 10 packs / 151 rules.
 /* eslint-disable simple-import-sort/imports */
 import type { BuiltinPolicyId } from '@akasecurity/schema';
 import agentEgressAgentProbeHost from '../../../rules/agent-egress/agent-probe-host.json';
@@ -60,10 +60,13 @@ import codeFlawsXssDangerouslySet from '../../../rules/code-flaws/xss-dangerousl
 import codeFlawsXssInnerHtml from '../../../rules/code-flaws/xss-inner-html.json';
 import codeFlawsXssUnescapedRender from '../../../rules/code-flaws/xss-unescaped-render.json';
 import commandRiskAlibabaOssHost from '../../../rules/command-risk/alibaba-oss-host.json';
+import commandRiskBrowserStoreRead from '../../../rules/command-risk/browser-store-read.json';
 import commandRiskCloudTokenStash from '../../../rules/command-risk/cloud-token-stash.json';
 import commandRiskCredentialFileAccess from '../../../rules/command-risk/credential-file-access.json';
 import commandRiskCredentialFileGrep from '../../../rules/command-risk/credential-file-grep.json';
 import commandRiskCredentialFileRead from '../../../rules/command-risk/credential-file-read.json';
+import commandRiskCredentialFileRemoteCopy from '../../../rules/command-risk/credential-file-remote-copy.json';
+import commandRiskCredentialFileUpload from '../../../rules/command-risk/credential-file-upload.json';
 import commandRiskCurlPipeShell from '../../../rules/command-risk/curl-pipe-shell.json';
 import commandRiskDiskDeviceOverwrite from '../../../rules/command-risk/disk-device-overwrite.json';
 import commandRiskDownloadThenExecute from '../../../rules/command-risk/download-then-execute.json';
@@ -71,6 +74,7 @@ import commandRiskDownloadedFileExecutedLater from '../../../rules/command-risk/
 import commandRiskGitForcePush from '../../../rules/command-risk/git-force-push.json';
 import commandRiskGitPushToAddedRemote from '../../../rules/command-risk/git-push-to-added-remote.json';
 import commandRiskGitResetHard from '../../../rules/command-risk/git-reset-hard.json';
+import commandRiskKeychainRead from '../../../rules/command-risk/keychain-read.json';
 import commandRiskObjectStorageUpload from '../../../rules/command-risk/object-storage-upload.json';
 import commandRiskOffensiveSecurityTool from '../../../rules/command-risk/offensive-security-tool.json';
 import commandRiskPkillBroad from '../../../rules/command-risk/pkill-broad.json';
@@ -324,6 +328,10 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       commandRiskReverseShell,
       commandRiskReverseShellScript,
       commandRiskDiskDeviceOverwrite,
+      commandRiskCredentialFileUpload,
+      commandRiskCredentialFileRemoteCopy,
+      commandRiskKeychainRead,
+      commandRiskBrowserStoreRead,
     ],
     shortNames: {
       'command-risk/pkill-broad': 'Broad pkill',
@@ -352,6 +360,10 @@ export const BUNDLED_PACKS: readonly BundledPack[] = [
       'command-risk/reverse-shell': 'Reverse shell',
       'command-risk/reverse-shell-script': 'Scripted reverse shell',
       'command-risk/disk-device-overwrite': 'Disk device overwrite',
+      'command-risk/credential-file-upload': 'Credential file upload',
+      'command-risk/credential-file-remote-copy': 'Credential file remote copy',
+      'command-risk/keychain-read': 'Keychain read',
+      'command-risk/browser-store-read': 'Browser store read',
     },
   },
   {

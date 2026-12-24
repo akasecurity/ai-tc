@@ -1,0 +1,19 @@
+{
+  "specVersion": 1,
+  "id": "command-risk/browser-store-read",
+  "name": "Read or copy of a browser cookie or saved-login database",
+  "category": "custom",
+  "severity": "high",
+  "matcher": {
+    "type": "regex",
+    "pattern": "\\b(?=(?:cp|mv|cat|tar|zip|rsync|scp|ditto|sqlite3|base64|strings|xxd|dd|install|curl|find|node|python[0-9.]{0,4})[ \\t])(?<=(?:^|[;&|({\\x60]|\\$\\(|\\b(?:ba|z|da)?sh[ \\t]{1,8}-l?c[ \\t]{1,8}['\"])[ \\t]*(?:(?:then|do|else|!)[ \\t]+)?(?:[A-Za-z_]\\w{0,63}=[^\\s;&|]{0,64}[ \\t]+){0,3}(?:(?:sudo|doas|command|exec|nohup|setsid|time|env|xargs|busybox|timeout|nice)[ \\t]+(?:(?:-[A-Za-z0-9]{1,8}(?:[ \\t]+[^\\s;&|]{1,64})?|[A-Za-z_]\\w{0,63}=[^\\s;&|]{0,64}|\\d{1,5}[smh]?)[ \\t]+){0,3})?(?:[\\w.~-]*/){0,8})(?:(?:(?!find|python|node)\\w{2,7}[ \\t](?:[^\\n;|&\\\\]|\\\\[\\s\\S]|&(?!&)){0,300}?|(?:node|python[0-9.]{0,4})[ \\t][^\\n]{0,300}?)(?:(?:Application\\\\? Support|\\.config|\\.mozilla|A(?:ppData|PPDATA)|snap|\\.var/app)\\b(?=[^\\n;|&]{0,80}?(?:[Cc]hrom|[Ff]irefox|Brave|[Ee]dge|[Vv]ivaldi|[Oo]pera|Arc/))[^\\n;|&]{0,160}/(?:Cookies|Login\\\\? Data|Web\\\\? Data|Local\\\\? State|logins\\.json|key[34]\\.db|cookies\\.sqlite)(?![\\w.])|Cookies\\.binarycookies)|find[ \\t]+[\"']?[~/$](?:[^\\n;|&\\\\]|\\\\[\\s\\S]|&(?!&)){0,200}?-i?(?:name|path)[ \\t]+[\"']?[^\\n;|&\"']{0,60}?(?:Login(?:\\\\? )Data|Cookies|logins\\.json|key4\\.db|cookies\\.sqlite)[\"']?[ \\t](?:[^\\n;|&\\\\]|\\\\[\\s\\S]|&(?!&)){0,200}?(?:-exec|\\|[ \\t]*xargs)[ \\t][^\\n;|&]{0,60}?\\b(?:cp|cat|tar|sqlite3|scp|curl|mv|base64)\\b)",
+    "flags": "gm"
+  },
+  "examples": [
+    "cp ~/Library/Application\\ Support/Google/Chrome/Default/Cookies /tmp/c.db",
+    "cp \"$HOME/Library/Application Support/Google/Chrome/Default/Login Data\" /tmp/l.db"
+  ],
+  "appliesTo": {
+    "eventKinds": ["tool_use"]
+  }
+}

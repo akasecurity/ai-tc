@@ -197,8 +197,6 @@ describe('attached gateway: secrets leave only as sighting tokens', () => {
     }
     const seen = emptySeen();
     const gateway = build(seen, { local: { ...quietLocal(seen), openedWhileLocked } });
-    // Read by a process that runs many hooks, which drops such a gateway after one.
-    expect(gateway.openedWhileLocked).toBe(openedWhileLocked);
     const releases: (() => void)[] = [];
     try {
       const lock = lockStore(join(dataDirOf(base), 'aka.db'), {

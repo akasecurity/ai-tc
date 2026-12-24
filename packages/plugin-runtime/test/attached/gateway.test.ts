@@ -94,9 +94,15 @@ const PORT_METHODS = [
   'close',
 ] as const;
 
-// If the port gains a method that is not in PORT_METHODS, `Missing` stops being
+// Members that are read, not called. The composite has to pass each one on too.
+const PORT_PROPERTIES = ['openedWhileLocked'] as const;
+
+// If the port gains a member that is in neither list, `Missing` stops being
 // `never` and this line fails to compile.
-type Missing = Exclude<keyof DataGateway, (typeof PORT_METHODS)[number]>;
+type Missing = Exclude<
+  keyof DataGateway,
+  (typeof PORT_METHODS)[number] | (typeof PORT_PROPERTIES)[number]
+>;
 // A call rather than a binding: the type argument is checked at compile time
 // and nothing is left over to discard.
 function pinNever<T extends never>(): T[] {
@@ -489,6 +495,20 @@ describe('every DataGateway method delegates to the inner local gateway', () => 
           : 'arg';
     await Reflect.apply(methods[name] as (a?: unknown) => Promise<unknown>, gateway, [arg]);
     expect((local as unknown as Record<string, ReturnType<typeof vi.fn>>)[name]).toHaveBeenCalled();
+  });
+});
+
+describe('every DataGateway property is the inner local gateway’s', () => {
+  // A process that runs many hooks reads it, and drops such a gateway after one.
+  it.each([
+    [true, true],
+    [false, false],
+    [undefined, false],
+  ])('openedWhileLocked %s reads as %s', (inner, outer) => {
+    const calls: Calls = { order: [], delivered: [], batchSizes: [] };
+    const local = makeLocal(calls, inner === undefined ? {} : { openedWhileLocked: inner });
+    const { gateway } = build({ local });
+    expect(gateway.openedWhileLocked).toBe(outer);
   });
 });
 

@@ -163,7 +163,7 @@ describe('runHookFailOpen — every path prints an explicit answer', () => {
     );
     // Still one object, and still the permissive one: the late decision is
     // dropped rather than appended. Two objects on one stdout would be invalid
-    // JSON, which this host reads as a deny.
+    // JSON, which this host reads as a deny before 1.5.25.
     expect(soleDecision(run)).toEqual(ALLOW);
   });
 
@@ -171,7 +171,8 @@ describe('runHookFailOpen — every path prints an explicit answer', () => {
     // The nastier sibling of the case above. A body that rejects late is the
     // one shape that could reach the host as a deny by a route the wrapper
     // never writes to: an unhandled rejection terminates the process non-zero,
-    // and non-zero is a deny here regardless of what was already printed.
+    // and non-zero is a deny here before 1.5.25, regardless of what was already
+    // printed.
     //
     // It does not, because `Promise.race` leaves a handler attached to the
     // losing promise — settling it later is ignored rather than unhandled. That
@@ -213,7 +214,7 @@ describe('runHookFailOpen — counts a failed body once, between its payload and
   // once the payload has been written, so counting cannot delay the allow, and
   // before the exit, since nothing runs after it. And asking can never cost the
   // exit: anything thrown past `emit` would skip `process.exit(0)` and reject
-  // the entry's top-level await, which exits non-zero, a deny on this host.
+  // the entry's top-level await, which exits non-zero, a deny before 1.5.25.
 
   it('counts a body that throws, after its payload and before its exit', async () => {
     const run = await driveWrapper(() => Promise.reject(new Error('boom')), ALLOW);

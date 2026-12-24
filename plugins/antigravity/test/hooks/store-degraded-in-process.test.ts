@@ -197,7 +197,7 @@ describe('the store-open branch, driven through the hook entry', () => {
       // The remedy is updating AKA. Advice to move the store aside is data loss
       // here: the corpus is intact and an up-to-date build reads it fine.
       expect(notice).not.toMatch(/aside/i);
-      // Fail-open, with the allow payload the fail-closed host requires —
+      // Fail-open, with an explicit allow payload —
       // asserting on it is the positive control for the stderr write being a
       // side channel and not the whole output.
       const payload = onlyWrite(stdoutWrites);

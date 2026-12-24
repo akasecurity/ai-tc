@@ -281,7 +281,7 @@ export async function runHookFailOpen(
   if (failed) {
     // Guarded here as well as inside the default: a throw at this point would
     // skip the exit below and reject the entry's top-level await, which exits
-    // non-zero — a deny on this host.
+    // non-zero — a deny before Antigravity 1.5.25.
     try {
       countFailOpen();
     } catch {

@@ -75,13 +75,14 @@ export interface BackfillDeps {
   // Walk options threaded into the scan. The self-contamination guard: `beforeMs`
   // drops any rollout message written at/after the backfill started (so a re-run
   // never re-ingests the wizard's own in-progress session). Antigravity exposes no
-  // session id to this subprocess (hooks receive session_id on stdin; the setup
-  // skill's shell carries only PLUGIN_ROOT), so the timestamp cutoff is the whole
-  // guard — there is no id-based sibling. `dir` can override the rollout root for
-  // isolated tests; no production or harness call site passes it — the harness
-  // sets HOME so the default transcriptsDir() already resolves under the
-  // throwaway home. Injected (not read from the environment here) so runBackfill
-  // stays pure + testable; the CLI wiring below computes beforeMs.
+  // session id to this subprocess (hooks receive conversationId on stdin; the setup
+  // skill's shell carries no session id and no usable PLUGIN_ROOT), so the
+  // timestamp cutoff is the whole guard — there is no id-based sibling. `dir` can
+  // override the rollout root for isolated tests; no production or harness call
+  // site passes it — the harness sets HOME so the default transcriptsDir()
+  // already resolves under the throwaway home. Injected (not read from the
+  // environment here) so runBackfill stays pure + testable; the CLI wiring below
+  // computes beforeMs.
   guard?: Pick<HistoryWalkOptions, 'beforeMs' | 'dir'>;
 }
 

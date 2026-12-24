@@ -118,6 +118,14 @@ const DOCUMENTED_RESIDUALS: Record<string, readonly string[]> = {
     'known gap: tuple SET is not matched (line-start form)',
     'known gap: two bare PHP variables after WHERE are not matched (line-start form)',
   ],
+  'command-risk/credential-file-upload': [
+    'known false positive: a deploy template in a project folder named after the cloud',
+  ],
+  'command-risk/secret-env-into-egress': [
+    'known false positive: a build trigger that takes its token in the query',
+    'known gap: a key with a general name is not reported when the URL has an API path, whoever owns the host',
+    'known gap: a token with a general name is not reported when the URL has a versioned path, whoever owns the host',
+  ],
   'secrets-infra/env-key-value': [
     'KNOWN GAP: bare code identifier on the right still matches; the pattern cannot tell it from a short literal',
     'KNOWN GAP: dot-separated id/secret pair (Twilio-style) — same, stays undetected by design',

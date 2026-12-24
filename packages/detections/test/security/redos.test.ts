@@ -577,6 +577,29 @@ describe('db-client-password reads a run of backslashes once', () => {
   });
 });
 
+// Repeated shapes the shared corpora do not build: several scheduled downloads on
+// one line with no crontab near them, secrets in URLs with no space between them,
+// and a run of redirections after a shell.
+describe('a rule stays within the budget on its own repeated parts', () => {
+  it.each([
+    ['command-risk/scheduled-download-run', '@daily curl a|sh '],
+    ['command-risk/secret-env-into-egress', `curl"a.b/$TOKENx"${'.'.repeat(20)}`],
+    ['command-risk/reverse-shell', `;sh -i ${'>'.repeat(200)}`],
+    ['command-risk/reverse-shell', `;mkfifo a sh ${'>'.repeat(200)}`],
+  ])('%s on a run of %j', (id, unit) => {
+    const rule = bundled.find((r) => r.id === id);
+    if (rule === undefined) throw new Error(`the ${id} rule is missing`);
+    const text = unit.repeat(Math.ceil(GROWTH_MAX_CHARS / unit.length)).slice(0, GROWTH_MAX_CHARS);
+    let best = Infinity;
+    for (let i = 0; i < 4; i++) {
+      const start = threadCpuMs();
+      scan(text, [rule], { eventKind: 'tool_use' });
+      best = Math.min(best, threadCpuMs() - start);
+    }
+    expect(best).toBeLessThan(BUDGET_MS);
+  });
+});
+
 describe('the probe battery itself', () => {
   // Without this, the suite above passes trivially if the probes stop being
   // adversarial (a refactor drops the terminator, shrinks the lengths, …) —

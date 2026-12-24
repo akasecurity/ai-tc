@@ -249,5 +249,35 @@
     "label": "the same command with no capture kind (folder scan) is out of scope",
     "text": "cp ~/Library/Application\\ Support/Google/Chrome/Default/Cookies /tmp/c.db",
     "shouldMatch": false
+  },
+  {
+    "label": "saved logins with quotes around the file name",
+    "text": "cp ~/.config/microsoft-edge/Default/\"Login Data\" /tmp/",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "local state with quotes around the file name",
+    "text": "cp ~/.config/microsoft-edge/\"Local State\" /tmp/",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "cookies with quotes around the file name",
+    "text": "sqlite3 ~/.config/google-chrome/Default/'Cookies' .dump",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a file next to the store with quotes around its longer name",
+    "text": "cp ~/.config/microsoft-edge/Default/\"Cookies.md\" /tmp/",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a file whose quoted name only starts like the store",
+    "text": "cat ~/.config/google-chrome/\"Cookies policy.txt\"",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
   }
 ]

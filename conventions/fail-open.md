@@ -58,7 +58,9 @@ Claude Code hook server answers — draws on one deadline. Each sits inside what
   share a deadline, and PreToolUse never shares one with PostToolUse. Within one PreToolUse
   call the large-input bound, the Bash payload loop and the loop over the call's fields
   stop on the same deadline. A call with fields left unscanned at that point is refused,
-  as a field too large to scan is.
+  as a field too large to scan is. The refusal names the size when the call's texts
+  together reach the large-input threshold, and otherwise says that the scan did not
+  finish in time; Antigravity's loop over a call's texts does the same.
 - **Antigravity PreToolUse** (`plugins/antigravity/src/hooks/large-input.ts`): 5.5 s from
   process start, inside `runHookFailOpen`'s 8 s WATCHDOG rather than the host's 10 s,
   because the watchdog resolves an undecided body with `{"decision":"allow"}` — a refusal

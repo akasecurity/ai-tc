@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   blockMessage,
   exceptionPointer,
+  outOfTimeMessage,
   tooLargeToolText,
   tooLargeToScanMessage,
   withheldBanner,
@@ -248,5 +249,13 @@ describe('tooLargeToolText', () => {
     expect(text).toContain('never write this notice back to a file');
     expect(text).not.toContain('aka exception');
     expect(tooLargeToolText('Bash')).toContain('Bash output withheld');
+  });
+});
+
+describe('outOfTimeMessage', () => {
+  it('says that the scan did not finish in time, and names another run and smaller parts', () => {
+    expect(outOfTimeMessage('MultiEdit call')).toBe(
+      'AKA did not finish scanning this MultiEdit call in time, so it was blocked. Running it again may work; if it does not, send it in smaller parts.',
+    );
   });
 });

@@ -15,6 +15,8 @@ export interface InputScanOutcome {
    * stops in time and the call is refused (decidePreToolUse).
    */
   unscanned: number;
+  /** The length of all the fields' texts together, scanned or not. */
+  chars: number;
 }
 
 export async function scanInputFields(
@@ -24,13 +26,14 @@ export async function scanInputFields(
   deadline: ScanDeadline,
 ): Promise<InputScanOutcome> {
   const scanned: ScannedField[] = [];
+  const chars = fields.reduce((sum, spec) => sum + (fieldText(spec, toolInput)?.length ?? 0), 0);
   for (const [index, spec] of fields.entries()) {
     const text = fieldText(spec, toolInput);
     if (text === undefined || text === '') continue;
     // The first field always runs: a large one has its own bound on the same
     // deadline.
     if (scanned.length > 0 && deadline.now() >= deadline.at) {
-      return { scanned, unscanned: fields.length - index };
+      return { scanned, unscanned: fields.length - index, chars };
     }
     const result = await capture(text, spec);
     scanned.push({ spec, result });
@@ -38,5 +41,5 @@ export async function scanInputFields(
     // rest would only spend the time the deadline is there to protect.
     if (result.scanIncomplete !== undefined) break;
   }
-  return { scanned, unscanned: 0 };
+  return { scanned, unscanned: 0, chars };
 }

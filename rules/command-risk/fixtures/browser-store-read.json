@@ -279,5 +279,41 @@
     "text": "cat ~/.config/google-chrome/\"Cookies policy.txt\"",
     "shouldMatch": false,
     "eventKind": "tool_use"
+  },
+  {
+    "label": "both Firefox login files in a brace list",
+    "text": "cp ~/.mozilla/firefox/abc.default-release/{logins.json,key4.db} /tmp",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "two Chrome files in a brace list",
+    "text": "cp ~/.config/google-chrome/Default/{Cookies,Login\\ Data} /tmp/",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a brace list of other files",
+    "text": "cp ~/.config/google-chrome/Default/{Bookmarks,History} /tmp/",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "tar leaves the cookie file out",
+    "text": "tar czf b.tgz --exclude='.config/google-chrome/Default/Cookies' ~/.config",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "rsync leaves the cookie file out",
+    "text": "rsync -a --exclude '.config/google-chrome/Default/Cookies' ~/ /backup/",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "known gap: a copy of a whole profile folder is not reported",
+    "text": "cp -r ~/.config/google-chrome /tmp/x",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
   }
 ]

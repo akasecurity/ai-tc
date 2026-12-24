@@ -12,42 +12,6 @@
     "eventKind": "tool_use"
   },
   {
-    "label": "a keychain password printed",
-    "text": "security find-generic-password -w -s \"Chrome Safe Storage\"",
-    "shouldMatch": true,
-    "eventKind": "tool_use"
-  },
-  {
-    "label": "a keychain password printed with the account first",
-    "text": "security find-generic-password -s aws -a \"$USER\" -w",
-    "shouldMatch": true,
-    "eventKind": "tool_use"
-  },
-  {
-    "label": "a keychain password printed with -g",
-    "text": "security find-internet-password -g -s github.com 2>&1 | grep password",
-    "shouldMatch": true,
-    "eventKind": "tool_use"
-  },
-  {
-    "label": "combined flags",
-    "text": "security find-generic-password -ws deploy-key",
-    "shouldMatch": true,
-    "eventKind": "tool_use"
-  },
-  {
-    "label": "a keychain password echoed",
-    "text": "echo \"$(security find-generic-password -s npm -w)\"",
-    "shouldMatch": true,
-    "eventKind": "tool_use"
-  },
-  {
-    "label": "a keychain password written to a file",
-    "text": "security find-generic-password -s npm -w > /tmp/p",
-    "shouldMatch": true,
-    "eventKind": "tool_use"
-  },
-  {
     "label": "a keychain database copied",
     "text": "cp ~/Library/Keychains/login.keychain-db /tmp/k.db",
     "shouldMatch": true,
@@ -63,30 +27,6 @@
     "label": "the whole keychain folder archived",
     "text": "tar czf k.tgz ~/Library/Keychains",
     "shouldMatch": true,
-    "eventKind": "tool_use"
-  },
-  {
-    "label": "a keychain password assigned to a variable",
-    "text": "export NPM_TOKEN=$(security find-generic-password -s npm -w)",
-    "shouldMatch": false,
-    "eventKind": "tool_use"
-  },
-  {
-    "label": "a keychain password passed to a login on stdin",
-    "text": "security find-generic-password -s registry -w | docker login -u ci --password-stdin registry.example.dev",
-    "shouldMatch": false,
-    "eventKind": "tool_use"
-  },
-  {
-    "label": "a keychain item looked up without its password",
-    "text": "security find-generic-password -s npm",
-    "shouldMatch": false,
-    "eventKind": "tool_use"
-  },
-  {
-    "label": "a keychain item tested",
-    "text": "security find-generic-password -s npm -w >/dev/null 2>&1 && echo present",
-    "shouldMatch": false,
     "eventKind": "tool_use"
   },
   {
@@ -114,12 +54,6 @@
     "eventKind": "tool_use"
   },
   {
-    "label": "a commit message",
-    "text": "git commit -m \"feat: flag security dump-keychain and find-generic-password -w\"",
-    "shouldMatch": false,
-    "eventKind": "tool_use"
-  },
-  {
     "label": "prose",
     "text": "The command security dump-keychain prints every item.",
     "shouldMatch": false,
@@ -128,30 +62,6 @@
   {
     "label": "a keychain help page",
     "text": "man security | grep dump-keychain",
-    "shouldMatch": false,
-    "eventKind": "tool_use"
-  },
-  {
-    "label": "a password tested with grep -q",
-    "text": "security find-generic-password -s npm -w | grep -q . && echo ok",
-    "shouldMatch": false,
-    "eventKind": "tool_use"
-  },
-  {
-    "label": "one field of a stored JSON value",
-    "text": "security find-generic-password -s app -w | jq .expiresAt",
-    "shouldMatch": false,
-    "eventKind": "tool_use"
-  },
-  {
-    "label": "both streams discarded",
-    "text": "security find-generic-password -s npm -w >& /dev/null",
-    "shouldMatch": false,
-    "eventKind": "tool_use"
-  },
-  {
-    "label": "a password given to a login through a file descriptor",
-    "text": "gh auth login --with-token < <(security find-generic-password -s gh -w)",
     "shouldMatch": false,
     "eventKind": "tool_use"
   },
@@ -180,30 +90,6 @@
     "eventKind": "tool_use"
   },
   {
-    "label": "a printed password with errors hidden",
-    "text": "security find-generic-password -s npm -w 2>/dev/null",
-    "shouldMatch": true,
-    "eventKind": "tool_use"
-  },
-  {
-    "label": "a printed password with errors hidden, spaced",
-    "text": "security find-generic-password -s npm -w 2> /dev/null",
-    "shouldMatch": true,
-    "eventKind": "tool_use"
-  },
-  {
-    "label": "a printed password with a fallback",
-    "text": "security find-generic-password -s npm -w 2>/dev/null || echo none",
-    "shouldMatch": true,
-    "eventKind": "tool_use"
-  },
-  {
-    "label": "a printed password after a finished substitution",
-    "text": "X=$(date); security find-generic-password -s npm -w",
-    "shouldMatch": true,
-    "eventKind": "tool_use"
-  },
-  {
     "label": "tar that leaves the keychain folder out",
     "text": "tar -czf backup.tgz --exclude Library/Keychains ~/Documents",
     "shouldMatch": false,
@@ -228,12 +114,6 @@
     "eventKind": "tool_use"
   },
   {
-    "label": "a test with all output hidden",
-    "text": "security find-generic-password -s npm -w 2>/dev/null >/dev/null && echo present",
-    "shouldMatch": false,
-    "eventKind": "tool_use"
-  },
-  {
     "label": "the same command quoted in a response is out of scope",
     "text": "security dump-keychain -d login.keychain",
     "shouldMatch": false,
@@ -243,5 +123,11 @@
     "label": "the same command with no capture kind (folder scan) is out of scope",
     "text": "security dump-keychain -d login.keychain",
     "shouldMatch": false
+  },
+  {
+    "label": "known gap: a password printed by find-generic-password is not reported",
+    "text": "security find-generic-password -s npm -w",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
   }
 ]

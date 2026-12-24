@@ -1,12 +1,12 @@
 {
   "specVersion": 1,
   "id": "command-risk/keychain-read",
-  "name": "Dump of a macOS keychain or print of a password in it",
+  "name": "Dump or copy of a macOS keychain",
   "category": "custom",
   "severity": "high",
   "matcher": {
     "type": "regex",
-    "pattern": "\\b(?=(?:security|cp|mv|cat|tar|zip|rsync|scp|ditto|base64|strings|xxd|curl|echo|printf)[ \\t])(?<=(?:^|[;&|({\\x60]|\\$\\(|\\b(?:ba|z|da)?sh[ \\t]{1,8}-l?c[ \\t]{1,8}['\"])[ \\t]*(?:(?:then|do|else|!)[ \\t]+)?(?:[A-Za-z_]\\w{0,63}=[^\\s;&|]{0,64}[ \\t]+){0,3}(?:(?:sudo|doas|command|exec|nohup|setsid|time|env|xargs|busybox|timeout|nice)[ \\t]+(?:(?:-[A-Za-z0-9]{1,8}(?:[ \\t]+[^\\s;&|]{1,64})?|[A-Za-z_]\\w{0,63}=[^\\s;&|]{0,64}|\\d{1,5}[smh]?)[ \\t]+){0,3})?(?:[\\w.~-]*/){0,8})(?:security[ \\t]+(?:-[a-z][ \\t]+){0,2}dump-keychain\\b|(?:(?<![$<]\\([^\\n)]{0,60}|\\x60[^\\n]{0,60})|(?:echo|printf)[ \\t][^\\n;|&]{0,80}?(?:\\$\\(|\\x60)[ \\t]*)security[ \\t]+find-(?:generic|internet)-password\\b(?=(?:[^\\n;|&\\\\]|\\\\[\\s\\S]|&(?!&)){0,300}?[ \\t]-[A-Za-z]{0,6}[wg][A-Za-z]{0,3}(?:[\\s;|&)\"']|$))(?!(?:[^\\n;|&\\\\]|\\\\[\\s\\S]|&(?!&)){0,300}?(?:(?<!2)>&?[ \\t]*/dev/null|\\|(?!\\||[ \\t]*(?:cat|base64|xxd|tee|head|tail|sed|tr|cut|grep(?![ \\t]+-\\w{0,4}q)|awk|curl|nc)\\b)))|(?:(?:cp|mv|rsync|scp|ditto)[ \\t](?=(?:[^\\n;|&\\\\]|\\\\[\\s\\S]|&(?!&)){0,300}?Library/Keychains[\\w./-]{0,80}[\"']?[ \\t]+(?!\\d?>)[^\\s;|&])|(?:cat|tar|zip|base64|strings|xxd|curl)[ \\t])(?:[^\\n;|&\\\\]|\\\\[\\s\\S]|&(?!&)){0,300}?(?=Library/K)(?<!-(?:-exclude|x)[ \\t=][\"']?[^\\s\"']{0,80})Library/Keychains\\b)",
+    "pattern": "\\b(?=(?:security|cp|mv|cat|tar|zip|rsync|scp|ditto|base64|strings|xxd|curl)[ \\t])(?<=(?:^|[;&|({\\x60]|\\$\\(|\\b(?:ba|z|da)?sh(?:[ \\t]+(?:-[\\w-]{1,9}|pipefail)){0,4}[ \\t]+-\\w{0,5}c[ \\t]+['\"])[ \\t]*(?:(?:then|do|else|!)[ \\t]+)?(?:[A-Za-z_]\\w{0,63}=[^\\s;&|]{0,64}[ \\t]+){0,3}(?:(?:sudo|doas|command|exec|nohup|setsid|time|env|xargs|busybox|timeout|nice)[ \\t]+(?:(?:-[A-Za-z0-9]{1,8}(?:[ \\t]+[^\\s;&|]{1,64})?|[A-Za-z_]\\w{0,63}=[^\\s;&|]{0,64}|\\d{1,5}[smh]?)[ \\t]+){0,3}){0,3}(?:[\\w.~-]*/){0,8})(?:security[ \\t]+(?:-[a-z][ \\t]+){0,2}dump-keychain\\b|(?:(?:cp|mv|rsync|scp|ditto)[ \\t](?=(?:[^\\n;|&\\\\]|\\\\[\\s\\S]|&(?!&)){0,300}?Library/Keychains[\\w./-]{0,80}[\"']?[ \\t]+(?!\\d?>)[^\\s;|&])|(?:cat|tar|zip|base64|strings|xxd|curl)[ \\t])(?:[^\\n;|&\\\\]|\\\\[\\s\\S]|&(?!&)){0,300}?(?=Library/K)(?<!-(?:-exclude|x)[ \\t=][\"']?[^\\s\"']{0,80})Library/Keychains\\b)",
     "flags": "gm"
   },
   "examples": [

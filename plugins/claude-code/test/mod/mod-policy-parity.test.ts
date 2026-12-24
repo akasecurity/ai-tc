@@ -18,6 +18,7 @@ import {
 import {
   bundledDetections,
   createPluginRuntime,
+  ruleProbeKey,
   shippedRegexMatchers,
 } from '@akasecurity/plugin-sdk';
 import type { InstalledPackInput } from '@akasecurity/schema';
@@ -114,6 +115,18 @@ type Store = ReturnType<typeof openLocalDatabase>;
 // The store as the plugin opens it: told which patterns this build ships, which is
 // what lets the snapshot carry the bundled regex rules without a timing verdict.
 const SHIPPED = { shippedRegexMatchers: shippedRegexMatchers() };
+
+// A timing check that always finishes and passes. The real one can end without a
+// verdict on a busy machine, and each side then decides about the rule on its own.
+const SAFE_PROBER = {
+  probe: () =>
+    Promise.resolve({
+      status: 'ok' as const,
+      verdict: 'safe' as const,
+      worstMs: 1,
+      corroboratedMs: 1,
+    }),
+};
 
 interface PolicyCase {
   name: string;
@@ -220,10 +233,10 @@ describe('the mod reaches the command hook verdict from the snapshot', () => {
       db.close();
     }
 
-    // SessionStart vets the rules a custom pack adds (timed where it can be
-    // killed) and writes the snapshot from the effective bundle.
+    // SessionStart vets the rules a custom pack adds and writes the snapshot from
+    // the effective bundle.
     const session = new StandaloneDataGateway(dir, bundledDetections());
-    await syncModPolicySnapshot(session, dir);
+    await syncModPolicySnapshot(session, dir, SAFE_PROBER);
     await session.close();
 
     const engine = await loadEngine();
@@ -252,7 +265,14 @@ describe('the mod reaches the command hook verdict from the snapshot', () => {
     // The store wrote the snapshot without the unvetted pattern, so the mod leaves
     // the prompt as typed ...
     expect(engine.redactPromptWith(prompt, policy)).toBe(prompt);
-    // ... and the hook, which scans under a deadline, still redacts (blocks) it.
+    // ... and the hook, which scans under a deadline, still redacts (blocks) it. Its
+    // timing check has passed by then: the verdict is stored here, so that the case
+    // does not depend on how busy the machine is.
+    const vetted = new StandaloneDataGateway(dir, bundledDetections());
+    for (const rule of TICKET_PACK.rules) {
+      await vetted.setRuleProbeVerdict(ruleProbeKey(rule) ?? '', 'safe', 1);
+    }
+    await vetted.close();
     expect(await hookText(prompt)).not.toContain(TICKET);
   });
 

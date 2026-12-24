@@ -62,7 +62,7 @@ async function main(): Promise<void> {
   // A symlinked store path redirects the corpus without failing anything;
   // say so once per session (stderr, so the stdout contract is untouched).
   warnIfStoreRedirected(config, getString(input, 'session_id'));
-  const gateway = resolveDataGateway(config);
+  const gateway = resolveDataGateway(config, { readWhileLocked: true });
   // Keyed by the file this response names (a relative path is read against the
   // cwd), else by the session's cwd when it names none; beside the metadata,
   // never inside it. See captureScopeKey. An apply_patch result gets no

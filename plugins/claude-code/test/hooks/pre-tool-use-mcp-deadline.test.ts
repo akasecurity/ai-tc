@@ -7,7 +7,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { openLocalDatabase } from '@akasecurity/persistence';
-import { bundledDetections, shippedRegexMatchers } from '@akasecurity/plugin-sdk';
+import {
+  bundledDetections,
+  LARGE_INPUT_THRESHOLD_CHARS,
+  shippedRegexMatchers,
+} from '@akasecurity/plugin-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { removeTree } from '../../../../test/helpers/remove-tree.ts';
@@ -75,7 +79,28 @@ describe('an MCP call whose arguments outlast the scan deadline', () => {
   it('is refused when part of it was left unscanned', async () => {
     const out = await answer(['one', 'two', 'three'], true);
     expect(out).toContain('"permissionDecision":"deny"');
-    expect(out).toContain('too large for AKA to scan within the time limit');
+    expect(out).toContain('AKA did not finish scanning this mcp__chat__post call in time');
+  });
+
+  // Edits rather than an MCP call: the keys of an MCP call are scanned as well.
+  it.each([
+    ['its size at the large-input threshold', 0, 'too large for AKA to scan within the time limit'],
+    ['the time one character below it', 1, 'AKA did not finish scanning this MultiEdit call'],
+  ])('is refused for %s', async (_name, less, reason) => {
+    const half = LARGE_INPUT_THRESHOLD_CHARS / 2;
+    const out = await answerTo(
+      'MultiEdit',
+      {
+        file_path: join(home, 'a.txt'),
+        edits: [half, half - less].map((length) => ({
+          old_string: 'a',
+          new_string: 'x'.repeat(length),
+        })),
+      },
+      true,
+    );
+    expect(out).toContain('"permissionDecision":"deny"');
+    expect(out).toContain(reason);
   });
 
   it('is let through when only an empty text was left at the deadline', async () => {
@@ -86,7 +111,7 @@ describe('an MCP call whose arguments outlast the scan deadline', () => {
         { old_string: 'b', new_string: last },
       ],
     });
-    expect(await answerTo('MultiEdit', edits('two'), true)).toContain('too large for AKA to scan');
+    expect(await answerTo('MultiEdit', edits('two'), true)).toContain('did not finish scanning');
     expect(await answerTo('MultiEdit', edits(''), true)).toBe('[]');
   });
 

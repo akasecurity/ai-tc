@@ -109,35 +109,62 @@ describe('the judge cleanup', () => {
     expect(warnings).toEqual([]);
   });
 
-  it('says so when it finds nothing to delete for a run that answered', () => {
-    const warnings = judge(tempHome(), () => stream('nowhere'));
+  // A spawn that printed the id of its conversation and then failed.
+  const failAfterInit = (): never => {
+    throw Object.assign(new Error('killed'), {
+      status: 7,
+      stdout: `${JSON.stringify({ event: 'init', conversation_id: 'nowhere' })}\n`,
+    });
+  };
+
+  it.each([
+    ['named its conversation', 'nowhere', 'AKA found no saved conversation nowhere of its'],
+    ['named none', '', 'AKA found no saved conversation of its'],
+  ])('says it found nothing when a run answered and %s', (_case, id, start) => {
+    const warnings = judge(tempHome(), () => stream(id));
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain('could not delete the conversation nowhere');
+    expect(warnings[0]).toContain(start);
   });
 
-  it('says so when a failed run left conversations it cannot tell apart', () => {
-    const home = tempHome();
+  it('says it found nothing when a run failed after it named its conversation', () => {
     const warnings: string[] = [];
-    expect(() =>
+    expect(() => {
       runJudge([], {
-        spawn: () => {
-          persist(home, 'one');
-          persist(home, 'two');
-          throw Object.assign(new Error('killed'), { signal: 'SIGTERM' });
-        },
-        home,
+        spawn: failAfterInit,
+        home: tempHome(),
         loadRubric: () => 'rubric',
         warn: (m) => warnings.push(m),
-      }),
-    ).toThrow(/subprocess failed/);
+      });
+    }).toThrow(/exit 7/);
     expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('AKA found no saved conversation nowhere of its');
+  });
+
+  describe('when the warning itself throws', () => {
+    const deps = {
+      loadRubric: () => 'rubric',
+      warn: () => {
+        throw new Error('stderr is gone');
+      },
+    };
+
+    it('still returns the verdict', () => {
+      const verdict = runJudge([], { ...deps, home: tempHome(), spawn: () => stream('nowhere') });
+      expect(verdict).toEqual({ perCategory: [], notes: '' });
+    });
+
+    it('still throws the error of the failed run', () => {
+      expect(() => runJudge([], { ...deps, home: tempHome(), spawn: failAfterInit })).toThrow(
+        'agy judge subprocess failed (exit 7)',
+      );
+    });
   });
 
   // The prompt as the CLI receives it, so as its own conversation stores it.
   const promptOf = (stdin: string): string =>
     (JSON.parse(stdin) as { message: { content: string } }).message.content;
 
-  it('keeps a conversation the run did not write, when the spawn fails', () => {
+  it('keeps a conversation the run did not write, and says nothing, when the spawn fails', () => {
     const home = tempHome();
     const warnings: string[] = [];
     let theirs: string[] = [];
@@ -153,7 +180,7 @@ describe('the judge cleanup', () => {
       }),
     ).toThrow(/exit 2/);
     expect(theirs.filter((p) => !existsSync(p))).toEqual([]);
-    expect(warnings).toHaveLength(1);
+    expect(warnings).toEqual([]);
   });
 
   it.each(['antigravity-cli', 'antigravity'])(
@@ -236,6 +263,22 @@ describe('redaction of a conversation kept in several files', () => {
     expect(readFileSync(outside, 'utf8')).toContain(KEY);
     expect(files.filter((p) => readFileSync(p, 'utf8').includes(KEY))).toEqual([]);
     expect(result.redactedKeys).toBe(1);
+  });
+
+  it('leaves a copy outside a narrower root alone and does not count the key', () => {
+    const home = tempHome();
+    const files = seedCopies(home, 'antigravity-cli', 'conv-1', `key ${KEY}`);
+    const chunks = join(logs(home, 'antigravity-cli', 'conv-1'), 'chunks');
+    const target = { where: { filePath: files[2] ?? '' }, rawValue: KEY };
+    const result = redactLeakedKeysDetailed([target], { artifactRoots: [chunks] });
+    // The two files beside the folder still hold the key, the two in it do not.
+    expect(files.map((p) => readFileSync(p, 'utf8').includes(KEY))).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+    expect(result).toEqual({ redactedKeys: 0, struck: [] });
   });
 
   it('does not count a key that one copy still holds', () => {

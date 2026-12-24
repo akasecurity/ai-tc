@@ -47,10 +47,10 @@ export type GatewayOpen =
 
 /**
  * Open the data gateway, fail-open: any store-open failure (corrupt aka.db,
- * bad permissions, a held lock, a store written by a NEWER AKA build) yields a
- * null gateway instead of a throw, so the caller can both keep the session
- * alive AND know that detection is off — a silent catch at the hook entry
- * can't tell those apart.
+ * bad permissions, a lock that keeps the rules from being read, a store
+ * written by a NEWER AKA build) yields a null gateway instead of a throw, so
+ * the caller can both keep the session alive AND know that detection is off —
+ * a silent catch at the hook entry can't tell those apart.
  *
  * The reason is carried out rather than swallowed, because it decides what the
  * user is told: see `storeDegradedMessage`. A bare catch made every cause read
@@ -59,7 +59,7 @@ export type GatewayOpen =
  */
 export function openGateway(config: PluginConfig): GatewayOpen {
   try {
-    return { gateway: resolveDataGateway(config) };
+    return { gateway: resolveDataGateway(config, { readWhileLocked: true }) };
   } catch (error) {
     return { gateway: null, error };
   }

@@ -1017,9 +1017,11 @@ directory). A fault case documents the **actual** behaviour rather than the desi
 no fail-open site inspects a SQLite result code, so contention, a full disk, a read-only
 file and a caller bug all arrive there as the same discarded `false`, and a dropped event
 leaves no counter, marker or log line behind. (Scoped to those sites deliberately: the
-package reads `errcode` in two places — `internal/sqlite-errors.ts` for
-`SQLITE_CONSTRAINT_UNIQUE`, and `fingerprint.ts`, which separates "no such table" from a
-damaged or locked store. Neither is a fail-open path.) Write that down and assert it; do not assert a signal the product does not
+package reads `errcode` in four places — `internal/sqlite-errors.ts` for
+`SQLITE_CONSTRAINT_UNIQUE`, `fingerprint.ts`, which separates "no such table" from a
+damaged or locked store, `store-skew.ts`, which recognizes a schema newer than the build, and
+`internal/busy-timeout.ts`, which lets an open that asked for `readWhileLocked` go on past
+another writer's lock. None is a fail-open write.) Write that down and assert it; do not assert a signal the product does not
 emit. Two behaviours there are the opposite of what the fault's name suggests and are
 pinned so nobody "fixes" them: a store chmod'd read-only under a **live** handle keeps
 being written (a descriptor carries the permission it was opened with, so only the next

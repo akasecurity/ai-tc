@@ -29,7 +29,7 @@ import type { PolicyBundle, WorkspaceSettings } from '@akasecurity/schema';
 import { SOURCE_TOOL } from '@akasecurity/schema';
 import { describe, expect, it } from 'vitest';
 
-import { tooLargeToScanMessage } from '../../src/exception-guidance.ts';
+import { outOfTimeMessage, tooLargeToScanMessage } from '../../src/exception-guidance.ts';
 import type { PreToolUseOutput } from '../../src/hooks/pre-tool-use-decision.ts';
 import {
   decidePreToolUse,
@@ -751,9 +751,9 @@ describe('decidePreToolUse — passes the custody split to the tokenizer', () =>
         return Promise.resolve({ text, pointers: [], degraded: [] });
       },
       undefined,
-      true,
+      { chars: 100 },
     );
-    expect(denyReason(decision?.output ?? null)).toBe(tooLargeToScanMessage('MultiEdit call'));
+    expect(denyReason(decision?.output ?? null)).toBe(outOfTimeMessage('MultiEdit call'));
     expect(calls).toBe(0);
   });
 
@@ -802,8 +802,8 @@ describe('decidePreToolUse — passes the custody split to the tokenizer', () =>
       ],
       undefined,
       undefined,
-      true,
+      { chars: 100 },
     );
-    expect(denyReason(decision?.output ?? null)).toBe(tooLargeToScanMessage('MultiEdit call'));
+    expect(denyReason(decision?.output ?? null)).toBe(outOfTimeMessage('MultiEdit call'));
   });
 });

@@ -23,6 +23,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
 import { openLocalDatabase } from '@akasecurity/persistence';
@@ -352,6 +353,33 @@ describe('pre-tool-use enforcement — a redact this host cannot perform', () =>
 
     expect(soleObject(run)).toEqual({ decision: 'allow' });
   });
+});
+
+// Another process may write for longer than the store waits. The rules can still be
+// read then, so a call is decided as ever.
+describe('pre-tool-use while another connection writes to the store', () => {
+  it('denies a blocked value, and allows a clean command without a notice', () => {
+    const [refused, clean] = withTempHome((home) => {
+      seedPolicy(home, 'block');
+      const holder = new DatabaseSync(join(home, '.aka', 'data', 'aka.db'));
+      holder.exec('BEGIN IMMEDIATE');
+      try {
+        return [
+          runPreToolUse(home),
+          runPreToolUse(home, { name: 'run_command', args: { CommandLine: 'ls -la' } }),
+        ] as const;
+      } finally {
+        holder.exec('ROLLBACK');
+        holder.close();
+      }
+    }, 'aka-agy-locked-');
+
+    const decided = soleObject(refused) as { decision: string; reason?: string };
+    expect(decided.decision).toBe('deny');
+    expect(decided.reason ?? '').toContain(RULE_ID);
+    expect(soleObject(clean)).toEqual({ decision: 'allow' });
+    expect(clean.stderr).not.toContain('could not open its local store');
+  }, 60_000);
 });
 
 // ─── The one deliberate refusal: a field too large to scan in time ──────────

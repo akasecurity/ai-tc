@@ -504,6 +504,85 @@ describe('ssh-private-key pays its END-marker tail once per header', () => {
   });
 });
 
+// `env-key-value` looks ahead for a regular expression literal after the
+// `=`. The shared corpora hold no unclosed literal, where a lookahead that can
+// split the run at every metacharacter rereads the rest of it each time.
+describe('env-key-value reads an unclosed regular expression once', () => {
+  it.each(['|', '*', '$', '?a', 'a|'])(
+    'costs about what plain text costs on a run of %s',
+    (unit) => {
+      const rule = bundled.find((r) => r.id === 'secrets-infra/env-key-value');
+      if (rule === undefined) throw new Error('the env-key-value rule is missing');
+      const cost = (fill: string): number => {
+        const text = `secret = /${fill.repeat(Math.ceil(50_000 / fill.length))}(`;
+        let best = Infinity;
+        for (let i = 0; i < 4; i++) {
+          const start = performance.now();
+          scan(text, [rule]);
+          best = Math.min(best, performance.now() - start);
+        }
+        return best;
+      };
+      const plainMs = cost('a');
+      const runMs = cost(unit);
+      expect(
+        runMs,
+        `the rule took ${runMs.toFixed(1)}ms on the run against ${plainMs.toFixed(1)}ms on plain text`,
+      ).toBeLessThan(Math.max(plainMs, 1) * 50);
+    },
+  );
+
+  // It looks back from a numeric token for the query of a URL. A long run of
+  // semicolons ends no look-back, so only the bound stops the one from each token
+  // after it. The control costs the same everywhere except in that look.
+  it('looks back a bounded distance from each numeric token', () => {
+    const rule = bundled.find((r) => r.id === 'secrets-infra/env-key-value');
+    if (rule === undefined) throw new Error('the env-key-value rule is missing');
+    const cost = (row: string): number => {
+      const text = ';'.repeat(100_000) + row.repeat(200);
+      let best = Infinity;
+      for (let i = 0; i < 4; i++) {
+        const start = performance.now();
+        scan(text, [rule]);
+        best = Math.min(best, performance.now() - start);
+      }
+      return best;
+    };
+    const plainMs = cost('&xtoken=1234567;');
+    const runMs = cost('&token=1234567;');
+    expect(
+      runMs,
+      `the rule took ${runMs.toFixed(1)}ms on the run against ${plainMs.toFixed(1)}ms on the control`,
+    ).toBeLessThan(Math.max(plainMs, 1) * 5);
+  });
+
+  // It also looks ahead from such a number for a long value further on. A run
+  // with no space or quote gives that look nothing to stop at but its own bound.
+  it.each([
+    ['://a?token=1234567&', '://a?xtoken=1234567&'],
+    ['pass=1,a=1,', 'xpass=1,a=1,'],
+  ])('looks a bounded distance ahead from each number in a run of %s', (unit, control) => {
+    const rule = bundled.find((r) => r.id === 'secrets-infra/env-key-value');
+    if (rule === undefined) throw new Error('the env-key-value rule is missing');
+    const cost = (row: string): number => {
+      const text = row.repeat(Math.ceil(40_000 / row.length));
+      let best = Infinity;
+      for (let i = 0; i < 4; i++) {
+        const start = performance.now();
+        scan(text, [rule]);
+        best = Math.min(best, performance.now() - start);
+      }
+      return best;
+    };
+    const plainMs = cost(control);
+    const runMs = cost(unit);
+    expect(
+      runMs,
+      `the rule took ${runMs.toFixed(1)}ms on the run against ${plainMs.toFixed(1)}ms on the control`,
+    ).toBeLessThan(Math.max(plainMs, 1) * 20);
+  });
+});
+
 // A second shape the battery does not build: a home path followed by a long run
 // of `/` or `/.`. The pattern reads such a run in a loop, and a loop that can
 // give part of the run back to what follows it costs the square of its length.

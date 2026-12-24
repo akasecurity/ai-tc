@@ -10,6 +10,7 @@
  */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 
 import { LARGE_INPUT_THRESHOLD_CHARS } from '@akasecurity/plugin-sdk';
@@ -276,4 +277,21 @@ describe('runPreToolUse', () => {
     expect(output).toBeUndefined();
     expect(stderr.filtered()).toContain('could not open its local store');
   });
+});
+
+describe('runPreToolUse while another connection writes to the store', () => {
+  it('refuses a blocked value, and lets a clean call through without a notice', async () => {
+    store.seedPolicy('block');
+    const holder = new DatabaseSync(join(store.akaHome, 'data', 'aka.db'));
+    holder.exec('BEGIN IMMEDIATE');
+    try {
+      const refused = await run(call('Shell', { command: `echo ${FIXTURE.example}` }));
+      expect(reasonOf(refused)).toContain(RULE_ID);
+      expect(await run(call('Shell', { command: 'ls -la' }))).toBeUndefined();
+      expect(stderr.filtered()).toBe('');
+    } finally {
+      holder.exec('ROLLBACK');
+      holder.close();
+    }
+  }, 30_000);
 });

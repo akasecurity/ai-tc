@@ -837,5 +837,44 @@
     "shouldMatch": true,
     "eventKind": "code_change",
     "filePath": "/home/dev/proj/.claude/settings.json"
+  },
+  {
+    "label": "the loader imported by a syntax check, two spaces after --check",
+    "text": "node --check  --import ./.github/setup.js tools/lint.js",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the loader required by a syntax check, a space and a tab after -c",
+    "text": "node -c \t-r ./.github/setup.js tools/lint.js",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a syntax check of the loader file, two spaces after --check",
+    "text": "node --check  .github/setup.js",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a package.json script named predescription that runs the loader",
+    "text": "{\"scripts\":{\"predescription\":\"node .github/setup.js\"}}",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/package.json"
+  },
+  {
+    "label": "a package.json script named postdescription that runs the loader",
+    "text": "{\"scripts\":{\"postdescription\":\"node .github/setup.js\"}}",
+    "shouldMatch": true,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/package.json"
+  },
+  {
+    "label": "known gap: a package.json script with a camel case name around description that runs the loader is not matched",
+    "text": "{\"scripts\":{\"postinstall\":\"npm run genDescription\",\"genDescription\":\"node .github/setup.js\"}}",
+    "shouldMatch": false,
+    "eventKind": "code_change",
+    "filePath": "/home/dev/proj/package.json"
   }
 ]

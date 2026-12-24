@@ -59,6 +59,7 @@ const DOCUMENTED_RESIDUALS: Record<string, readonly string[]> = {
   'agent-harness-tamper/harness-config-write': [
     'known gap: an MCP server entry that runs the loader with a wrapper as the command is not matched',
     'known gap: the loader run after an assignment with a space in a quoted value is not matched',
+    'known gap: a package.json script with a camel case name around description that runs the loader is not matched',
   ],
   'code-flaws/sql-inject-concat': [
     'known false positive: a literal opening "where <word> between" satisfies the WHERE..BETWEEN arm',

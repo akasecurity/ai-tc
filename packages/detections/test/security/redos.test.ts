@@ -535,6 +535,7 @@ describe('harness-config-write reads a row of options once', () => {
     ['echo sudo ', 'A="a" ', END],
     // One long word: read again from each of its letters, it costs the square of its length.
     ['echo ', 'a', ` ${END}`],
+    ['node --check', ' ', '- and then some more words'],
     ['', ';node -r ', END],
     ['', "-aaaaaa-aaaaaa-aaaargsaaas--aaaa-aaaaaaaaaaaaaa-aaaaaar-ac 'node ", END],
   ])('%j, then %j repeated', (lead, unit, end) => {

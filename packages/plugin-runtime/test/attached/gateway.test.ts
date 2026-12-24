@@ -95,14 +95,11 @@ const PORT_METHODS = [
 ] as const;
 
 // Members that are read, not called. The composite has to pass each one on too.
-const PORT_PROPERTIES = ['openedWhileLocked'] as const;
+type PortProperty = 'openedWhileLocked';
 
 // If the port gains a member that is in neither list, `Missing` stops being
 // `never` and this line fails to compile.
-type Missing = Exclude<
-  keyof DataGateway,
-  (typeof PORT_METHODS)[number] | (typeof PORT_PROPERTIES)[number]
->;
+type Missing = Exclude<keyof DataGateway, (typeof PORT_METHODS)[number] | PortProperty>;
 // A call rather than a binding: the type argument is checked at compile time
 // and nothing is left over to discard.
 function pinNever<T extends never>(): T[] {

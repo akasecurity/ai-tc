@@ -547,7 +547,14 @@ export async function runPreToolUse(
         }
       : undefined,
     remote ? new Map([[PROTECTED_PATH_RULE_ID, REMOTE_PROTECTED_PATH_NOTE]]) : undefined,
-    unscanned,
+    unscanned
+      ? {
+          chars: fields.reduce(
+            (sum, spec) => sum + (fieldText(spec, effectiveInput)?.length ?? 0),
+            0,
+          ),
+        }
+      : undefined,
   );
   if (options.mode === 'hook' && sessionId !== undefined) {
     for (const { text, result } of scanned) {

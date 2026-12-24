@@ -1,11 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 
-import type { ActionTaken, DetectionCategory, Policy as PolicyType } from '@akasecurity/schema';
-import { DEFAULT_ACTIONS, Policy } from '@akasecurity/schema';
+import type {
+  ActionTaken,
+  BuiltinPolicyId,
+  DetectionCategory,
+  Policy as PolicyType,
+} from '@akasecurity/schema';
+import { builtinPolicyToAction, DEFAULT_ACTIONS, Policy } from '@akasecurity/schema';
 
 import { allRows, countScalar, intToBool, mapRowsTolerant } from '../internal/rows.ts';
-import { failOpenTransaction } from '../internal/transactions.ts';
+import { failOpenTransaction, withTransaction } from '../internal/transactions.ts';
 import type { PoliciesReadPort } from '../ports.ts';
 
 // How long after the first category row a row can still belong to the same
@@ -34,6 +39,15 @@ export class SqlitePoliciesRepository implements PoliciesReadPort {
     // Told after a write that changes a policy row, so what is derived from the
     // table (the Claude Code mod's policy snapshot) is rewritten with it.
     private readonly onChange: () => void = () => undefined,
+    // The installed packs a category level also goes to. A caller without them
+    // gets the category row alone.
+    private readonly packs?: {
+      applyCategoryLevel(
+        category: DetectionCategory,
+        level: BuiltinPolicyId,
+        shipped: ReadonlyMap<string, BuiltinPolicyId>,
+      ): string[];
+    },
   ) {}
 
   readPolicies(): Promise<PolicyType[]> {
@@ -181,6 +195,11 @@ export class SqlitePoliciesRepository implements PoliciesReadPort {
   // `id` and `created_at` are left exactly as they were. Either way updated_at
   // ends up later than created_at, which is what marks the row as chosen.
   upsertCategoryAction(category: DetectionCategory, action: ActionTaken): void {
+    this.writeCategoryAction(category, action);
+    this.onChange();
+  }
+
+  private writeCategoryAction(category: DetectionCategory, action: ActionTaken): void {
     const now = Date.now();
     this.db
       .prepare(
@@ -190,7 +209,6 @@ export class SqlitePoliciesRepository implements PoliciesReadPort {
            updated_at = MAX(excluded.updated_at, policies.created_at + 1)`,
       )
       .run({ id: randomUUID(), target: JSON.stringify({ category }), action, now });
-    this.onChange();
   }
 
   // Caps every global per-category policy currently set to block/redact down
@@ -206,6 +224,25 @@ export class SqlitePoliciesRepository implements PoliciesReadPort {
       .run({ now: Date.now() });
     if (Number(info.changes) > 0) this.onChange();
     return Number(info.changes);
+  }
+
+  // Write a level chosen for a category to its row and to the packs whose shipped
+  // policy would outrank that row, both or neither. Returns the names of the
+  // packs that stay weaker (see SqliteInstalledPacksRepository.applyCategoryLevel).
+  applyCategoryLevel(
+    category: DetectionCategory,
+    level: BuiltinPolicyId,
+    shipped: ReadonlyMap<string, BuiltinPolicyId>,
+  ): string[] {
+    let kept: string[] = [];
+    withTransaction(this.db, () => {
+      this.writeCategoryAction(category, builtinPolicyToAction(level));
+      kept = this.packs?.applyCategoryLevel(category, level, shipped) ?? [];
+    });
+    // Told once and after the write stands, so a level that was rolled back is
+    // never what the derived state is written from.
+    this.onChange();
+    return kept;
   }
 
   // Whether the category's row was ever written after it was created — by the

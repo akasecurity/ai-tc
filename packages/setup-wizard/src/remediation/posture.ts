@@ -96,7 +96,9 @@ export function presentStandingSecretPosture(): StandingSecretPostureStep {
 // level, so the caller cannot report the posture as persisted when it did not
 // land (fail-open, no false success).
 export type StandingPostureResult =
-  { persisted: true; level: BuiltinPolicyId } | { persisted: false };
+  // `keptPacks` names the packs that keep a weaker policy of their own; absent
+  // when the level reaches every secret pack.
+  { persisted: true; level: BuiltinPolicyId; keptPacks?: string[] } | { persisted: false };
 
 // Persist the chosen standing 'secret' posture to the policies store via
 // `applyCategoryPosture` in `overwrite` mode (an explicit standing choice
@@ -112,8 +114,8 @@ export function writeStandingSecretPosture(
   policies: CategoryPolicyWriter,
 ): StandingPostureResult {
   try {
-    applyCategoryPosture({ secret: level }, policies, 'overwrite');
-    return { persisted: true, level };
+    const keptPacks = applyCategoryPosture({ secret: level }, policies, 'overwrite');
+    return { persisted: true, level, ...(keptPacks.length > 0 ? { keptPacks } : {}) };
   } catch {
     return { persisted: false };
   }

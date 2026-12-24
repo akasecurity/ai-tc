@@ -9,6 +9,7 @@ import { openLocalDatabase, readWorkspaceSettings } from '@akasecurity/persisten
 import {
   applyCategoryPosture,
   applyOnboarding,
+  bundledDetections,
   severityFloorPosture,
 } from '@akasecurity/plugin-sdk';
 import { BuiltinPolicyId, DetectionCategory } from '@akasecurity/schema';
@@ -195,5 +196,56 @@ describe('onboard emits user-facing output inside SHOW regions', () => {
     const surface = parseSurface(run.stdout);
     expect(surface.shows.join('\n')).toContain('safe defaults');
     expect(surface.status).not.toContain('safe defaults');
+  });
+});
+
+// The built script over a store that already holds the shipped packs, as it does
+// once a session has started: the level the user confirmed has to reach them, and
+// a pack it does not reach has to be named.
+describe('onboard --posture and the packs that ship with a policy', () => {
+  let home: string;
+  let dataDir: string;
+
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), 'aka-onboard-packs-'));
+    dataDir = join(home, '.aka', 'data');
+  });
+  afterEach(() => {
+    removeTree(home);
+  });
+
+  const withStore = <T>(read: (db: LocalDatabase) => T): T => {
+    const db = openLocalDatabase(dataDir);
+    try {
+      return read(db);
+    } finally {
+      db.close();
+    }
+  };
+  const setSecretToBlock = (): string =>
+    execFileSync(process.execPath, [SCRIPT, '--posture', '{"secret":"block"}'], {
+      env: { HOME: home, USERPROFILE: home },
+      encoding: 'utf8',
+    });
+
+  it('raises the secrets pack and has nothing to add', async () => {
+    withStore((db) => {
+      db.installedPacks.recordInventory(bundledDetections());
+    });
+    expect(setSecretToBlock()).not.toContain('lower level');
+    const detail = await withStore((db) => db.detections.getDetectionDetail('aka/secrets'));
+    expect(detail?.policyId).toBe('block');
+  });
+
+  it('names a pack the user set lower, in the same block as the confirmation', () => {
+    withStore((db) => {
+      db.installedPacks.recordInventory(bundledDetections());
+      db.installedPacks.setPolicy('aka', 'secrets', 'monitor');
+    });
+    expect(setSecretToBlock()).toContain(
+      '✓ Set all 1 detection categories\n' +
+        '! Still at a lower level of their own: Secrets & Credentials. ' +
+        'Change that on the Detections page of `aka dashboard`.',
+    );
   });
 });

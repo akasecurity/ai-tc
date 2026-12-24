@@ -46,14 +46,19 @@
 //      policy_id, so it neither clears a default the current binary assigned
 //      nor gives one to a pack it inserted first; that pack stays unassigned,
 //      as every pack of an existing install does (first install only).
-import { mkdirSync, writeFileSync } from 'node:fs';
+//   7. A level chosen for a category replaces a pack's defaultPolicy only while
+//      nobody has written the row since its first install. No legacy writer puts
+//      the default back: the upsert never names policy_id, and the
+//      install-if-absent INSERT skips a row that exists.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import type { InstalledPackInput, Policy, PolicyBundle, Rule } from '@akasecurity/schema';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { POLICY_CACHE_FILENAME } from '../../src/attached-derived.ts';
+import { MOD_POLICY_SNAPSHOT_FILENAME } from '../../src/mod-policy-snapshot.ts';
 import { DB_FILENAME } from '../../src/paths.ts';
 import { PolicyFloorError } from '../../src/policy-floor.ts';
 import { SETTINGS_FILENAME } from '../../src/settings.ts';
@@ -474,5 +479,110 @@ describe('legacy alpha.5 upsert vs a pack defaultPolicy', () => {
     db.close();
     expect(installedRow('secrets')).toEqual({ version: '2.0.0', rules: 1 });
     expect(policyIdRow('secrets')).toBeNull();
+  });
+});
+
+// ─── Invariant 7: a category's level replaces only an untouched defaultPolicy ─
+
+function execRaw(sql: string): void {
+  const raw = new DatabaseSync(join(store.dataDir, DB_FILENAME));
+  raw.exec(sql);
+  raw.close();
+}
+
+describe('legacy alpha.5 upsert vs a pack at the level of its category', () => {
+  const secrets = {
+    ...pack('secrets', '2.0.0', ['secrets/aws']),
+    defaultPolicyId: 'warn' as const,
+  };
+  const shipped = new Map([['aka/secrets', 'warn' as const]]);
+
+  it('keeps the level through a legacy session and a later inventory record', () => {
+    const db = store.open();
+    db.installedPacks.recordInventory([secrets]);
+    expect(db.policies.applyCategoryLevel('secret', 'block', shipped)).toEqual([]);
+    db.close();
+    expect(policyIdRow('secrets')).toBe('block');
+
+    replayRaw(LEGACY_ALPHA5_UPSERT, {
+      packId: 'secrets',
+      version: '2.5.0',
+      ruleIds: ['secrets/aws', 'secrets/gh'],
+    });
+    const again = store.open();
+    again.installedPacks.recordInventory([{ ...secrets, version: '3.0.0' }]);
+    again.close();
+    expect(policyIdRow('secrets')).toBe('block');
+  });
+
+  it('keeps a policy the user chose, also when it equals the default', () => {
+    const db = store.open();
+    // One clock value for the install and the choice: the narrowest case.
+    vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    db.installedPacks.recordInventory([secrets]);
+    db.installedPacks.setPolicy('aka', 'secrets', 'warn');
+    vi.restoreAllMocks();
+    expect(db.policies.applyCategoryLevel('secret', 'block', shipped)).toEqual(['secrets']);
+    db.close();
+    expect(policyIdRow('secrets')).toBe('warn');
+  });
+
+  it('leaves a pack whose rules span two categories', () => {
+    const db = store.open();
+    db.installedPacks.recordInventory([
+      { ...secrets, rules: [rule('secrets/aws'), { ...rule('secrets/x'), category: 'custom' }] },
+    ]);
+    expect(db.policies.applyCategoryLevel('secret', 'block', shipped)).toEqual(['secrets']);
+    db.close();
+    expect(policyIdRow('secrets')).toBe('warn');
+  });
+
+  it('writes nothing setPolicy would refuse on an attached machine', () => {
+    const floorAt = (policy: Partial<Policy>): void => {
+      attachWithSecretBlockFloor();
+      const path = join(store.dataDir, POLICY_CACHE_FILENAME);
+      const cache = JSON.parse(readFileSync(path, 'utf8')) as { bundle: PolicyBundle };
+      cache.bundle.policies = cache.bundle.policies.map((p) => ({ ...p, ...policy }));
+      writeFileSync(path, JSON.stringify(cache));
+    };
+    const db = store.open();
+    db.installedPacks.recordInventory([{ ...secrets, defaultPolicyId: 'monitor' }]);
+    const own = new Map([['aka/secrets', 'monitor' as const]]);
+    // Below the organization's floor.
+    floorAt({ action: 'block' });
+    expect(db.policies.applyCategoryLevel('secret', 'warn', own)).toEqual(['secrets']);
+    expect(policyIdRow('secrets')).toBe('monitor');
+    // At the floor.
+    expect(db.policies.applyCategoryLevel('secret', 'block', own)).toEqual([]);
+    expect(policyIdRow('secrets')).toBe('block');
+    // A policy the organization wrote for the rule itself locks the pack: nothing
+    // is written, and the user is not sent to a page that would refuse them.
+    db.installedPacks.recordInventory([
+      { ...pack('locked', '1.0.0', ['locked/a']), defaultPolicyId: 'warn' as const },
+      secrets,
+    ]);
+    floorAt({ target: { ruleId: 'locked/a' }, action: 'warn', provenance: 'authored' });
+    expect(
+      db.policies.applyCategoryLevel('secret', 'block', new Map([['aka/locked', 'warn' as const]])),
+    ).toEqual([]);
+    db.close();
+    expect(policyIdRow('locked')).toBe('warn');
+  });
+
+  it('writes the category row and the pack together or not at all', () => {
+    const db = store.open();
+    db.installedPacks.recordInventory([secrets]);
+    execRaw(`CREATE TRIGGER t BEFORE UPDATE OF policy_id ON installed_packs
+             BEGIN SELECT RAISE(ABORT, 'no'); END`);
+    const snapshot = join(store.dataDir, MOD_POLICY_SNAPSHOT_FILENAME);
+    const before = readFileSync(snapshot, 'utf8');
+    expect(() => db.policies.applyCategoryLevel('secret', 'block', shipped)).toThrow('no');
+    expect(db.policies.getCategoryAction('secret')).toBe('log');
+    // What the Claude Code mod reads is not written from the refused level either.
+    expect(readFileSync(snapshot, 'utf8')).toBe(before);
+    execRaw('DROP TRIGGER t');
+    db.policies.applyCategoryLevel('secret', 'block', shipped);
+    expect(readFileSync(snapshot, 'utf8')).not.toBe(before);
+    db.close();
   });
 });

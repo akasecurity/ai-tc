@@ -14,8 +14,9 @@
 // Opt out with AKA_HOOK_SERVER=0 in the environment the host runs hooks in.
 //
 // Where the hook server has linked a native client (see native-link.ts), the
-// script's first step is to exec it, so a call costs one shell parse and one
-// small process; AKA_NATIVE_CLIENT=0 keeps this script's own path.
+// hook commands in hooks/hooks.json exec it and this script does not run. A call
+// that reaches the script with a client linked execs it in the first step, so
+// both make the same checks; AKA_NATIVE_CLIENT=0 keeps this script's own path.
 // A call the native client hands back carries a second argument saying how the
 // socket answered, and the script does not ask it again.
 import { PRESENCE_ONLY_ENV, VALUE_ENV } from './forwarded-env.ts';

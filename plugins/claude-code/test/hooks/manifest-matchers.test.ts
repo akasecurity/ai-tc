@@ -318,7 +318,7 @@ describe('hooks the hook server runs', () => {
       (entry.hooks ?? []).map((hook) => hook.command ?? ''),
     );
     expect(commands, `${event} has one command`).toHaveLength(1);
-    return /^sh "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/hook-client\.sh" ([\w-]+)$/.exec(
+    return /; exec sh "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/hook-client\.sh" ([\w-]+)$/.exec(
       commands[0] ?? '',
     )?.[1];
   };

@@ -1,6 +1,6 @@
 // The link from ~/.aka/run to the native hook client shipped for this platform.
-// The hook client script execs whatever the link names, so the platform is
-// picked once, here, rather than on every hook call.
+// The hook commands and the hook client script exec whatever the link names, so
+// the platform is picked once, here, rather than on every hook call.
 import { spawnSync } from 'node:child_process';
 import { renameSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
@@ -10,8 +10,8 @@ const TRIAL_RUN_MS = 2000;
 
 /**
  * Whether the native client starts and exits 0 when run with no arguments, as
- * the shipped client does. The hook client script execs it, and a failed exec
- * ends the script with no hook run, so execute bits alone are not enough: a
+ * the shipped client does. The hook command execs it, and a failed exec ends
+ * the command with no hook run, so execute bits alone are not enough: a
  * `noexec` mount, a denied exec, or a truncated or wrong-architecture binary all
  * have them and still cannot run.
  */

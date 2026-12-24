@@ -101,8 +101,8 @@ The plugin works standalone, and governs what a session carries: rule packs, fin
 Claude Code starts a new `node` process for every hook call, and for a Bash command that start, the
 load of the hook bundle and the store open cost several hundred milliseconds of CPU, on a busy
 machine many times the work of the scan itself. The PreToolUse, PostToolUse, UserPromptSubmit, Stop
-and MessageDisplay hooks therefore run through a small shell client (`scripts/hook-client.sh`) that
-hands the call to a hook server: one long-lived `node` process, started by the first call, that
+and MessageDisplay hooks therefore run through a small client (a native one where it is linked, see
+below, or `scripts/hook-client.sh`) that hands the call to a hook server: one long-lived `node` process, started by the first call, that
 keeps the bundle loaded, the store open and the scanner built, and answers over a unix-domain socket
 at `~/.aka/run/hook-<version>.sock`.
 The socket's directory is owner-only, the server listens on no port, and it runs one call at a time
@@ -121,8 +121,8 @@ On macOS and Linux (arm64 and x64) the package also carries a small native clien
 that speaks the same protocol over the same socket without starting a shell pipeline, which takes a
 call from about two small processes down to one. The hook server links it to
 `~/.aka/run/hook-client-<version>` when it starts, once a trial run of the client succeeds (a
-binary on a `noexec` mount, or one this system cannot start, is never linked), and the shell client
-hands the call to it whenever that link is there. It hands every call it does not get an answer for back to the shell client
+binary on a `noexec` mount, or one this system cannot start, is never linked), and the hook
+commands in `hooks/hooks.json` start it whenever that link is there. It hands every call it does not get an answer for back to the shell client
 through `/bin/sh`, saying how the socket replied so the call is not sent twice: a call the server
 declined runs the node hook at once, and a call with no answer goes on to the server start and the
 node hook, so a server that never answers still costs one 9-second wait, not two. The one new way to

@@ -16,6 +16,10 @@ you may add at most one short sentence of context after it.
 node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/query.js" health --session "$ANTIGRAVITY_CONVERSATION_ID"
 ```
 
+PowerShell does not know `${PLUGIN_ROOT:-…}`: write the absolute path of the plugin
+folder there, and `$env:ANTIGRAVITY_CONVERSATION_ID` for
+`$ANTIGRAVITY_CONVERSATION_ID`.
+
 This reads the local store at `~/.aka/data/aka.db` (detection activity, action
 breakdown, category coverage, last 7 days). It is read-only. If the store is
 empty, the script says so — relay that as-is.

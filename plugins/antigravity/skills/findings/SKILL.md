@@ -19,6 +19,10 @@ script unchanged. Otherwise run it with no flag.
 node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/query.js" findings [--severity <critical|high|medium|low>] --session "$ANTIGRAVITY_CONVERSATION_ID"
 ```
 
+PowerShell does not know `${PLUGIN_ROOT:-…}`: write the absolute path of the plugin
+folder there, and `$env:ANTIGRAVITY_CONVERSATION_ID` for
+`$ANTIGRAVITY_CONVERSATION_ID`.
+
 This lists the most recent findings from `~/.aka/data/aka.db` with their rule,
 category, severity, action taken, and the **masked** match (raw secrets are
 never stored), narrowed to one severity when a filter is given. It is read-only.

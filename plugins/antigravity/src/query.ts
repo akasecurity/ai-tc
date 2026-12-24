@@ -54,7 +54,8 @@ function parseSeverity(argv: string[]): Severity | undefined {
 // The screens with a health score, whose skills pass `--session`.
 const SCREENS_WITH_HOOK_STATE = new Set<string>(['findings', 'health', 'recommend']);
 
-let hooks: HookState = 'running';
+// Until the marks are read, a screen with a score could not check.
+let hooks: HookState = SCREENS_WITH_HOOK_STATE.has(sub) ? 'unknown' : 'running';
 try {
   const config = loadConfig();
   if (sub === 'exceptions') {

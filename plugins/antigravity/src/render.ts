@@ -450,13 +450,12 @@ export function renderFirstRun(s: FirstRunSummary, registry: readonly string[]):
   // "Not now" decline, a scan that ran clean, or a genuine no-history/failed
   // scan — and this function can't tell them apart, so the floor copy stays
   // cause-neutral rather than naming a failure that may not have happened.
-  const notice = hookNotice(s.hooks ?? 'running');
+  const notice = hookNotice(s.hooks ?? 'unknown');
   const heading =
-    notice !== undefined
-      ? `Your settings are saved.\n\n${notice}`
-      : s.calibration === 'scan'
-        ? "✓ You're all set — tuned to this machine."
-        : "✓ You're all set — I've started you on safe defaults. Rerun the aka-setup skill anytime to calibrate from Antigravity's activity.";
+    notice ??
+    (s.calibration === 'scan'
+      ? "✓ You're all set — tuned to this machine."
+      : "✓ You're all set — I've started you on safe defaults. Rerun the aka-setup skill anytime to calibrate from Antigravity's activity.");
 
   // Nothing-surfaced degradation: with no findings in the store the numeric
   // Health/detections/recommendations triple would read as a scan tally over an
@@ -670,17 +669,20 @@ function renderStatusBar(
   opts: { color?: boolean; hooks?: HookState } = {},
 ): string {
   const u = s.unreviewed;
+  const hooks = opts.hooks ?? 'running';
+  // What stands in for the score while the hooks are not known to run.
+  const unscored = {
+    running: undefined,
+    missing: 'PreToolUse hook left no mark',
+    unknown: 'PreToolUse hook not checked',
+  }[hooks];
   if (opts.color !== true) {
     // Monochrome (transcript footers): severity carried by shade-glyph texture,
     // never hue, since these surfaces print as plain text in the transcript.
     const unreviewed =
       `unreviewed ${SHADE.full}${String(u.critical)} ${SHADE.dark}${String(u.high)} ` +
       `${SHADE.medium}${String(u.medium)} ${SHADE.light}${String(u.low)}`;
-    const health = {
-      running: `health ${String(s.score)}/100`,
-      missing: 'PreToolUse hook left no mark',
-      unknown: 'PreToolUse hook not checked',
-    }[opts.hooks ?? 'running'];
+    const health = unscored ?? `health ${String(s.score)}/100`;
     return `▸▸ AKA   ${health}   ${unreviewed}   ⚑ ${String(s.openFindings)} open findings`;
   }
 
@@ -690,7 +692,10 @@ function renderStatusBar(
   const sep = ` ${paint.dim('│')} `;
   const sq = '■';
   const dot = s.score >= 80 ? paint.ok('●') : s.score >= 50 ? paint.high('●') : paint.critical('●');
-  const score = `${dot} health ${paint.bold(String(s.score))}${paint.dim('/100')}`;
+  const score =
+    unscored === undefined
+      ? `${dot} health ${paint.bold(String(s.score))}${paint.dim('/100')}`
+      : paint.dim(unscored);
   const tally =
     `${paint.dim('unreviewed')} ` +
     `${paint.critical(sq)}${String(u.critical)} ${paint.high(sq)}${String(u.high)} ` +
@@ -704,8 +709,8 @@ function renderStatusBar(
 // an equivalent ANSI-interpreting status surface — same data and look as the
 // read surfaces' status bar, but ANSI is honored here, so open findings show
 // in red. See present.ts's module comment on `paint`.
-export function renderStatusLine(summary: HealthSummary): string {
-  return renderStatusBar(findingStatus(summary), { color: true });
+export function renderStatusLine(summary: HealthSummary, hooks: HookState): string {
+  return renderStatusBar(findingStatus(summary), { color: true, hooks });
 }
 
 // When the hooks are not known to run, the notice takes the place of the gauges and the scan

@@ -117,7 +117,7 @@ mangles the `●` lines).
 node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/intro.js" "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/plugin.json" --session "$ANTIGRAVITY_CONVERSATION_ID"
 ```
 
-If the card ends with "aka-antigravity's PreToolUse hook left no mark for this
+If the card says "aka-antigravity's PreToolUse hook left no mark for this
 command", Antigravity most likely does not run the plugin's hooks. "Could not check
 whether Antigravity runs aka-antigravity's PreToolUse hook in this session" means
 it is not known. The card already says what to check, so relay it and continue with

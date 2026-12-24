@@ -104,16 +104,22 @@ what happened, show the one-liner so they can retry later, and continue the
 wizard normally. The hooks and this setup work without the CLI; the dashboard
 needs it.
 
-**Close the wizard.** The first-run summary already confirmed the saved posture
-and pointed at the aka-dashboard and aka-scan skills. How to close does not depend
-on the CLI offer, whether they installed it, declined, or the install failed.
+**Close the wizard.** When the first-run summary could read the records, it showed
+the posture and pointed at the aka-dashboard and aka-scan skills. How to close does
+not depend on the CLI offer, whether they installed it, declined, or the install
+failed.
+
+Take the first of these that fits. In each, say that the settings are saved
+only if a write on this run printed its `✓ Set all` line:
+`apply-suppressions.js --confirmed`, `onboard.js --floor` or
+`onboard.js --posture`. If none did, say instead that they were not saved.
+
+If the summary said "I couldn't check my records just now", whatever it says
+about the PreToolUse hook, close with: "Your settings are saved. I could not read
+my records just now; run the aka-health skill later."
 
 If the summary said "You're all set", end with one warm close: "That's it — I'm
 watching out for Antigravity going forward."
-
-If it said that the records could not be checked, and nothing about the PreToolUse
-hook, close with: "Your settings are saved. I could not read my records just now; run
-the aka-health skill later."
 
 Otherwise do not say that Antigravity is being watched. Close with: "Your
 settings are saved. I could not confirm that Antigravity runs the aka-antigravity

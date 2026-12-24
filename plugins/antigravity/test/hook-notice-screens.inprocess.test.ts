@@ -160,6 +160,20 @@ it.each([
   expect(out).toContain(MISSING);
 });
 
+it('health says it could not check when the config cannot be loaded', async () => {
+  const home = osHome.dir;
+  osHome.dir = '';
+  try {
+    const out = await run('query', ['health']);
+    expect(out).toContain('AKA could not read your data yet');
+    expect(out).toContain(UNCHECKED);
+    const other = await run('query', ['tokens']);
+    expect(other).not.toContain('aka-antigravity');
+  } finally {
+    osHome.dir = home;
+  }
+});
+
 it('a screen without a health score leaves the notice out when the store is unreadable', async () => {
   writeFileSync(join(osHome.dir, '.aka'), 'a file where the data folder belongs');
   const out = await run('query', ['tokens']);

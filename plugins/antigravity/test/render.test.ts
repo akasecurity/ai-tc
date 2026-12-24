@@ -46,6 +46,7 @@ import {
   renderRecommend,
   renderRecommendedPosture,
   renderStartLight,
+  renderStatusLine,
   runQuery,
   topFindings,
 } from '../src/render.ts';
@@ -483,6 +484,7 @@ describe('renderFirstRun — installed card', () => {
   const populated = (over: Partial<Parameters<typeof renderFirstRun>[0]> = {}): string =>
     renderFirstRun(
       {
+        hooks: 'running',
         calibration: 'scan',
         posture: renderPosture([
           { category: 'secret', action: 'redact' },
@@ -624,6 +626,7 @@ describe('renderFirstRun — installed card', () => {
     // dashboard handoff is withheld (never a fabricated '0 worth a look').
     const out = renderFirstRun(
       {
+        hooks: 'running',
         calibration: 'scan',
         posture: renderPosture([{ category: 'secret', action: 'redact' }]),
         health: 40,
@@ -1155,3 +1158,53 @@ describe('renderFindings — variable name', () => {
     expect(out).toContain(`${name} = AKIA…MPLE`);
   });
 });
+
+describe('renderStatusLine', () => {
+  const summary: HealthSummary = {
+    findings: 0,
+    byAction: { block: 0, redact: 0, warn: 0, allow: 0, log: 0 },
+    bySeverity: { critical: 0, high: 0, medium: 0, low: 0 },
+    coverage: 1,
+  };
+
+  it('prints the score when the hook runs', () => {
+    expect(visible(renderStatusLine(summary, 'running'))).toMatch(/health \d+\/100/);
+  });
+
+  it.each([
+    ['missing', 'PreToolUse hook left no mark'],
+    ['unknown', 'PreToolUse hook not checked'],
+  ] as const)('gives no score while the hook is %s', (hooks, words) => {
+    const out = visible(renderStatusLine(summary, hooks));
+    expect(out).toContain(words);
+    expect(out).not.toContain('/100');
+  });
+});
+
+it('the first-run card gives no score when it is told nothing about the hook', () => {
+  const out = renderFirstRun(
+    { calibration: 'floor', health: 100, findings: 0, recommendations: 0 },
+    readRegisteredSkills(),
+  );
+  expect(out).toContain('Could not check whether Antigravity runs');
+  expect(out).not.toContain("You're all set");
+});
+
+// The status line is coloured; the words are what is asserted.
+function visible(text: string): string {
+  // eslint-disable-next-line no-control-regex -- matching the ANSI CSI escape
+  return text.replace(/\x1b\[[0-9;]*m/g, '');
+}
+
+// The card cannot see whether a settings write succeeded.
+it.each(['missing', 'unknown'] as const)(
+  'the first-run card does not say the settings were saved while the hook is %s',
+  (hooks) => {
+    const out = renderFirstRun(
+      { calibration: 'floor', health: 100, findings: 0, recommendations: 0, hooks },
+      readRegisteredSkills(),
+    );
+    expect(out).not.toContain('settings are saved');
+    expect(out.startsWith('! ')).toBe(true);
+  },
+);

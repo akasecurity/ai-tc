@@ -106,7 +106,8 @@ export function sessionArg(argv: readonly string[]): string | undefined {
 export type HookState = 'running' | 'missing' | 'unknown';
 
 /**
- * Uses up the scanned mark: one mark answers for one screen. A host can keep the
+ * Uses up the scanned mark: one mark answers for one screen, and of two screens
+ * that find it, the one that removes it. A host can keep the
  * session id when a session is resumed, and the hooks can go off in between. The
  * skills run one screen per command; of two in one command, or in commands that run
  * side by side, the later one can get `unknown`.
@@ -128,7 +129,9 @@ export function screenHookState(
       if (!scanned.isFile()) return 'unknown';
       try {
         unlinkSync(mark('scanned'));
-      } catch {
+      } catch (err) {
+        // Gone: another screen removed it first, and it answered for that one.
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return 'unknown';
         // Left in place: it goes stale by itself.
       }
       return Math.abs(Date.now() - scanned.mtimeMs) < FRESH_MS ? 'running' : 'unknown';

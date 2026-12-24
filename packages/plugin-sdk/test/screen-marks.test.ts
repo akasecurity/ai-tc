@@ -1,13 +1,31 @@
+import type * as NodeFs from 'node:fs';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { removeTree } from '../../../test/helpers/remove-tree.ts';
 import { leaveScreenMark, screenCommand, screenHookState, sessionArg } from '../src/index.ts';
 
 const SESSION = '--session "$SESSION_ID"';
+
+// Runs once, between a look at a mark and what follows it: the place where a second
+// screen, started at the same moment, gets in.
+const between = vi.hoisted(() => ({ run: undefined as (() => void) | undefined }));
+vi.mock('node:fs', async (importActual) => {
+  const actual = await importActual<typeof NodeFs>();
+  return {
+    ...actual,
+    statSync: ((...args: Parameters<typeof actual.statSync>) => {
+      const found = actual.statSync(...args);
+      const run = between.run;
+      between.run = undefined;
+      run?.();
+      return found;
+    }) as typeof actual.statSync,
+  };
+});
 
 describe('screenCommand', () => {
   it.each([
@@ -88,6 +106,16 @@ describe('the marks of a session', () => {
     leaveScreenMark(dir, 'one', 's', 'scanned');
     expect(screenHookState(dir, 'one', 's')).toBe('running');
     expect(screenHookState(dir, 'one', 's')).toBe('unknown');
+  });
+
+  it('answer for one of two screens that find the same mark', () => {
+    leaveScreenMark(dir, 'one', 's', 'scanned');
+    let other: string | undefined;
+    between.run = () => {
+      other = screenHookState(dir, 'one', 's');
+    };
+    const first = screenHookState(dir, 'one', 's');
+    expect([other, first]).toEqual(['running', 'unknown']);
   });
 
   it('say nothing certain when the command was seen and not scanned', () => {

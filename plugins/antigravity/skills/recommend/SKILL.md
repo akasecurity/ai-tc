@@ -17,6 +17,10 @@ on the suggested next steps if the user asks, but lead with the output as-is.
 node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/query.js" recommend --session "$ANTIGRAVITY_CONVERSATION_ID"
 ```
 
+PowerShell does not know `${PLUGIN_ROOT:-…}`: write the absolute path of the plugin
+folder there, and `$env:ANTIGRAVITY_CONVERSATION_ID` for
+`$ANTIGRAVITY_CONVERSATION_ID`.
+
 This groups recent findings by category (ranked by severity, then frequency) and
 prints a plain-language next step for each. It is read-only over
 `~/.aka/data/aka.db`.

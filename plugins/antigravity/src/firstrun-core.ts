@@ -67,8 +67,8 @@ function parseNonNegativeFlag(argv: readonly string[], flag: string): number | u
 export interface FirstRunDeps {
   argv: readonly string[];
   gateway: DataGateway;
-  // Whether the plugin's hooks are on in this session. The card gives no health
-  // score and does not call the setup complete unless they are.
+  // Whether the plugin's hooks are on in this session, `unknown` when left out. The
+  // card gives no health score and does not call the setup complete unless they are.
   hooks?: HookState;
   // Per-category posture block for the card. Injected (rather than opening the
   // store here) so the emission seam is unit-testable; readPostureBlock owns its
@@ -146,7 +146,7 @@ export async function runFirstRun(deps: FirstRunDeps): Promise<void> {
 
 // What stands in for the card when the store cannot be read. The hooks are looked
 // up without the store, so their notice still holds.
-export function storeUnavailable(hooks: HookState = 'running'): string {
+export function storeUnavailable(hooks: HookState = 'unknown'): string {
   const notice = hookNotice(hooks);
   return notice === undefined
     ? STORE_UNAVAILABLE_NOTE

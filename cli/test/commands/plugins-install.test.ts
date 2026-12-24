@@ -44,6 +44,9 @@ const spawned = vi.hoisted(() => ({
   // What Codex answers about the plugin's hooks, and which plugin was asked for.
   trust: null as LocalOps.CodexHookTrust | null,
   asked: [] as string[],
+  // What the command has printed so far, and what it had printed when Codex was asked.
+  printed: '',
+  printedWhenAsked: '',
 }));
 
 vi.mock('@akasecurity/local-ops', async (importActual) => {
@@ -61,6 +64,7 @@ vi.mock('@akasecurity/local-ops', async (importActual) => {
     // Never the real one, which would start the developer's own codex.
     codexHookTrust: (ref: string) => {
       spawned.asked.push(ref);
+      spawned.printedWhenAsked = spawned.printed;
       return Promise.resolve(spawned.trust);
     },
   };
@@ -70,10 +74,12 @@ const { runPlugins } = await import('../../src/commands/plugins.ts');
 
 async function captureAsync(fn: () => void | Promise<void>): Promise<string> {
   let out = '';
+  spawned.printed = '';
   const spy = vi
     .spyOn(process.stdout, 'write')
     .mockImplementation((chunk: string | Uint8Array): boolean => {
       out += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+      spawned.printed = out;
       return true;
     });
   try {
@@ -101,6 +107,7 @@ let home: string;
 beforeEach(() => {
   spawned.calls = [];
   spawned.asked = [];
+  spawned.printedWhenAsked = '';
   spawned.trust = null;
   spawned.available = true;
   spawned.apply = () => ({ ok: true, output: '' });
@@ -601,6 +608,15 @@ describe('what is left to do after a Codex install', () => {
         '    Type /hooks in Codex to trust them, or to switch them on.\n',
     );
     expect(out).not.toContain('SessionStart');
+  });
+
+  // Codex can take seconds to answer, and the install is done by then.
+  it('codex: confirms the install before it asks Codex', async () => {
+    const out = await captureAsync(() => runPlugins(['install', 'codex'], NO_HOST_VERSION));
+    expect(spawned.printedWhenAsked).toContain('✓ Installed Codex CLI.\n');
+    expect(spawned.printedWhenAsked).toContain('Run `aka init`');
+    // Only the step itself comes after the answer.
+    expect(out.slice(spawned.printedWhenAsked.length)).toMatch(/^ {2}! Then type \/hooks .*\n$/);
   });
 
   it('codex: gives no step when every hook is trusted already', async () => {

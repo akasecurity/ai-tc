@@ -226,13 +226,13 @@ async function installPlugin(argv: string[], deps: InstallDeps): Promise<void> {
   );
   const { ok, output } = installAgentPlugin(agent.id, 'inherit');
   if (ok) {
-    const trustStep = await hookTrustStep(agent, 'install');
     process.stdout.write(
       `\n✓ Installed ${agent.name}.\n` +
         `  ↻ Restart ${agent.name} to load it.\n` +
-        trustStep +
         `  Run \`aka init\` to scaffold your local store (if you haven't already).\n`,
     );
+    // Last, because Codex can take seconds to answer.
+    process.stdout.write(await hookTrustStep(agent, 'install'));
     return;
   }
   // Asked once more after a failure, so the fallback recipe below, which opens

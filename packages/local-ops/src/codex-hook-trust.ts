@@ -1,5 +1,6 @@
 import type { ChildProcessByStdio } from 'node:child_process';
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import type { Readable, Writable } from 'node:stream';
 
@@ -18,6 +19,15 @@ const OFF = new Set(['untrusted', 'modified']);
 const LIST_ID = 2;
 
 /**
+ * The longest line that is read, in characters. An answer is one line of about
+ * 800 for each hook of every plugin, so this holds some 5,000 hooks.
+ */
+const MAX_LINE = 4 * 1024 * 1024;
+
+/** How long a server that has answered may take to stop before it is killed. */
+const STOP_MS = 500;
+
+/**
  * Ask Codex which hooks of the plugin `ref` (`<plugin>@<marketplace>`) it runs.
  *
  * `codex app-server` answers `hooks/list` over stdin and stdout without a login
@@ -25,7 +35,8 @@ const LIST_ID = 2;
  * a command that is online anyway, never for one that is expected to stay local.
  *
  * Null means unknown: no `codex`, a version without the method, no answer in
- * time, or an answer that does not settle every hook of the plugin. Never throws.
+ * time, or an answer that does not settle every hook that the installed plugin's
+ * hooks file declares. Never throws.
  */
 export async function codexHookTrust(
   ref: string,
@@ -69,30 +80,33 @@ function askHooksList(timeoutMs: number): Promise<unknown> {
       resolve(undefined);
       return;
     }
-    const finish = (result: unknown, signal: NodeJS.Signals = 'SIGTERM'): void => {
+    let answer: unknown;
+    // The end of its input stops the server, also behind the Windows shell, where
+    // the signal reaches only the shell.
+    const stop = (signal: NodeJS.Signals): void => {
       clearTimeout(timer);
       child.kill(signal);
-      // The end of its input stops the server, also behind the Windows shell,
-      // where the signal reaches only the shell. With both pipes gone and the
-      // child released, one that stays anyway does not keep this process alive.
       child.stdin.destroy();
       child.stdout.destroy();
-      child.unref();
-      resolve(result);
     };
-    const timer = setTimeout(() => {
-      finish(undefined, 'SIGKILL');
-    }, timeoutMs);
+    // Does nothing to a server that is gone. With both pipes closed and the child
+    // released, one that stays anyway does not keep this process alive. Runs once:
+    // a refused signal is an `error` event, which leads back here.
+    let finished = false;
+    const finish = (): void => {
+      if (finished) return;
+      finished = true;
+      stop('SIGKILL');
+      child.unref();
+      resolve(answer);
+    };
+    let timer = setTimeout(finish, timeoutMs);
     const send = (message: object): void => {
       child.stdin.write(`${JSON.stringify(message)}\n`);
     };
 
-    child.on('error', () => {
-      finish(undefined);
-    });
-    child.on('close', () => {
-      finish(undefined);
-    });
+    child.on('error', finish);
+    child.on('close', finish);
     // A server that is gone before it reads breaks the pipe; `close` reports it.
     child.stdin.on('error', () => undefined);
 
@@ -107,8 +121,16 @@ function askHooksList(timeoutMs: number): Promise<unknown> {
           send({ method: 'initialized' });
           send({ id: LIST_ID, method: 'hooks/list', params: { cwds: [homedir()] } });
         }
-        if (message?.id === LIST_ID) finish(message.result);
+        if (message?.id === LIST_ID) {
+          answer = message.result;
+          // `close` ends the wait. The command that asked ends soon after, so the
+          // wait is what makes sure that a server which does not stop is killed.
+          stop('SIGTERM');
+          timer = setTimeout(finish, STOP_MS);
+          return;
+        }
       }
+      if (buffered.length > MAX_LINE) finish();
     });
 
     send({
@@ -121,12 +143,15 @@ function askHooksList(timeoutMs: number): Promise<unknown> {
 
 function readTrust(answer: unknown, ref: string): CodexHookTrust | null {
   const trust: CodexHookTrust = { running: [], off: [] };
+  const files = new Set<string>();
   for (const entry of asArray(asObject(answer)?.data)) {
     for (const item of asArray(asObject(entry)?.hooks)) {
       const hook = asObject(item);
       if (hook?.pluginId !== ref) continue;
-      const { eventName, trustStatus, enabled } = hook;
+      const { eventName, trustStatus, enabled, sourcePath } = hook;
       if (typeof eventName !== 'string' || typeof trustStatus !== 'string') return null;
+      if (typeof sourcePath !== 'string') return null;
+      files.add(sourcePath);
       // `preToolUse` here is `PreToolUse` in the plugin's hooks file and in /hooks.
       const name = eventName.charAt(0).toUpperCase() + eventName.slice(1);
       if (OFF.has(trustStatus) || enabled === false) trust.off.push(name);
@@ -134,12 +159,32 @@ function readTrust(answer: unknown, ref: string): CodexHookTrust | null {
       else return null;
     }
   }
-  return trust.running.length + trust.off.length === 0 ? null : trust;
+  const answered = [...trust.running, ...trust.off];
+  if (answered.length === 0) return null;
+  const declared = [...files].flatMap(declaredHooks);
+  return answered.sort().join() === declared.sort().join() ? trust : null;
 }
 
-function parseObject(line: string): Record<string, unknown> | undefined {
+/**
+ * The event name of each handler in a hooks file, once per handler, which is how
+ * Codex lists them. `file` is the one Codex read, so it belongs to the installed
+ * version of the plugin. Empty when it cannot be read.
+ */
+function declaredHooks(file: string): string[] {
+  let text: string;
   try {
-    return asObject(JSON.parse(line));
+    text = readFileSync(file, 'utf8');
+  } catch {
+    return [];
+  }
+  return Object.entries(asObject(parseObject(text)?.hooks) ?? {}).flatMap(([event, groups]) =>
+    asArray(groups).flatMap((group) => asArray(asObject(group)?.hooks).map(() => event)),
+  );
+}
+
+function parseObject(text: string): Record<string, unknown> | undefined {
+  try {
+    return asObject(JSON.parse(text));
   } catch {
     return undefined;
   }

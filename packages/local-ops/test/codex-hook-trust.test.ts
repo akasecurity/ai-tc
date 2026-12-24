@@ -1,5 +1,12 @@
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { ChildProcess, execFileSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -29,13 +36,16 @@ if (mode === 'holder') {
   const { pid } = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8_000)'], { stdio: 'inherit' });
   writeFileSync(join(__dirname, 'holder'), String(pid));
 }
-if (mode === 'stubborn') process.on('SIGTERM', () => {});
+const stays = mode === 'stubborn' || mode === 'answer-and-stay';
+if (stays) process.on('SIGTERM', () => {});
 const seen = [];
 require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
   const m = JSON.parse(line);
   seen.push(m.method);
   writeFileSync(join(__dirname, 'seen.json'), JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, seen }));
   if (mode === 'silent' || mode === 'stubborn' || mode === 'holder') return;
+  // One line without an end, longer than any real answer, and then nothing more.
+  if (mode === 'endless') { process.stdout.write('x'.repeat(5 * 1024 * 1024)); return; }
   if (mode === 'garbage') { process.stdout.write('not json\\n'); return; }
   if (m.method === 'initialize') process.stdout.write(JSON.stringify({ id: m.id, result: {} }) + '\\n');
   if (m.method === 'hooks/list') {
@@ -44,9 +54,9 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
     // Two writes, so one answer arrives split across chunks.
     process.stdout.write(text.slice(0, 40), () => setTimeout(() => process.stdout.write(text.slice(40)), 20));
   }
-}).on('close', () => { if (mode !== 'stubborn') process.exit(0); });
+}).on('close', () => { if (!stays) process.exit(0); });
 // Ends by itself in the end, so a failed case leaves nothing behind.
-if (mode === 'stubborn') setTimeout(() => {}, 30_000);
+if (stays) setTimeout(() => {}, 30_000);
 `;
 
 const REF = 'aka-codex@akasecurity';
@@ -69,15 +79,40 @@ let dir: string;
 let bin: string;
 let home: string;
 
-function serve(hooks: unknown, mode = 'answer'): void {
+function serve(hooks: object[] | string, mode = 'answer'): void {
   writeFileSync(join(bin, 'mode'), mode);
+  // Codex names the hooks file of the installed plugin with each hook.
+  const sourcePath = join(dir, 'hooks.json');
+  const listed = typeof hooks === 'string' ? hooks : hooks.map((h) => ({ sourcePath, ...h }));
   writeFileSync(
     join(bin, 'answer.json'),
-    JSON.stringify({ id: 'ID', result: { data: [{ cwd: '/w', hooks }] } }),
+    JSON.stringify({ id: 'ID', result: { data: [{ cwd: '/w', hooks: listed }] } }),
   );
 }
 
+/** The hooks file of the installed plugin: how many handlers it has for each event. */
+function declare(handlers: Record<string, number>): void {
+  const hooks = Object.fromEntries(
+    Object.entries(handlers).map(([event, count]) => [
+      event,
+      Array.from({ length: count }, () => ({ hooks: [{ type: 'command', command: 'node x.js' }] })),
+    ]),
+  );
+  writeFileSync(join(dir, 'hooks.json'), JSON.stringify({ hooks }));
+}
+
 const seenByServer = (): Seen => JSON.parse(readFileSync(join(bin, 'seen.json'), 'utf8')) as Seen;
+
+/** What a command that asks and then ends prints. */
+function askInOwnProcess(timeoutMs: number): string {
+  const module = pathToFileURL(join(import.meta.dirname, '../src/codex-hook-trust.ts')).href;
+  const script = `import { codexHookTrust } from ${JSON.stringify(module)};
+    console.log(JSON.stringify(await codexHookTrust(${JSON.stringify(REF)}, ${String(timeoutMs)})));`;
+  return execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+}
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'aka-codex-trust-'));
@@ -105,6 +140,7 @@ afterEach(() => {
 
 describe('codexHookTrust', () => {
   it('splits the hooks of the plugin into running and off', async () => {
+    declare({ SessionStart: 1, UserPromptSubmit: 1, PreToolUse: 1, PostToolUse: 1, Stop: 1 });
     serve([
       hook('sessionStart', 'trusted'),
       hook('stop', 'managed'),
@@ -125,6 +161,7 @@ describe('codexHookTrust', () => {
   });
 
   it('leaves out hooks of other plugins and of the user', async () => {
+    declare({ PreToolUse: 1 });
     serve([
       hook('preToolUse', 'trusted'),
       hook('preToolUse', 'untrusted', { pluginId: 'aka-codex@elsewhere' }),
@@ -134,14 +171,62 @@ describe('codexHookTrust', () => {
     expect(await codexHookTrust(REF)).toEqual({ running: ['PreToolUse'], off: [] });
   });
 
+  it('is unknown when the answer lacks a hook of the installed plugin', async () => {
+    declare({ PreToolUse: 1, Stop: 1 });
+    serve([hook('stop', 'trusted')]);
+    expect(await codexHookTrust(REF)).toBeNull();
+  });
+
+  it('counts each handler of an event', async () => {
+    declare({ PreToolUse: 2 });
+    serve([hook('preToolUse', 'trusted')]);
+    expect(await codexHookTrust(REF)).toBeNull();
+
+    serve([hook('preToolUse', 'trusted'), hook('preToolUse', 'trusted')]);
+    expect(await codexHookTrust(REF)).toEqual({ running: ['PreToolUse', 'PreToolUse'], off: [] });
+  });
+
+  it.each([
+    ['is missing', undefined],
+    ['is not JSON', '{'],
+    ['has another shape', '{"hooks":{"Stop":[null,{"hooks":"x"}]}}'],
+  ])('is unknown when the hooks file of the plugin %s', async (_name, text) => {
+    if (text !== undefined) writeFileSync(join(dir, 'hooks.json'), text);
+    serve([hook('stop', 'trusted')]);
+    expect(await codexHookTrust(REF)).toBeNull();
+  });
+
+  it('reads an answer with the hooks of very many plugins', async () => {
+    declare({ Stop: 1 });
+    const other = hook('stop', 'trusted', { pluginId: 'other@m', command: 'x'.repeat(1_000) });
+    serve([...Array.from({ length: 2_000 }, () => other), hook('stop', 'trusted')]);
+    expect(statSync(join(bin, 'answer.json')).size).toBeGreaterThan(2_000_000);
+    expect(await codexHookTrust(REF)).toEqual({ running: ['Stop'], off: [] });
+  });
+
+  it('gives up on a line without an end before the time is over', async () => {
+    declare({ Stop: 1 });
+    serve([hook('stop', 'trusted')], 'endless');
+    // Far beyond the limit of this case, so only the length can end the wait.
+    expect(await codexHookTrust(REF, 600_000)).toBeNull();
+    expect(seenByServer().seen).toEqual(['initialize']);
+  });
+
   // Every row is an answer that says nothing certain about the plugin, so the
   // caller has to hear "unknown" rather than "all hooks run".
-  it.each([
+  it.each<[string, object[] | string, Record<string, number>?]>([
     ['no hook of the plugin', [hook('stop', 'trusted', { pluginId: 'other@m' })]],
-    ['a trust status it does not know', [hook('stop', 'trusted'), hook('preToolUse', 'expired')]],
+    [
+      'a trust status it does not know',
+      [hook('stop', 'trusted'), hook('preToolUse', 'expired')],
+      { Stop: 1, PreToolUse: 1 },
+    ],
     ['a hook without a status', [{ pluginId: REF, eventName: 'stop', enabled: true }]],
+    ['a hook without its hooks file', [hook('stop', 'trusted', { sourcePath: null })]],
     ['a list that is not one', 'none'],
-  ])('is unknown for %s', async (_name, hooks) => {
+  ])('is unknown for %s', async (_name, hooks, handlers = { Stop: 1 }) => {
+    // What the answer lists, so that a missing hook is not the reason.
+    declare(handlers);
     serve(hooks);
     expect(await codexHookTrust(REF)).toBeNull();
   });
@@ -174,20 +259,43 @@ describe('codexHookTrust', () => {
     }, 5_000);
   });
 
+  // Run as a command of its own, because what has to be gone is the server after
+  // that command has ended. On Windows the signal reaches only the shell.
+  it.skipIf(SHIM_NEEDS_SHELL)('ends a server that answers and then does not stop', async () => {
+    declare({ Stop: 1 });
+    serve([hook('stop', 'trusted')], 'answer-and-stay');
+    expect(askInOwnProcess(10_000)).toBe('{"running":["Stop"],"off":[]}\n');
+    const { pid, seen } = seenByServer();
+    expect(seen).toContain('hooks/list');
+    await vi.waitFor(() => {
+      expect(() => process.kill(pid, 0)).toThrow('ESRCH');
+    }, 5_000);
+  });
+
   // On Windows the shell in between makes the process tree a different one.
   it.skipIf(SHIM_NEEDS_SHELL)('lets the command end while something still holds the pipe', () => {
     serve([hook('stop', 'trusted')], 'holder');
-    const module = pathToFileURL(join(import.meta.dirname, '../src/codex-hook-trust.ts')).href;
-    const script = `import { codexHookTrust } from ${JSON.stringify(module)};
-      console.log(JSON.stringify(await codexHookTrust(${JSON.stringify(REF)}, 1_000)));`;
-    const printed = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
-    expect(printed).toBe('null\n');
+    expect(askInOwnProcess(1_000)).toBe('null\n');
     // Throws if the holder is gone, which would mean the command waited for it.
     const holder = Number(readFileSync(join(bin, 'holder'), 'utf8'));
     expect(process.kill(holder, 'SIGKILL')).toBe(true);
+  });
+
+  // Node reports a refused signal as an `error` event, from inside `kill()`.
+  it('keeps the answer when the system refuses to signal the server', async () => {
+    declare({ Stop: 1 });
+    serve([hook('stop', 'trusted')]);
+    const kill = vi.spyOn(ChildProcess.prototype, 'kill').mockImplementation(function (
+      this: ChildProcess,
+    ) {
+      this.emit('error', new Error('kill EPERM'));
+      return false;
+    });
+    try {
+      expect(await codexHookTrust(REF)).toEqual({ running: ['Stop'], off: [] });
+    } finally {
+      kill.mockRestore();
+    }
   });
 
   it('is unknown, and does not throw, when the server cannot be started', async () => {

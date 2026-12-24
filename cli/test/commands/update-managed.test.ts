@@ -83,6 +83,7 @@ vi.mock('@akasecurity/local-ops', async (importActual) => {
 const { managedUpdateRefusal } = await import('@akasecurity/local-ops');
 const { runUpdate } = await import('../../src/commands/update.ts');
 const { runCheckUpdates } = await import('../../src/commands/check-updates.ts');
+const { runStatus } = await import('../../src/commands/attach.ts');
 
 const cliRow = (over: Partial<ComponentStatus> = {}): ComponentStatus => ({
   id: 'cli',
@@ -396,5 +397,36 @@ describe('aka update — what is left to do afterwards', () => {
     expect(out).toContain('✗ Codex CLI update failed.');
     expect(out).not.toContain('Restart');
     expect(out).not.toContain('/hooks');
+  });
+});
+
+// `codex app-server` opens connections of its own, so a command that only reports
+// never starts it.
+describe('commands that only report do not ask Codex about its hooks', () => {
+  it('aka status', async () => {
+    const { out } = await capture(() =>
+      runStatus([], { base: home, managedSettings: null, codexHome: join(home, 'codex') }),
+    );
+    expect(out).toContain('AKA: standalone');
+    expect(seams.asked).toEqual([]);
+  });
+
+  it('aka check-updates', async () => {
+    seams.report = {
+      statuses: [
+        cliRow(),
+        cliRow({
+          id: 'codex',
+          name: 'Codex CLI',
+          kind: 'plugin',
+          latest: '0.9.14',
+          updateAvailable: true,
+        }),
+      ],
+      availablePlugins: [],
+    };
+    const { out } = await checkUpdates();
+    expect(out).toContain('1 update(s) available');
+    expect(seams.asked).toEqual([]);
   });
 });

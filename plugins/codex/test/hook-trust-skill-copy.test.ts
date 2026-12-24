@@ -42,6 +42,16 @@ describe('skills that report on hooks pass the Codex session id', () => {
     }
   });
 
+  // Codex turns every hook of the plugin off after an update, not only a changed one.
+  it('the notice and the setup skill say that an update can turn the hooks off', () => {
+    expect(hookNotice('missing')?.replace(/\s+/g, ' ')).toContain(
+      'Codex keeps hooks off until you trust them, and an update of the plugin can turn them off again.',
+    );
+    expect(skill('setup').replace(/\s+/g, ' ')).toContain(
+      'the user has most likely not trusted the hooks yet, or an update turned them off again.',
+    );
+  });
+
   it('setup summary', () => {
     expect(skill('setup')).toContain(
       'node "${PLUGIN_ROOT}/scripts/firstrun.js" --surfaced <count> --live-keys <count> --session "${CODEX_SESSION_ID}"',

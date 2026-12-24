@@ -63,9 +63,14 @@ const resolver = createPolicyResolver({
   customKeywords: [],
   fetchedAt: '',
 });
+// Only the rules with another action than 'log' are listed: bundledActionFor
+// (src/mod/engine-entry.ts) answers 'log' for a rule that is not.
 const actions = {};
 for (const p of packs) {
-  for (const r of p.rules) actions[r.id] = resolver.actionFor(r.id, r.category);
+  for (const r of p.rules) {
+    const action = resolver.actionFor(r.id, r.category);
+    if (action !== 'log') actions[r.id] = action;
+  }
 }
 
 // Phase 1 validates every bundled rule with the real Rule schema, but the mod

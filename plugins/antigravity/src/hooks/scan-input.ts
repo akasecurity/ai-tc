@@ -86,7 +86,7 @@ async function closeInTime(
  * When the loop over a call's texts starts no new capture, for a loop that starts
  * at `startedAt`, both in milliseconds since the process started. It is the scan
  * deadline, but a hook that took most of that time to load still gets up to a second,
- * so an ordinary edit is not refused as too large on a busy machine. A single large
+ * so an ordinary edit is not refused on a busy machine. A single large
  * text keeps the scan deadline as its own bound.
  */
 export function loopDeadlineAt(startedAt: number): number {
@@ -170,7 +170,8 @@ export async function scanCall(
       deadline,
     );
     gaveUp = outcome.gaveUp;
-    return decidePreToolUse(call.name, outcome.scanned, outcome.unscanned);
+    const chars = call.texts.reduce((sum, { value }) => sum + value.length, 0);
+    return decidePreToolUse(call.name, outcome.scanned, { count: outcome.unscanned, chars });
   } finally {
     if (!gaveUp) await closeInTime(runtime, deadline);
   }

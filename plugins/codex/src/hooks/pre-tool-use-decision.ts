@@ -8,10 +8,16 @@
 // against developers.openai.com/codex/hooks). Only SCANNABLE_FIELDS differs,
 // because Codex's built-in tool names/arguments differ from Claude Code's.
 import type { BlockedDetectionRef, CaptureResult } from '@akasecurity/plugin-sdk';
+import { LARGE_INPUT_THRESHOLD_CHARS } from '@akasecurity/plugin-sdk';
 import { mcpInputFields } from '@akasecurity/plugin-sdk/mcp-input';
 import { pointerTokenScanner } from '@akasecurity/schema';
 
-import { blockMessage, exceptionPointer, tooLargeToScanMessage } from '../exception-guidance.ts';
+import {
+  blockMessage,
+  exceptionPointer,
+  outOfTimeMessage,
+  tooLargeToScanMessage,
+} from '../exception-guidance.ts';
 
 // Which tool_input fields carry user-authored text worth scanning, and whether
 // that text EXECUTES — see the Claude Code sibling module for the full
@@ -159,12 +165,23 @@ export type PreToolUseOutput =
     }
   | { systemMessage: string };
 
+// Why a call with unscanned texts is refused: for its size when its texts together
+// reach the length at which a single one counts as large, else for the time.
+function unscannedMessage(subject: string, chars: number): string {
+  return chars >= LARGE_INPUT_THRESHOLD_CHARS
+    ? tooLargeToScanMessage(subject)
+    : outOfTimeMessage(subject);
+}
+
 export function decidePreToolUse(
   toolName: string,
   toolInput: Record<string, unknown>,
   scanned: readonly ScannedField[],
-  /** Fields the time ran out for (scan-input.ts). */
-  unscanned = 0,
+  /**
+   * How many fields the time ran out for (scan-input.ts), and the length of all the
+   * scannable texts of the call together.
+   */
+  unscanned: { count: number; chars: number } = { count: 0, chars: 0 },
 ): PreToolUseOutput | null {
   const blockedRules = new Set<string>();
   const warnedRules = new Set<string>();
@@ -255,12 +272,12 @@ export function decidePreToolUse(
 
   // After the findings, which say more, and before anything that lets the call
   // run: part of it was never looked at.
-  if (unscanned > 0) {
+  if (unscanned.count > 0) {
     return {
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
         permissionDecision: 'deny',
-        permissionDecisionReason: tooLargeToScanMessage(`${toolName} call`),
+        permissionDecisionReason: unscannedMessage(`${toolName} call`, unscanned.chars),
       },
     };
   }

@@ -151,7 +151,10 @@ async function main(): Promise<void> {
     await runtime.close();
   }
 
-  const output = decidePreToolUse(toolName, toolInput, outcome.scanned, outcome.unscanned);
+  const output = decidePreToolUse(toolName, toolInput, outcome.scanned, {
+    count: outcome.unscanned,
+    chars: outcome.chars,
+  });
   // A refused command never runs, so it would leave its mark for a later one.
   const refused =
     output !== null &&

@@ -29,9 +29,15 @@
 // no inline notice in the Antigravity session (see skills/setup/SKILL.md,
 // "Known limitations").
 import type { BlockedDetectionRef, CaptureResult } from '@akasecurity/plugin-sdk';
+import { LARGE_INPUT_THRESHOLD_CHARS } from '@akasecurity/plugin-sdk';
 import { pointerTokenScanner } from '@akasecurity/schema';
 
-import { blockMessage, exceptionPointer, tooLargeToScanMessage } from '../exception-guidance.ts';
+import {
+  blockMessage,
+  exceptionPointer,
+  outOfTimeMessage,
+  tooLargeToScanMessage,
+} from '../exception-guidance.ts';
 
 // Which tool args carry user-authored text worth scanning, and whether that
 // text EXECUTES. `executable` no longer changes whether a redact escalates
@@ -160,11 +166,22 @@ export function decideInputPointerDeny(
   return { decision: 'deny', reason: denyPointerMessage(toolName) };
 }
 
+// Why a call with unscanned texts is refused: for its size when its texts together
+// reach the length at which a single one counts as large, else for the time.
+function unscannedMessage(subject: string, chars: number): string {
+  return chars >= LARGE_INPUT_THRESHOLD_CHARS
+    ? tooLargeToScanMessage(subject)
+    : outOfTimeMessage(subject);
+}
+
 export function decidePreToolUse(
   toolName: string,
   scanned: readonly ScannedField[],
-  /** Texts the time ran out for (scan-input.ts). */
-  unscanned = 0,
+  /**
+   * How many texts the time ran out for (scan-input.ts), and the length of all the
+   * scannable texts of the call together.
+   */
+  unscanned: { count: number; chars: number } = { count: 0, chars: 0 },
 ): PreToolUseOutput {
   // A field whose bounded scan did not finish denies the whole call, ahead of
   // every other outcome. It is a `block` with no findings, so the loop below
@@ -204,8 +221,8 @@ export function decidePreToolUse(
 
   if (blockedRules.size === 0) {
     // After the findings, which say more: part of the call was never looked at.
-    return unscanned > 0
-      ? { decision: 'deny', reason: tooLargeToScanMessage(`${toolName} call`) }
+    return unscanned.count > 0
+      ? { decision: 'deny', reason: unscannedMessage(`${toolName} call`, unscanned.chars) }
       : ALLOW;
   }
 

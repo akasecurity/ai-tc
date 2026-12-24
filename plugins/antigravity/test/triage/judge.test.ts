@@ -21,10 +21,15 @@ import {
   cleanupConversation,
   judgeEnv,
   parseVerdict,
-  runJudge,
+  runJudge as runJudgeWithWarnings,
   toJudgePayload,
 } from '../../src/triage/judge.ts';
 import { errorFrom, expectNoEchoOf } from '../helpers/no-echo.ts';
+
+// Most cases fake a run that saves no conversation, which the judge reports. The
+// report goes nowhere unless a case passes its own `warn`.
+const runJudge: typeof runJudgeWithWarnings = (hits, deps) =>
+  runJudgeWithWarnings(hits, { warn: () => undefined, ...deps });
 
 const VERDICT_FENCE = [
   '```json',
@@ -1036,17 +1041,20 @@ describe('runJudge', () => {
     chmodSync(probeLocked, 0o700);
     rmSync(scratch, { recursive: true, force: true });
 
-    // A brain root the judge cannot unlink from: the conversation subdir
-    // survives the cleanup, so rmSync throws a real EACCES from a real syscall.
+    // The run saves its prompt in a conversation folder that nothing can be
+    // unlinked from, so rmSync throws a real EACCES from a real syscall. The
+    // folder appears during the run and holds the prompt, because cleanup looks
+    // at no other conversation when the run reported no id.
     const home = tempHome();
-    seedConversation(home, 'conv-judge');
-    const brain = join(home, '.gemini', 'antigravity', 'brain');
-    const conversation = join(brain, 'conv-judge');
-    chmodSync(brain, 0o500);
-
+    const warnings: string[] = [];
+    let conversation = '';
     const threw = errorFrom(() =>
       runJudge([hit], {
-        spawn: () => {
+        warn: (message) => warnings.push(message),
+        spawn: (_argv, _env, stdin) => {
+          conversation = seedConversation(home, 'conv-judge');
+          writeFileSync(join(conversation, 'transcript.jsonl'), stdin);
+          chmodSync(conversation, 0o500);
           throw Object.assign(new Error(`Command failed: agy ... ${hit.rawMatch}`), {
             status: 7,
           });
@@ -1062,11 +1070,15 @@ describe('runJudge', () => {
       expect(threw).toBeDefined();
       expect(threw?.message).toBe('agy judge subprocess failed (exit 7)');
       expectNoEchoOf(threw?.message, hit.rawMatch);
-      // The positive control: the conversation survived, so the cleanup really
+      // The positive control: the transcript survived, so the cleanup really
       // did fail rather than this passing against a removal that quietly worked.
-      expect(existsSync(conversation)).toBe(true);
+      expect(readFileSync(join(conversation, 'transcript.jsonl'), 'utf8')).toContain(hit.rawMatch);
+      // ...and the user is told, without the value that is still in there.
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain('AKA could not delete the conversation');
+      expectNoEchoOf(warnings[0], hit.rawMatch);
     } finally {
-      chmodSync(brain, 0o700);
+      chmodSync(conversation, 0o700);
       rmSync(home, { recursive: true, force: true });
     }
   });

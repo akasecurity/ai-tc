@@ -4,7 +4,8 @@ declare module 'aka:parsed-packs' {
 
   export const PARSED_DATA: {
     packs: readonly { packId: string; rules: Rule[] }[];
-    // The action a fresh install enforces for each bundled rule id.
+    // The action a fresh install enforces for each bundled rule id, left out when
+    // it is 'log'.
     actions: Readonly<Record<string, ActionTaken>>;
     // The source of the vault pointer pattern, from @akasecurity/schema.
     pointerPattern: string;

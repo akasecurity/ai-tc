@@ -299,5 +299,621 @@
     "label": "KNOWN GAP: bare code identifier on the right still matches; the pattern cannot tell it from a short literal",
     "text": "password = creds",
     "shouldMatch": true
+  },
+  {
+    "label": "KNOWN GAP: bare constant as a default parameter still matches; the pattern cannot tell it from a password",
+    "text": "const row = (what: string, token = SEAT, k = key()) => k",
+    "shouldMatch": true
+  },
+  {
+    "label": "code: optional chaining, spaced",
+    "text": "const token = reply?.access_token;",
+    "shouldMatch": false
+  },
+  {
+    "label": "code: optional chaining, no spaces",
+    "text": "token=reply?.access_token",
+    "shouldMatch": false
+  },
+  {
+    "label": "code: regular expression literal",
+    "text": "const secret = /token|passw|credential/i",
+    "shouldMatch": false
+  },
+  {
+    "label": "KNOWN GAP: prose word after a key and its equals sign still matches; the pattern cannot tell it from a password",
+    "text": "the token= windows are served redacted",
+    "shouldMatch": true
+  },
+  {
+    "label": "KNOWN GAP: prose word and a colon after a key still match; the pattern cannot tell them from a password",
+    "text": "every password= value: hidden",
+    "shouldMatch": true
+  },
+  {
+    "label": "placeholder: three dots",
+    "text": "client_secret, GOOGLE_API_KEY, password=..., and others",
+    "shouldMatch": false
+  },
+  {
+    "label": "test count, spaced",
+    "text": "pass = 3616, 0 fail, 2 skipped",
+    "shouldMatch": false
+  },
+  {
+    "label": "test count, no spaces",
+    "text": "pass=23011 fail=0 skip=3",
+    "shouldMatch": false
+  },
+  {
+    "label": "KNOWN GAP: test count out of a total still matches when no other count follows it",
+    "text": "pass=60/60 ",
+    "shouldMatch": true
+  },
+  {
+    "label": "short numeric token in a public page URL",
+    "text": "https://boards.example.com/embed/job_app?for=acme&token=4012345",
+    "shouldMatch": false
+  },
+  {
+    "label": "spaced bare value with a digit is a value",
+    "text": "password = hunter22",
+    "shouldMatch": true
+  },
+  {
+    "label": "spaced bare value with a hyphen is a value",
+    "text": "password = correct-horse",
+    "shouldMatch": true
+  },
+  {
+    "label": "spaced bare value with punctuation is a value",
+    "text": "password = Sunshine!",
+    "shouldMatch": true
+  },
+  {
+    "label": "long run of letters is a value even when spaced",
+    "text": "api_token = qwmzkfhtrbvnxpljdgscyuaeoiwq",
+    "shouldMatch": true
+  },
+  {
+    "label": "plain word with no spaces is a value",
+    "text": "DB_PASSWORD=sunshine",
+    "shouldMatch": true
+  },
+  {
+    "label": "quoted plain word is a value",
+    "text": "password = \"sunshine\"",
+    "shouldMatch": true
+  },
+  {
+    "label": "numeric password is a value",
+    "text": "DB_PASSWORD=48151623",
+    "shouldMatch": true
+  },
+  {
+    "label": "numeric value of a prefixed PASS key is a value",
+    "text": "DB_PASS=48151623",
+    "shouldMatch": true
+  },
+  {
+    "label": "long numeric token is a value",
+    "text": "ACCESS_TOKEN=4815162342108",
+    "shouldMatch": true
+  },
+  {
+    "label": "digits followed by letters are a value",
+    "text": "TOKEN=4815162x",
+    "shouldMatch": true
+  },
+  {
+    "label": "base64 value that starts with a slash is a value",
+    "text": "secret = /q8Zt3LmPw0RbYx7K",
+    "shouldMatch": true
+  },
+  {
+    "label": "counts in a row, no spaces",
+    "text": "let tot=0,pass=0,read=0;",
+    "shouldMatch": false
+  },
+  {
+    "label": "token that starts with a numeric id and a pipe is a value",
+    "text": "deploy --token=12|x7KdP2mQ9vRt4LwZ8nBs6HcY1jFg3TaE5uXo0iWq",
+    "shouldMatch": true
+  },
+  {
+    "label": "token that starts with a numeric id and a colon is a value",
+    "text": "BOT_TOKEN=12345678:x7KdP2mQ9vRt4LwZ8nBs6HcY1jFg3TaE5uXo0iWq",
+    "shouldMatch": true
+  },
+  {
+    "label": "token that starts with digits and a dot is a value",
+    "text": "TOKEN=1234.x7KdP2mQ9vRt4LwZ8nBs6HcY1jFg3TaE5uXo0iWq",
+    "shouldMatch": true
+  },
+  {
+    "label": "bare pass value that starts with a year is a value",
+    "text": "PASS=2024!Summer",
+    "shouldMatch": true
+  },
+  {
+    "label": "token that starts with digits and a comma is a value",
+    "text": "TOKEN=1234,x7KdP2mQ9vRt4LwZ8nBs6HcY1jFg3TaE5uXo0iWq",
+    "shouldMatch": true
+  },
+  {
+    "label": "spaced value with a question mark inside is a value",
+    "text": "password = Summer?2024",
+    "shouldMatch": true
+  },
+  {
+    "label": "spaced value with a comma inside is a value",
+    "text": "password = Summer,2024xx",
+    "shouldMatch": true
+  },
+  {
+    "label": "spaced value with a colon inside is a value",
+    "text": "secret = abcdef:x7KdP2mQ9vRt4LwZ8nBs6HcY1jFg3TaE5uXo0iWq",
+    "shouldMatch": true
+  },
+  {
+    "label": "spaced value with an accented letter is a value",
+    "text": "password = pässw0rd99x",
+    "shouldMatch": true
+  },
+  {
+    "label": "question mark and dot inside a value are not optional chaining",
+    "text": "DB_PASSWORD=Tr0ub4dor?.3xyz",
+    "shouldMatch": true
+  },
+  {
+    "label": "quoted value with a question mark and dot is a value",
+    "text": "password=\"kQ9?.vX2!mm\"",
+    "shouldMatch": true
+  },
+  {
+    "label": "value that begins with three dots is a value",
+    "text": "password=...x7KdP2mQ9vRt4LwZ8nBs6HcY1jFg3TaE5uXo0iWq",
+    "shouldMatch": true
+  },
+  {
+    "label": "spaced value with a slash and a dollar sign is a value",
+    "text": "secret = /aB3$dEf9012",
+    "shouldMatch": true
+  },
+  {
+    "label": "digits, a comma and a padded value are a value",
+    "text": "TOKEN=1234,abc=K9xQ2",
+    "shouldMatch": true
+  },
+  {
+    "label": "two question marks inside a value are not optional chaining",
+    "text": "DB_PASSWORD=kQ9?.vX2?9mm",
+    "shouldMatch": true
+  },
+  {
+    "label": "three dots and punctuation before a value are a value",
+    "text": "password=...!x7KdP2mQ9vRt4LwZ8nBs",
+    "shouldMatch": true
+  },
+  {
+    "label": "unspaced value between slashes is a value",
+    "text": "secret=/aB3$dEf9012/",
+    "shouldMatch": true
+  },
+  {
+    "label": "spaced value between slashes with no pattern character is a value",
+    "text": "secret = /qT7vKp2LmZ/",
+    "shouldMatch": true
+  },
+  {
+    "label": "numeric value of a bare PASS key is a value",
+    "text": "PASS=48151623",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 5,
+        "end": 13
+      }
+    ],
+    "expectedVariableName": "PASS"
+  },
+  {
+    "label": "numeric value of a hyphenated PASS key is a value",
+    "text": "MY-PASS=48151623",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 8,
+        "end": 16
+      }
+    ],
+    "expectedVariableName": "MY-PASS"
+  },
+  {
+    "label": "numeric value of a dotted PASS key is a value",
+    "text": "MY.PASS=48151623",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 8,
+        "end": 16
+      }
+    ],
+    "expectedVariableName": "PASS"
+  },
+  {
+    "label": "short numeric token is a value",
+    "text": "ACCESS_TOKEN=12345678",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 13,
+        "end": 21
+      }
+    ],
+    "expectedVariableName": "ACCESS_TOKEN"
+  },
+  {
+    "label": "exported numeric token, spaced, is a value",
+    "text": "export ACCESS_TOKEN = 12345678",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 22,
+        "end": 30
+      }
+    ],
+    "expectedVariableName": "ACCESS_TOKEN"
+  },
+  {
+    "label": "numeric value before a key that only starts like a count is a value",
+    "text": "PASS=48151623 FAILOVER=1",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 5,
+        "end": 13
+      }
+    ],
+    "expectedVariableName": "PASS"
+  },
+  {
+    "label": "numeric value before the word failed is a value",
+    "text": "PASS=48151623 failed twice",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 5,
+        "end": 13
+      }
+    ],
+    "expectedVariableName": "PASS"
+  },
+  {
+    "label": "numeric value before another numeric setting is a value",
+    "text": "PASS=48151623,PORT=5432",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 5,
+        "end": 23
+      }
+    ],
+    "expectedVariableName": "PASS"
+  },
+  {
+    "label": "numeric token in a form body is a value",
+    "text": "user=ada&token=48151623",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 15,
+        "end": 23
+      }
+    ],
+    "expectedVariableName": null
+  },
+  {
+    "label": "numeric token in a form body after a URL is a value",
+    "text": "{\"url\":\"https://x.example/login\",\"body\":\"user=ada&token=48151623\"}",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 56,
+        "end": 64
+      }
+    ],
+    "expectedVariableName": null
+  },
+  {
+    "label": "numeric token in a form body after a plain URL field is a value",
+    "text": "redirect_uri=https://app.example/cb&token=48151623",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 42,
+        "end": 50
+      }
+    ],
+    "expectedVariableName": null
+  },
+  {
+    "label": "numeric token in a URL fragment is a value",
+    "text": "https://app.example/cb#state=ab&token=48151623",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 38,
+        "end": 46
+      }
+    ],
+    "expectedVariableName": null
+  },
+  {
+    "label": "numeric token after a URL path longer than 200 characters is still reported",
+    "text": "https://x.example/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/?token=48151623",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 235,
+        "end": 243
+      }
+    ],
+    "expectedVariableName": null
+  },
+  {
+    "label": "shell password on the line after a path ending in var is a value",
+    "text": "cd /var\nDB_PASSWORD=correcthorse; export DB_PASSWORD",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 20,
+        "end": 32
+      }
+    ],
+    "expectedVariableName": "DB_PASSWORD"
+  },
+  {
+    "label": "shell password after an assignment of a path ending in var is a value",
+    "text": "export TMPDIR=/var DB_PASSWORD=sunshine; ./run",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 31,
+        "end": 39
+      }
+    ],
+    "expectedVariableName": "DB_PASSWORD"
+  },
+  {
+    "label": "shell password after an assignment of the word var is a value",
+    "text": "export TYPE=var DB_PASSWORD=sunshine; ./run",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 28,
+        "end": 36
+      }
+    ],
+    "expectedVariableName": "DB_PASSWORD"
+  },
+  {
+    "label": "shell password on the line after the word var is a value",
+    "text": "read -r var\nDB_PASSWORD=correcthorse;",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 24,
+        "end": 36
+      }
+    ],
+    "expectedVariableName": "DB_PASSWORD"
+  },
+  {
+    "label": "short numeric token in a URL with a long signature after it is a value",
+    "text": "https://app.example/verify?token=4012345&signature=x7KdP2mQ9vRt4LwZ8nBs6HcY1jFg3TaE",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 33,
+        "end": 83
+      }
+    ],
+    "expectedVariableName": null
+  },
+  {
+    "label": "short numeric token in a URL with a long fragment value after it is a value",
+    "text": "https://app.example/verify?token=4012345#signature=x7KdP2mQ9vRt4LwZ8nBs6HcY1jFg3TaE",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 33,
+        "end": 83
+      }
+    ],
+    "expectedVariableName": null
+  },
+  {
+    "label": "short number after a bare PASS key with a long signature in the same row is a value",
+    "text": "PASS=042,sig=7Tz9kLmPq3vRt4LwZ8nBs6Hc",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 5,
+        "end": 37
+      }
+    ],
+    "expectedVariableName": "PASS"
+  },
+  {
+    "label": "number before a fail count with a long signature in the same row is a value",
+    "text": "PASS=042,fail=0,sig=x7KdP2mQ9vRt4LwZ8nBs6HcY1jFg3TaE",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 5,
+        "end": 52
+      }
+    ],
+    "expectedVariableName": "PASS"
+  },
+  {
+    "label": "numeric token in a URL before a parameter of under 20 characters",
+    "text": "https://app.example/verify?token=4012345&gh_src=x7KdP2mQ9vRt4LwZ8nB",
+    "shouldMatch": false
+  },
+  {
+    "label": "numeric access token in a URL query is a value",
+    "text": "https://api.example.com/v1?access_token=48151623",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 40,
+        "end": 48
+      }
+    ],
+    "expectedVariableName": null
+  },
+  {
+    "label": "spaced plain word is a value",
+    "text": "PASSWORD = mypassword",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 11,
+        "end": 21
+      }
+    ],
+    "expectedVariableName": "PASSWORD"
+  },
+  {
+    "label": "spaced plain word with a question mark is a value",
+    "text": "password = abcdef?",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 11,
+        "end": 18
+      }
+    ],
+    "expectedVariableName": "password"
+  },
+  {
+    "label": "spaced plain word with a full stop is a value",
+    "text": "password = abcdef.",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 11,
+        "end": 18
+      }
+    ],
+    "expectedVariableName": "password"
+  },
+  {
+    "label": "spaced plain word before a comment is a value",
+    "text": "password = correcthorse # comment",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 11,
+        "end": 23
+      }
+    ],
+    "expectedVariableName": "password"
+  },
+  {
+    "label": "spaced plain word of 24 letters is a value",
+    "text": "PASSWORD = correcthorsebatterystapl",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 11,
+        "end": 35
+      }
+    ],
+    "expectedVariableName": "PASSWORD"
+  },
+  {
+    "label": "spaced plain word of 25 letters is a value",
+    "text": "PASSWORD = correcthorsebatterystaple",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 11,
+        "end": 36
+      }
+    ],
+    "expectedVariableName": "PASSWORD"
+  },
+  {
+    "label": "exported plain word, spaced, is a value",
+    "text": "export DB_PASSWORD = correcthorse",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 21,
+        "end": 33
+      }
+    ],
+    "expectedVariableName": "DB_PASSWORD"
+  },
+  {
+    "label": "plain word in a connection string is a value",
+    "text": "User Id = ada; Password = correcthorse;",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 26,
+        "end": 38
+      }
+    ],
+    "expectedVariableName": "Password"
+  },
+  {
+    "label": "spaced value between slashes with a pattern character is a value",
+    "text": "secret = /aB3$dEf9012/",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 9,
+        "end": 22
+      }
+    ],
+    "expectedVariableName": "secret"
+  },
+  {
+    "label": "quoted alternation between slashes is a value",
+    "text": "password = \"/alpha|bravo/ x\"",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 12,
+        "end": 25
+      }
+    ],
+    "expectedVariableName": "password"
+  },
+  {
+    "label": "quoted value shaped like optional chaining is a value",
+    "text": "password=\"reply?.access\"",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 10,
+        "end": 23
+      }
+    ],
+    "expectedVariableName": "password"
+  },
+  {
+    "label": "code: regular expression literal, no spaces",
+    "text": "const secret=/token|passw|credential/i",
+    "shouldMatch": false
+  },
+  {
+    "label": "code: declared from a bare name",
+    "text": "const token = SEAT;",
+    "shouldMatch": false
   }
 ]

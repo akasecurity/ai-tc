@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs';
 
 import type { CaptureResult } from '@akasecurity/plugin-sdk';
+import { LARGE_INPUT_THRESHOLD_CHARS } from '@akasecurity/plugin-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { HOOK_SCAN_DEADLINE_MS } from '../../src/hooks/large-input.ts';
@@ -16,6 +17,7 @@ import { WATCHDOG_MS } from '../../src/hooks/shared.ts';
 
 const spec = { field: 'Replacement', list: 'Edits', executable: false };
 const TOO_LARGE = 'too large for AKA to scan within the time limit';
+const OUT_OF_TIME = 'AKA did not finish scanning this edit_file call in time';
 const clean: CaptureResult = { action: 'log', text: null, findings: [] };
 const blocked = {
   action: 'block',
@@ -41,7 +43,10 @@ async function run(answers: readonly CaptureResult[], cost: number, at: number) 
     },
     { at, until: 60_000, now: () => clock },
   );
-  const output = decidePreToolUse('edit_file', outcome.scanned, outcome.unscanned);
+  const output = decidePreToolUse('edit_file', outcome.scanned, {
+    count: outcome.unscanned,
+    chars: 'onetwothree'.length,
+  });
   return { seen, unscanned: outcome.unscanned, output };
 }
 
@@ -59,7 +64,7 @@ describe('scanInputTexts', () => {
     expect(seen).toEqual(['one', 'two']);
     expect(unscanned).toBe(1);
     expect(output.decision).toBe('deny');
-    expect(output.reason).toContain(TOO_LARGE);
+    expect(output.reason).toContain(OUT_OF_TIME);
   });
 
   it('scans the first text even when the deadline has already passed', async () => {
@@ -72,7 +77,7 @@ describe('scanInputTexts', () => {
     const { output } = await run([blocked], 10, 5);
     expect(output.decision).toBe('deny');
     expect(output.reason).toContain('secrets/aws-access-key');
-    expect(output.reason).not.toContain(TOO_LARGE);
+    expect(output.reason).not.toContain(OUT_OF_TIME);
   });
 
   it('stops at a text whose own scan did not finish', async () => {
@@ -150,7 +155,19 @@ describe('a capture that is still running when the answer is due', () => {
   it('refuses the call when it never settles, and the close does not either', async () => {
     expect(await race(never, never)).toMatchObject({
       decision: 'deny',
-      reason: expect.stringContaining(TOO_LARGE) as string,
+      reason: expect.stringContaining(OUT_OF_TIME) as string,
+    });
+  });
+
+  it.each([
+    ['names the size once the texts together reach the large-input threshold', 0, TOO_LARGE],
+    ['names the time one character below it', 1, OUT_OF_TIME],
+  ])('%s', async (_name, less, reason) => {
+    const half = LARGE_INPUT_THRESHOLD_CHARS / 2;
+    const call = [half, half - less].map((length) => ({ spec, value: 'x'.repeat(length) }));
+    expect(await race(never, never, call)).toMatchObject({
+      decision: 'deny',
+      reason: expect.stringContaining(reason) as string,
     });
   });
 
@@ -211,7 +228,7 @@ describe('a capture that is still running when the answer is due', () => {
       });
     expect(await race(never, never, texts, before)).toMatchObject({
       decision: 'deny',
-      reason: expect.stringContaining(TOO_LARGE) as string,
+      reason: expect.stringContaining(OUT_OF_TIME) as string,
     });
   });
 

@@ -78,6 +78,19 @@ describe('skills that report on hooks pass the Codex session id', () => {
     );
   });
 
+  // A write can fail on a damaged store, so no scripted close may claim it on its own.
+  it('neither close that names the settings calls them saved without a write', () => {
+    const text = skill('setup').replace(/\s+/g, ' ');
+    expect(text).not.toMatch(/close with:? "Your settings are saved/i);
+    for (const rest of [
+      'I could not read my records just now',
+      'Type /hooks in Codex to see whether the aka-codex hooks are trusted',
+    ]) {
+      const at = text.indexOf(rest);
+      expect(text.slice(at, at + 300)).toContain('"Your settings were not saved." if none did');
+    }
+  });
+
   it('health no longer calls an empty store fine', () => {
     expect(skill('health')).not.toContain('nothing is wrong');
   });

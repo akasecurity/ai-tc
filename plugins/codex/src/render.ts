@@ -448,7 +448,7 @@ export function renderFirstRun(s: FirstRunSummary, registry: readonly string[]):
   // "Not now" decline, a scan that ran clean, or a genuine no-history/failed
   // scan — and this function can't tell them apart, so the floor copy stays
   // cause-neutral rather than naming a failure that may not have happened.
-  const notice = hookNotice(s.hooks ?? 'running');
+  const notice = hookNotice(s.hooks ?? 'unknown');
   const heading =
     notice ??
     (s.calibration === 'scan'

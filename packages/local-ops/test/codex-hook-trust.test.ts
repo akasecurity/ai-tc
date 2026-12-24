@@ -298,6 +298,27 @@ describe('codexHookTrust', () => {
     }
   });
 
+  // A timer armed after the answer would keep a command from ending until it ran out.
+  it('arms no further timer once a refused signal has settled the answer', async () => {
+    declare({ Stop: 1 });
+    serve([hook('stop', 'trusted')]);
+    const kill = vi.spyOn(ChildProcess.prototype, 'kill').mockImplementation(function (
+      this: ChildProcess,
+    ) {
+      this.emit('error', new Error('kill EPERM'));
+      return false;
+    });
+    const armed = vi.spyOn(globalThis, 'setTimeout');
+    try {
+      await codexHookTrust(REF);
+      // The one timer is the limit on the wait for the answer.
+      expect(armed).toHaveBeenCalledTimes(1);
+    } finally {
+      armed.mockRestore();
+      kill.mockRestore();
+    }
+  });
+
   it('is unknown, and does not throw, when the server cannot be started', async () => {
     const file = join(dir, 'not-a-directory');
     writeFileSync(file, '');

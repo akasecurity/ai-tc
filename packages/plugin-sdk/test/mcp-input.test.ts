@@ -466,7 +466,7 @@ describe('mcpInputFields — the bounds themselves', () => {
   // themselves stay small.
   it.each([
     { has: 'no keys', filler: '{}' },
-    { has: 'only keys that are not scanned', filler: "{ '': 1, ['k'.repeat(1_000_001)]: 1 }" },
+    { has: 'only keys that are not scanned', filler: "{ ['k'.repeat(1_000_001)]: 1 }" },
   ])('keeps nothing for an object that has $has', async ({ filler }) => {
     const url = new URL('../src/mcp-input.ts', import.meta.url).href;
     const worker = new Worker(

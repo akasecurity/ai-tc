@@ -499,6 +499,7 @@ describe('renderFirstRun — installed card', () => {
             severity: 'critical',
           }),
         ],
+        hooks: 'running',
         ...over,
       },
       REGISTRY,
@@ -630,6 +631,7 @@ describe('renderFirstRun — installed card', () => {
         findings: 0,
         recommendations: 0,
         topFindings: [],
+        hooks: 'running',
         // worthALook intentionally omitted — nothing surfaced.
       },
       REGISTRY,
@@ -1167,3 +1169,12 @@ it.each(['missing', 'unknown'] as const)(
     expect(out.startsWith('! ')).toBe(true);
   },
 );
+
+it('the first-run card does not take the hooks to be running when no state is given', () => {
+  const out = renderFirstRun(
+    { calibration: 'floor', health: 100, findings: 0, recommendations: 0 },
+    readRegisteredSkills(),
+  );
+  expect(out).toContain('Could not check whether Codex runs');
+  expect(out).not.toContain("You're all set");
+});

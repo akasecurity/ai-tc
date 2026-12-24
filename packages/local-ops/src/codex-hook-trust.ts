@@ -126,7 +126,8 @@ function askHooksList(timeoutMs: number): Promise<unknown> {
           // `close` ends the wait. The command that asked ends soon after, so the
           // wait is what makes sure that a server which does not stop is killed.
           stop('SIGTERM');
-          timer = setTimeout(finish, STOP_MS);
+          // A refused signal has already settled the answer from inside `stop`.
+          if (!finished) timer = setTimeout(finish, STOP_MS);
           return;
         }
       }

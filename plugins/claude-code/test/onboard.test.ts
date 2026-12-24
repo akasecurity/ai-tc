@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -247,5 +247,52 @@ describe('onboard --posture and the packs that ship with a policy', () => {
         '! Still at a lower level of their own: Secrets & Credentials. ' +
         'Change that on the Detections page of `aka dashboard`.',
     );
+  });
+});
+
+describe('the start-light commands of the setup command, run again on a tuned store', () => {
+  it('keeps a level set earlier when the user adjusts another pack', () => {
+    const doc = readFileSync(join(HERE, '..', 'commands/setup.md'), 'utf8');
+    const adjusted = doc.slice(doc.indexOf('# Adjusted one or more packs'));
+    const commands = [
+      ...adjusted
+        .slice(0, adjusted.indexOf('```'))
+        .matchAll(/onboard\.js" (--[a-z]+)(?: '(<[^']+>)')?/g),
+    ];
+    // The floor has to come first: a partial posture alone would pass what follows.
+    expect(commands.map((m) => [m[1], m[2]])).toEqual([
+      ['--floor', undefined],
+      ['--posture', '<changed-packs-json>'],
+    ]);
+    const defaults = severityFloorPosture();
+    const changed = { financial: 'redact' };
+    const values: Record<string, string> = {
+      '<json>': JSON.stringify({ ...defaults, ...changed }),
+      '<changed-packs-json>': JSON.stringify(changed),
+    };
+    const earlier = { ...defaults, secret: 'block' };
+
+    const home = mkdtempSync(join(tmpdir(), 'aka-onboard-rerun-'));
+    try {
+      const run = (args: string[]): void => {
+        execFileSync(process.execPath, [SCRIPT, ...args], {
+          env: { HOME: home, USERPROFILE: home },
+          encoding: 'utf8',
+        });
+      };
+      run(['--posture', JSON.stringify(earlier)]);
+      for (const [, flag = '', value] of commands) {
+        run(value === undefined ? [flag] : [flag, values[value] ?? value]);
+      }
+      const db = openLocalDatabase(join(home, '.aka', 'data'));
+      try {
+        expect(db.policies.getCategoryAction('secret')).toBe('block');
+        expect(db.policies.getCategoryAction('financial')).toBe('redact');
+      } finally {
+        db.close();
+      }
+    } finally {
+      removeTree(home);
+    }
   });
 });

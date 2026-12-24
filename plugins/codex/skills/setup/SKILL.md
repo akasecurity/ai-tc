@@ -285,27 +285,31 @@ it.
      2. **Adjust** — "change one or more levels, keep the rest as I recommend"
 
      If they choose **Adjust**, ask again — same decision rules — to collect the
-     new level (monitor/warn/redact/block) for each pack they want to change,
-     then merge those overrides over the severity-floor defaults to form the
-     full 8-pack map.
+     new level (monitor/warn/redact/block) for each pack they want to change.
 
-  3. **Write the chosen posture.** The default map is the severity floor,
-     so when the user keeps the defaults, write the floor directly; when they
-     adjusted packs, write the merged 8-pack map:
+  3. **Write the chosen posture.** The default map is the severity floor, so
+     write the floor first. It only fills packs that have no level yet: a level
+     set in an earlier run stays. When the user adjusted packs, then write **only
+     the changed packs**, never the full map, which would lower those earlier
+     levels without a word:
 
      ```bash
      # Kept the recommended defaults
      node "/<plugin-root>/scripts/onboard.js" --floor
 
-     # Adjusted one or more packs — <json> is the merged 8-pack map
-     node "/<plugin-root>/scripts/onboard.js" --posture '<json>'
+     # Adjusted one or more packs — <changed-packs-json> holds only those packs
+     node "/<plugin-root>/scripts/onboard.js" --floor
+     node "/<plugin-root>/scripts/onboard.js" --posture '<changed-packs-json>'
      ```
 
-     Either write prints `✓ Set all K detection categories` (the `--floor`
+     Each write prints `✓ Set all K detection categories` (the `--floor`
      write appends ` — safe defaults`), and under it a line starting with `!` when
      a detection pack stays at a lower level of its own. That is the honest
-     confirmation here, because nothing was scanned or suppressed. Show what it
-     prints to the user; do **not** invent a dismissed count or any calibration counts.
+     confirmation here, because nothing was scanned or suppressed. Show what each
+     write prints. The `--posture` line counts only the changed packs, so after it
+     name those packs and their new levels. If the `--posture` write
+     fails, say that the changes were not saved. Do **not** invent a dismissed
+     count or any calibration counts.
 
   4. **Rejoin the spine at the installed summary (step 6).** Continue to step 6
      to show the installed summary and hand off to the dashboard, using honest
@@ -400,7 +404,7 @@ of it) — step 6's "Review leaked keys" branch feeds this same text to the
 secret-leak remediation entry, which reads its own `maskedFindings` from it,
 and step 4's finding narration and step 6's secret-leak narration (both below)
 read the same `maskedFindings` array off it too. When present, the block's
-`falsePositivePatterns` array is what step 4's fixture/exception offer (below)
+`falsePositivePatterns` array is what step 4's false-positive note (below)
 names its pattern and count from — never invent either off-signal.
 
 Everything you show the user in step 4 comes from **this command's output**. You
@@ -474,50 +478,25 @@ detections, M results worth a look.` line — every count templated over the
    `maskedFindings` (nothing surfaced, or a fallback floor ran), skip this —
    the calibrated-result card already said so; do not invent narration over a
    missing signal.
-5. **Offer an exception for a grounded false-positive pattern.** When the
-   frame carries `falsePositivePatterns`, name each group's pattern and count
+5. **Name the false-positive patterns, and how long they stay suppressed.** When
+   the frame carries `falsePositivePatterns`, name each group's pattern and count
    **strictly from that signal** — never invent a pattern name or fabricate a
-   count. For each group, ask — per the execution contract's decision rules —
-   whether to set a pre-filled exception, with a duration choice (the exception
-   scope axis — `once` / `temporary` / `permanent`):
+   count. When the frame carries none, skip the names.
 
-   **Make an exception for `<pattern>` (×N)?** — "This `<pattern>` looks like a
-   test fixture — want me to set an exception so it stops popping up?"
-
-   1. **Once** — just this once — expires in 30 minutes
-   2. **Temporary** — for a set window, then I'll check it again
-   3. **Permanent** — stays until you revoke it
-   4. **Not now** — skip — I won't write anything
-
-   **Temporary needs a concrete window.** `once` and `permanent` fully determine
-   the scope on their own, but `temporary` does not — resolving it into the
-   stored `{scope, expiresAt, maxUses}` triple requires an actual duration, and
-   you must **never** invent or default one. When the user picks **Temporary**,
-   follow up with a second question that offers concrete windows only
-   — `30m` / `1h` / `24h` (the exception scope resolver accepts `<n>m`/`<n>h`,
-   capped at 24h; a longer bypass is a `permanent` grant, not a forgotten timer)
-   — and resolve the exact chosen string through that resolver. **Once** and
-   **Permanent** take no follow-up.
-
-   Accepting surfaces the exact pre-filled exception — one **per distinct value
-   identity** (`ruleId`/`valueFingerprint`/`keyVersion`) at the chosen
-   `{scope, expiresAt, maxUses}` — for review, and the marked pattern is
-   suppressed as part of the calibration plan confirmed below (the same store
-   the aka-exceptions skill reads). A group whose displayed pattern covers more
-   than one distinct value surfaces one exception per distinct value — never a
-   single grant collapsing them — and a value missing its exact identity is not
-   offered for. Declining surfaces nothing; this offer is separate from the
-   calibration plan's suppressions confirmed below, so declining here changes
-   nothing about that confirmation. When the frame carries no
-   `falsePositivePatterns` (nothing was marked a likely false positive, or the
-   scan was declined), skip this entirely — no offer, nothing invented
-   (fail-open).
+   Tell the user, before you ask: applying suppresses every false positive listed
+   above **for 30 days**. There is no other duration to choose here, and none can
+   be left out. To end one sooner, run `aka exception revoke <id>` in a terminal
+   (the aka-exceptions skill lists the ids). If the user says one of them is a
+   real secret, do **not** apply: write the floor (`onboard.js --floor`), say
+   that nothing was suppressed, and continue to step 6. The scan ran, so pass
+   `--surfaced` and `--live-keys` there as step 6 says: that keeps the offer to
+   review leaked keys.
 
 Then ask — per the execution contract's decision rules, never answering for the
 user — to confirm:
 
 **Want me to apply this?** — "I'll set these levels and suppress the false
-positives above."
+positives above for 30 days."
 
 1. **Yes, apply** _(recommended)_ — write the posture and suppressions exactly as
    previewed.

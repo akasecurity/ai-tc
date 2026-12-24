@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook-client.sh\" user-prompt-submit",
+            "command": "n=\"$HOME/.aka/run/hook-client-0.9.28\"; [ -n \"$HOME\" ] && [ \"$AKA_NATIVE_CLIENT\" != 0 ] && [ \"$AKA_HOOK_SERVER\" != 0 ] && [ -x \"$n\" ] && exec \"$n\" user-prompt-submit \"${CLAUDE_PLUGIN_ROOT}/scripts\" \"$HOME/.aka/run/hook-0.9.28.sock\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook-client.sh\" user-prompt-submit",
             "timeout": 10
           }
         ]
@@ -29,7 +29,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook-client.sh\" pre-tool-use",
+            "command": "n=\"$HOME/.aka/run/hook-client-0.9.28\"; [ -n \"$HOME\" ] && [ \"$AKA_NATIVE_CLIENT\" != 0 ] && [ \"$AKA_HOOK_SERVER\" != 0 ] && [ -x \"$n\" ] && exec \"$n\" pre-tool-use \"${CLAUDE_PLUGIN_ROOT}/scripts\" \"$HOME/.aka/run/hook-0.9.28.sock\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook-client.sh\" pre-tool-use",
             "timeout": 10
           }
         ]
@@ -51,7 +51,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook-client.sh\" post-tool-use",
+            "command": "n=\"$HOME/.aka/run/hook-client-0.9.28\"; [ -n \"$HOME\" ] && [ \"$AKA_NATIVE_CLIENT\" != 0 ] && [ \"$AKA_HOOK_SERVER\" != 0 ] && [ -x \"$n\" ] && exec \"$n\" post-tool-use \"${CLAUDE_PLUGIN_ROOT}/scripts\" \"$HOME/.aka/run/hook-0.9.28.sock\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook-client.sh\" post-tool-use",
             "timeout": 10
           }
         ]
@@ -62,7 +62,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook-client.sh\" message-display",
+            "command": "n=\"$HOME/.aka/run/hook-client-0.9.28\"; [ -n \"$HOME\" ] && [ \"$AKA_NATIVE_CLIENT\" != 0 ] && [ \"$AKA_HOOK_SERVER\" != 0 ] && [ -x \"$n\" ] && exec \"$n\" message-display \"${CLAUDE_PLUGIN_ROOT}/scripts\" \"$HOME/.aka/run/hook-0.9.28.sock\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook-client.sh\" message-display",
             "timeout": 10
           }
         ]
@@ -73,7 +73,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook-client.sh\" stop",
+            "command": "n=\"$HOME/.aka/run/hook-client-0.9.28\"; [ -n \"$HOME\" ] && [ \"$AKA_NATIVE_CLIENT\" != 0 ] && [ \"$AKA_HOOK_SERVER\" != 0 ] && [ -x \"$n\" ] && exec \"$n\" stop \"${CLAUDE_PLUGIN_ROOT}/scripts\" \"$HOME/.aka/run/hook-0.9.28.sock\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook-client.sh\" stop",
             "timeout": 10
           }
         ]

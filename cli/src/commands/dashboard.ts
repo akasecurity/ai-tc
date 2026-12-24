@@ -13,7 +13,7 @@ import {
   liveStoreRefusal,
   openLocalDatabase,
 } from '@akasecurity/persistence';
-import { bundledDetections, dataDir } from '@akasecurity/plugin-sdk';
+import { bundledDetections, dataDir, shippedRegexMatchers } from '@akasecurity/plugin-sdk';
 
 import { homeBase } from '../lib/args.ts';
 import { openUrl } from '../lib/open-url.ts';
@@ -69,7 +69,7 @@ function isPortFree(port: number): Promise<boolean> {
 // is debuggable instead of silently mislabeled as contention on every launch.
 export function refreshUpdateMirror(dir: string): void {
   try {
-    const db = openLocalDatabase(dir);
+    const db = openLocalDatabase(dir, { shippedRegexMatchers: shippedRegexMatchers() });
     try {
       db.installedPacks.recordInventory(bundledDetections(), cliRecordedBy());
     } finally {

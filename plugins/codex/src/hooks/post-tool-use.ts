@@ -115,7 +115,7 @@ async function main(): Promise<void> {
   // passed through, so count it like any fail-open.
   // A field that was reached but whose bounded scan did not finish is not
   // counted here: the result was withheld, not passed (outcome.tooLargeFields).
-  if (outcome.unscannedFields > 0 || truncated) countFailOpen();
+  if (outcome.unscannedFields > 0 || truncated) countFailOpen('response-unscanned');
 
   const payload = responseEmitPayload(outcome);
   if (payload !== undefined) await emit(payload);
@@ -126,6 +126,6 @@ try {
 } catch {
   // Fail-open: never break the user's session — but count the exit, so
   // `aka status` can say the hooks have been failing open on this machine.
-  countFailOpen();
+  countFailOpen('post-tool-use-threw');
 }
 process.exit(0);

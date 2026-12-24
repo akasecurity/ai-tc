@@ -75,8 +75,15 @@ the fence, or reformat it (unfenced, Markdown collapses the indentation and
 mangles the `●` lines).
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/intro.js" "${PLUGIN_ROOT}/.codex-plugin/plugin.json"
+node "${PLUGIN_ROOT}/scripts/intro.js" "${PLUGIN_ROOT}/.codex-plugin/plugin.json" --session "${CODEX_SESSION_ID}"
 ```
+
+If the card ends with "Codex left no mark of aka-codex's PreToolUse hook for this
+command", the user has most likely not trusted the hooks yet, or an update changed
+one. "Could not check whether Codex runs aka-codex's PreToolUse hook in this session"
+means it is not known. Only the user can trust hooks, in `/hooks`. The card
+already says how, so relay it and continue with the wizard; its settings apply
+once the hooks run.
 
 ## 0b. Repo-aware posture check — tighten-only, working-tree only
 
@@ -296,7 +303,7 @@ it.
   4. **Rejoin the spine at the installed summary (step 6).** Continue to step 6
      to show the installed summary and hand off to the dashboard, using honest
      no-scan copy. No scan ran, so there is **no surfaced count** — call
-     `firstrun.js` with **no `--surfaced` flag** (the same floor-fallback rule
+     `firstrun.js` with **no `--surfaced` flag**, but still with `--session` (the same floor-fallback rule
      step 6 already follows when no calibration frame was emitted). Step 7
      then runs as written.
 
@@ -656,7 +663,7 @@ so setup still finishes.
 
 Run the first-run script and relay its **install-complete summary** AKA_SHOW
 region per the execution contract (live findings/recommendation counts, the
-health score, and the per-category posture just written or floored). The
+health score when the hooks are on, and the per-category posture just written or floored). The
 script wraps that summary in a Markdown code fence; paste it between the
 markers exactly as printed and do **not** add another code fence, strip the
 fence, or reformat it (it is space-aligned monospace that Markdown would
@@ -685,7 +692,7 @@ is additive and machine-only; only the fenced install summary above is
 user-facing.
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/firstrun.js" --surfaced <count> --live-keys <count>
+node "${PLUGIN_ROOT}/scripts/firstrun.js" --surfaced <count> --live-keys <count> --session "${CODEX_SESSION_ID}"
 ```
 
 **Then hand off to the dashboard.** When the payload carries a positive
@@ -837,26 +844,37 @@ declining keeps the plugin fully functional standalone.
 the installer fails for any reason — Node missing, network/registry error, a
 non-zero exit, or the checksum check rejecting a bad download — briefly report
 what happened, show the one-liner so they can retry later, and continue the
-wizard normally. The plugin is already fully set up and works on its own; a
-failed CLI install changes nothing about that.
+wizard normally. The hooks and this setup work without the CLI; the dashboard needs
+it.
 
-**Close the wizard.** The first-run summary already confirmed the saved posture,
-reported the health score, and pointed at the aka-dashboard and aka-scan
-skills. Whichever way the CLI offer went — installed, declined, or a failed
-install you already reported — end with one warm close: "That's it — I'm
+**Close the wizard.** The first-run summary already confirmed the saved posture
+and pointed at the aka-dashboard and aka-scan skills. How to close does not depend
+on the CLI offer, whether they installed it, declined, or the install failed.
+
+If the summary said "You're all set", end with one warm close: "That's it — I'm
 watching out for Codex going forward."
+
+If it did not, do not say that Codex is being watched. Close with: "Your settings
+are saved. Type /hooks in Codex to see whether the aka-codex hooks are trusted —
+they check nothing while they are not."
 
 Before you finish, confirm every AKA_SHOW region on the path you took was
 relayed to the user. If you summarized one instead of pasting it, paste it now.
 
 ## Known limitations
 
-Live scanning covers `Bash` shell calls and `apply_patch` file writes before
-they run, and the output of shell calls, Codex's web tool and MCP tools after
-they return. That includes the calls a code-mode `exec` makes: Codex fires the
-hooks for each tool the script calls (confirmed on codex-cli 0.160.0). The
-script itself fires no hook, so it is seen only through those calls, and web
-and MCP tool **inputs** are not scanned on the way in.
+Live scanning covers `Bash` shell calls, `apply_patch` file writes and the
+arguments of MCP tool calls before they run, and the output of shell calls,
+Codex's web tool and MCP tools after they return. That includes the calls a
+code-mode `exec` makes: Codex fires the hooks for each tool the script calls
+(confirmed on codex-cli 0.160.0). The script itself fires no hook, so it is seen
+only through those calls, and web tool **inputs** are not scanned on the way in.
+
+In an MCP call, some text is not scanned, and nothing says so: arguments nested
+more than six levels deep, strings past the first 2,000, a single string over
+1,000,000 characters, and values past the first 5,000,000 characters. Object keys
+get what the values left of that, and at least about 1,000,000 characters. A call that
+takes too long to scan is blocked.
 
 The full text of every `apply_patch` call is **recorded in the local store**,
 with the values AKA detects masked, whether or not anything was found, the

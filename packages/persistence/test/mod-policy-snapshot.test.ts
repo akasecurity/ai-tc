@@ -429,8 +429,7 @@ describe('only rules safe to run unguarded reach the snapshot', () => {
   it('does not take a regex for shipped because available_packs holds it', () => {
     // The mirror is a table any binary or legacy writer can fill, so what is in
     // it proves nothing about what this build ships; with no shipped set passed
-    // in (the CLI, the web-ui) only a cached safe verdict or an earlier snapshot
-    // admits a regex.
+    // in, only a cached safe verdict or an earlier snapshot admits a regex.
     const db = store.open();
     record(db);
 

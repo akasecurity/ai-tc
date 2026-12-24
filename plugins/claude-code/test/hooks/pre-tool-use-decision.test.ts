@@ -733,4 +733,77 @@ describe('decidePreToolUse — passes the custody split to the tokenizer', () =>
     // recovered is recoverable-from; retaining one the policy said to destroy is not.
     expect(captured?.size).toBe(0);
   });
+
+  it('writes nothing to the vault for a call it refuses because part was not scanned', async () => {
+    let calls = 0;
+    const decision = await decidePreToolUse(
+      'MultiEdit',
+      { edits: [{ new_string: TEXT }, { new_string: 'not scanned' }] },
+      [
+        {
+          spec: { path: ['edits', 0, 'new_string'], executable: false },
+          result: mixedResult(),
+          text: TEXT,
+        },
+      ],
+      (text) => {
+        calls += 1;
+        return Promise.resolve({ text, pointers: [], degraded: [] });
+      },
+      undefined,
+      true,
+    );
+    expect(denyReason(decision?.output ?? null)).toBe(tooLargeToScanMessage('MultiEdit call'));
+    expect(calls).toBe(0);
+  });
+
+  it.each(['before', 'after'])(
+    'writes nothing to the vault when a field %s it is blocked',
+    async (where) => {
+      let calls = 0;
+      const kept = {
+        spec: { path: ['edits', 0, 'new_string'], executable: false },
+        result: mixedResult(),
+        text: TEXT,
+      };
+      const blocked = {
+        spec: { path: ['edits', 1, 'new_string'], executable: false },
+        result: {
+          action: 'block' as const,
+          text: TEXT,
+          findings: [finding('secrets/x', EMAIL, TEXT)],
+        },
+        text: TEXT,
+      };
+      const decision = await decidePreToolUse(
+        'MultiEdit',
+        { edits: [{ new_string: TEXT }, { new_string: TEXT }] },
+        where === 'before' ? [blocked, kept] : [kept, blocked],
+        (text) => {
+          calls += 1;
+          return Promise.resolve({ text, pointers: [], degraded: [] });
+        },
+      );
+      expect(denyReason(decision?.output ?? null)).toContain('secrets/x');
+      expect(calls).toBe(0);
+    },
+  );
+
+  it('names the unscanned part, not a missing redaction, when both hold', async () => {
+    const decision = await decidePreToolUse(
+      'MultiEdit',
+      { edits: [{ new_string: TEXT }, { new_string: 'not scanned' }] },
+      [
+        {
+          spec: { path: ['edits', 0, 'new_string'], executable: false },
+          result: { ...mixedResult(), text: null },
+          text: TEXT,
+        },
+      ],
+      undefined,
+      undefined,
+      true,
+    );
+    expect(denyReason(decision?.output ?? null)).toBe(tooLargeToScanMessage('MultiEdit call'));
+  });
 });

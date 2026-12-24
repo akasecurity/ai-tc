@@ -88,6 +88,8 @@ export async function decidePreToolUse(
   scanned: readonly ScannedField[],
   tokenizeField?: FieldTokenizer,
   ruleNotes?: ReadonlyMap<string, string>,
+  /** Whether the scan deadline left some fields unscanned. */
+  unscanned = false,
 ): Promise<PreToolUseDecision | null> {
   // Rules grouped by the *field's* worst action — every rule flagged in a
   // blocked/redacted/warned field, not necessarily the single rule that drove
@@ -124,6 +126,13 @@ export async function decidePreToolUse(
       realized: null,
     };
   }
+
+  // Known before the loop: a blocked field or an unscanned one refuses the whole
+  // call. No rewrite of it is ever sent, so none is made. Tokenizing would cost a
+  // vault write for each value it keeps, and leave pointers to a call that never ran.
+  const refused =
+    unscanned ||
+    scanned.some(({ result }) => result.action === 'block' && result.findings.length > 0);
 
   for (const { spec, text, result } of scanned) {
     // NEVER rewrite text that executes: rewriting silently changes semantics,
@@ -165,7 +174,7 @@ export async function decidePreToolUse(
       escalatedUnredactable = true;
       for (const finding of result.findings) blockedRules.add(finding.ruleId);
       if (result.blockedReferences) blockedReferences.push(...result.blockedReferences);
-    } else if (action === 'redact') {
+    } else if (action === 'redact' && !refused) {
       // The rewrite covers exactly the ENFORCED spans — warn-level findings in
       // the same field stay in place, matching what the policy decided.
       //
@@ -241,6 +250,21 @@ export async function decidePreToolUse(
                 .filter((n) => n !== undefined)
                 .join(' ') || undefined,
           }),
+        },
+      },
+      realized: null,
+    };
+  }
+
+  // After the findings, which say more, and before anything that lets the call
+  // run: part of it was never looked at.
+  if (unscanned) {
+    return {
+      output: {
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse',
+          permissionDecision: 'deny',
+          permissionDecisionReason: tooLargeToScanMessage(`${toolName} call`),
         },
       },
       realized: null,

@@ -29,6 +29,7 @@ import {
   dbPath,
   ensureDataDirSync,
   settingsDir,
+  shippedRegexMatchers,
 } from '@akasecurity/plugin-sdk';
 import { defaultWorkspaceSettings, PRODUCT_NAME, PRODUCT_TAGLINE } from '@akasecurity/schema';
 
@@ -301,7 +302,7 @@ export async function runInit(argv: string[], deps: InitDeps = {}): Promise<void
   // as the one artifact under ~/.aka that never self-healed.
   tightenFile(settingsFile);
 
-  const db = openLocalDatabase(dataDir(home));
+  const db = openLocalDatabase(dataDir(home), { shippedRegexMatchers: shippedRegexMatchers() });
   let policyCount: number;
   let packCount: number;
   let updatesAvailable: number;

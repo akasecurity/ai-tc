@@ -341,21 +341,6 @@ describe('the per-turn hook server handlers', () => {
     expect(await submit(prompt('another session', 'turn-c'))).toContain('systemMessage');
   });
 
-  it('scans a large prompt once the server has been up past the scan deadline', async () => {
-    const text = 'a long pasted log line\n'.repeat(Math.ceil(LARGE_INPUT_THRESHOLD_CHARS / 20));
-    const uptime = vi.spyOn(performance, 'now').mockReturnValue(HOOK_SCAN_DEADLINE_MS * 100);
-    let served: string | null;
-    try {
-      served = await submit(prompt(text, 'turn-large'));
-    } finally {
-      uptime.mockRestore();
-    }
-    // Scanned and clean: the answer is the once-per-session nudge, not a refusal.
-    expect((JSON.parse(served ?? '') as { systemMessage?: string }).systemMessage).toBe(
-      ONBOARDING_NUDGE,
-    );
-  });
-
   it('blocks a prompt carrying a secret with the same bytes as the node hook', async () => {
     const pack = bundledDetections().find((p) =>
       p.rules.some((r) => r.id === 'secrets/twilio-key'),

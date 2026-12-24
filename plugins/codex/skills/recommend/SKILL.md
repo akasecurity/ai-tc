@@ -14,7 +14,7 @@ indentation and turns those into auto-numbered lists and bullets. You may expand
 on the suggested next steps if the user asks, but lead with the output as-is.
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/query.js" recommend
+node "${PLUGIN_ROOT}/scripts/query.js" recommend --session "${CODEX_SESSION_ID}"
 ```
 
 This groups recent findings by category (ranked by severity, then frequency) and

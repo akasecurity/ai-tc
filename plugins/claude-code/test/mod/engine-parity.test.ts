@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
 const PLUGIN_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RULES_ROOT = join(PLUGIN_ROOT, '..', '..', 'rules');
 const ENGINE_PATH = join(PLUGIN_ROOT, 'hooks', 'engine.js');
+const RULES_PATH = join(dirname(ENGINE_PATH), 'engine-rules.js');
 
 interface FixtureCase {
   label: string;
@@ -65,8 +66,8 @@ describe('mod engine parity', () => {
     const node = getLoadedRules();
     const built = mod.getLoadedRules();
     expect(built.length).toBe(bundledDetections().reduce((n, p) => n + p.rules.length, 0));
-    // The built bundle deliberately drops the doc-only rule fields
-    // (build/engine.mjs inlines only what the runtime reads), so compare the
+    // The built rule data deliberately drops the doc-only rule fields
+    // (build/engine.mjs writes only what the runtime reads), so compare the
     // behavioural projection of both sides: strip exactly examples and
     // specVersion from the Node rules before comparing.
     const stripDocOnlyFields = (rule: Record<string, unknown>) =>
@@ -113,18 +114,30 @@ describe('mod engine parity', () => {
   it('carries no zod', () => {
     const src = readFileSync(ENGINE_PATH, 'utf8');
     expect(src).not.toMatch(/ZodError|\$ZodType|safeParse/);
-    expect(statSizeKb(src)).toBeLessThan(120);
   });
 
-  it('ships only the rule fields the mod runtime reads', () => {
+  // The mod host loads both files in every session, so each has a ceiling. The
+  // code is about 24 KB: 40 KB leaves room for features and still trips on a
+  // dependency (zod, say) bundled by accident.
+  it('keeps the engine code under 40 KB', () => {
+    expect(statSizeKb(readFileSync(ENGINE_PATH, 'utf8'))).toBeLessThan(40);
+  });
+
+  // The rule data is about 100 KB and grows with every bundled rule: 120 KB, the
+  // ceiling the two had together, leaves room for about a fifth more.
+  it('keeps the rule data under 120 KB', () => {
+    expect(statSizeKb(readFileSync(RULES_PATH, 'utf8'))).toBeLessThan(120);
+  });
+
+  it('takes the rule data from its sibling module and inlines none of it', () => {
     const src = readFileSync(ENGINE_PATH, 'utf8');
-    // A rule's examples are documentation: the scanner never reads them, so
-    // inlining every rule's examples (~9 KB) into a zero-install bundle only
-    // spends the budget asserted above, with no behaviour to show for it.
-    expect(src).not.toMatch(/\bexamples\s*:\s*\[/);
-    // The fields the scanner and the finding view DO read stay in the payload.
-    expect(src).toMatch(/\bmatcher\s*:\s*\{/);
-    expect(src).toMatch(/\bseverity\s*:\s*"/);
+    expect([...src.matchAll(/\bfrom\s*"([^"]+)"/g)].map((m) => m[1])).toEqual([
+      './engine-rules.js',
+    ]);
+    const inlined = bundledDetections()
+      .flatMap((pack) => pack.rules)
+      .filter((rule) => src.includes(rule.id));
+    expect(inlined.map((rule) => rule.id)).toEqual([]);
   });
 });
 

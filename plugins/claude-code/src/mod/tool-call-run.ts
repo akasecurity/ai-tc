@@ -129,7 +129,7 @@ export async function runModToolCall(stdin: string): Promise<HelperRun> {
     return await toolCall(stdin);
   } catch {
     // Exit 1 and no output: the mod passes the call on unchanged.
-    countFailOpen();
+    countFailOpen('mod-helper-threw');
     return { code: 1, stdout: '' };
   }
 }

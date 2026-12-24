@@ -176,20 +176,23 @@ describe('countFailOpen', () => {
   it('counts one exit per call under the home it is given, and prints nothing', () => {
     const writeSpy = vi.spyOn(process.stdout, 'write');
     try {
-      countFailOpen(base);
-      countFailOpen(base);
+      countFailOpen('stop-threw', base);
+      countFailOpen('stop-threw', base);
       expect(writeSpy).not.toHaveBeenCalled();
     } finally {
       writeSpy.mockRestore();
     }
-    expect(readHookFailOpens(join(base, 'data'))).toMatchObject({ failOpens: 2 });
+    expect(readHookFailOpens(join(base, 'data'))).toMatchObject({
+      failOpens: 2,
+      reasons: { 'stop-threw': 2 },
+    });
   });
 
   it('never throws, even where nothing under the home can be written', () => {
     const blocker = join(base, 'not-a-dir');
     writeFileSync(blocker, '');
     expect(() => {
-      countFailOpen(join(blocker, 'home'));
+      countFailOpen('stop-threw', join(blocker, 'home'));
     }).not.toThrow();
   });
 
@@ -200,7 +203,7 @@ describe('countFailOpen', () => {
     const writeSpy = vi.spyOn(process.stdout, 'write');
     try {
       expect(() => {
-        countFailOpen();
+        countFailOpen('stop-threw');
       }).not.toThrow();
       expect(writeSpy).not.toHaveBeenCalled();
     } finally {

@@ -395,7 +395,9 @@
         // that build's cache it lands mid-run, between this suite's baseline dry
         // run and its last one, and reads as a perturbed tree.
         "!$TURBO_ROOT$/plugins/claude-code/hooks/engine.js",
+        "!$TURBO_ROOT$/plugins/claude-code/hooks/engine-rules.js",
         "!$TURBO_ROOT$/plugins/claude-code/test/mod-runtime/engine.js",
+        "!$TURBO_ROOT$/plugins/claude-code/test/mod-runtime/engine-rules.js",
         "!$TURBO_ROOT$/plugins/claude-code/test/mod-runtime/*.generated.js",
         "!$TURBO_ROOT$/plugins/claude-code/test/mod-runtime/mod.ts",
         "!$TURBO_ROOT$/plugins/claude-code/test/mod-runtime/types/**",

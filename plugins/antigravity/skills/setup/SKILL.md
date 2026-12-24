@@ -927,7 +927,7 @@ read, and each under-reports rather than mis-reports:
   and usage reporting stays empty for Antigravity sessions. Do not tell the user
   their token spend is being tracked here.
 - **Tool-call arguments are not scan input.** A secret sitting in a
-  `run_command` command line or a `write_to_file` body is not found by the
+  `run_command` command line or a `write_file` body is not found by the
   _historical_ scan. The live PreToolUse hook does scan those, so this gap is
   about past sessions, not current ones.
 - **The truncated transcript copy is skipped.** Each conversation stores a
@@ -941,9 +941,10 @@ this host hands a hook the prompt text — so what the historical scan finds is
 what had already been written to disk.
 
 **`multi_replace_file_content` is not scanned.** Its arguments nest the edits in
-a container whose shape is not documented, so AKA does not guess at it. Single
--edit writes (`write_to_file`, `replace_file_content`) and shell commands
-(`run_command`) are scanned.
+a container whose shape is not documented, so AKA does not guess at it. File
+writes and edits (`write_file`, `edit_file`, and `write_to_file` and
+`replace_file_content` on older versions) and shell commands (`run_command`) are
+scanned.
 
 **A hook that gets stuck denies the tool call, and it will not look like AKA.**
 This host treats a hook that prints nothing as a `deny`, so AKA's hooks always
@@ -959,11 +960,15 @@ describe AKA's fail-open guarantee to a user as absolute; it covers every hook
 that gets a turn on the event loop, which is everything except a thread that is
 already blocked.
 
-**If the plugin's hooks do not seem to fire at all**, the likely cause is the
-`${PLUGIN_ROOT}` variable in `hooks.json`. It is not documented for Antigravity,
-so each command falls back to the default CLI install location
-(`~/.gemini/config/plugins/aka-antigravity`). If the plugin was
-installed somewhere else, edit `hooks.json` and replace `${PLUGIN_ROOT:-…}` with
+**If the plugin's hooks do not seem to fire at all**, first install the newest
+version of the plugin: older ones have a `hooks.json` that Antigravity rejects,
+and then none of the hooks run. Then run
+`agy plugin validate ~/.gemini/config/plugins/aka-antigravity`, which names such a
+problem on Antigravity 1.4.6 and later; 1.1.28 and 1.2.17 answer `[ok]` for a file
+they reject. If the file is fine, check `${PLUGIN_ROOT}` in `hooks.json`.
+Antigravity sets it from 1.5.3 on; before that, each command falls back to the
+default CLI install location (`~/.gemini/config/plugins/aka-antigravity`). If the
+plugin was installed somewhere else, edit `hooks.json` and replace `${PLUGIN_ROOT:-…}` with
 the absolute path to the plugin directory.
 
 **On an Antigravity older than 1.1.10, the `Stop` hook never runs**, and that is

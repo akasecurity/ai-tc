@@ -8,7 +8,11 @@ import { build } from 'esbuild';
 
 const PLUGIN_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_FILE = join(PLUGIN_ROOT, 'hooks', 'engine.js');
-const PARSED_ID = 'aka:parsed-packs';
+// The rule data goes into a module of its own beside the engine, which imports it
+// by this path: the engine module holds code only, and its size limit
+// (test/mod/engine-parity.test.ts) does not move when a rule is added.
+const RULES_NAME = 'engine-rules.js';
+const RULES_IMPORT = `./${RULES_NAME}`;
 
 // Phase 1 runs in Node: bundle a probe that parses every bundled rule with the
 // real Rule schema and prints the result as JSON. BUNDLED_PACKS comes from the
@@ -68,10 +72,9 @@ for (const p of packs) {
 // runtime does not read every field it validates: the scanner needs the matcher
 // and its guards, the resolver needs the id, and the finding view needs the
 // category and severity. Shipping the rest (the per-rule 'examples' prose and
-// the pinned 'specVersion') spends the engine module's size budget — every
-// rule's examples were ~9 KB of the 120 KB ceiling that engine-parity.test.ts
-// enforces — for documentation the registry, the tests and the dashboard already
-// read from rules/ on disk. The allowlist is explicit so a field added to Rule in
+// the pinned 'specVersion') adds ~15 KB to what every session loads, for
+// documentation the registry, the tests and the dashboard already read from
+// rules/ on disk. The allowlist is explicit so a field added to Rule in
 // future is a deliberate decision here, not an accidental 200-byte-per-rule tax.
 const MOD_RULE_FIELDS = [
   'id',
@@ -117,10 +120,10 @@ export async function parseBundledPacks() {
 }
 
 // `stdin` swaps the entry for generated source (the mod-runtime fixture wraps the
-// real entry to inject failures); `outFile` redirects the write. Both default to
-// the shipped build.
+// real entry to inject failures); `outFile` redirects the write, and the rule data
+// is written beside it. Both default to the shipped build.
 export async function buildEngine({ stdin, outFile = OUT_FILE } = {}) {
-  const packsJson = await parseBundledPacks();
+  const rulesSource = `export const PARSED_DATA = ${await parseBundledPacks()};\n`;
   const result = await build({
     ...(stdin === undefined
       ? { entryPoints: [join(PLUGIN_ROOT, 'src', 'mod', 'engine-entry.ts')] }
@@ -141,12 +144,8 @@ export async function buildEngine({ stdin, outFile = OUT_FILE } = {}) {
         name: 'aka-parsed-packs',
         setup(b) {
           b.onResolve({ filter: /^aka:parsed-packs$/ }, () => ({
-            path: PARSED_ID,
-            namespace: 'aka',
-          }));
-          b.onLoad({ filter: /.*/, namespace: 'aka' }, () => ({
-            contents: `export const PARSED_DATA = ${packsJson};`,
-            loader: 'js',
+            path: RULES_IMPORT,
+            external: true,
           }));
         },
       },
@@ -158,22 +157,34 @@ export async function buildEngine({ stdin, outFile = OUT_FILE } = {}) {
   const meta = Object.values(result.metafile.outputs)[0];
 
   // Fail the build rather than ship a module the mod runtime cannot load.
+  // The one import it may keep is the static import of the rule data, which is
+  // JSON and so cannot carry an import or a call of its own.
   const problems = [];
-  if (meta.imports.length > 0) {
-    problems.push(
-      `unbundled imports: ${meta.imports.map((i) => `${i.kind} ${i.path}`).join(', ')}`,
-    );
+  const unbundled = meta.imports.filter(
+    (i) => i.path !== RULES_IMPORT || i.kind !== 'import-statement',
+  );
+  if (unbundled.length > 0) {
+    problems.push(`unbundled imports: ${unbundled.map((i) => `${i.kind} ${i.path}`).join(', ')}`);
   }
   if (/\b__require\b|\btypeof require\b/.test(text)) problems.push('require shim present');
   if (/(?:\bfrom|\bimport)\s*["']node:/.test(text)) problems.push('node: specifier');
   if (/\bimport\.meta\b/.test(text)) problems.push('import.meta');
   if (problems.length > 0) throw new Error(`engine.js is not mod-ready: ${problems.join('; ')}`);
 
+  const rulesFile = join(dirname(outFile), RULES_NAME);
+  writeFileSync(rulesFile, rulesSource);
   writeFileSync(outFile, text);
-  return { file: outFile, bytes: statSync(outFile).size, source: readFileSync(outFile, 'utf8') };
+  return {
+    file: outFile,
+    bytes: statSync(outFile).size,
+    rulesBytes: statSync(rulesFile).size,
+    source: readFileSync(outFile, 'utf8'),
+  };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { bytes } = await buildEngine();
-  process.stdout.write(`hooks/engine.js ${String(bytes)} bytes\n`);
+  const { bytes, rulesBytes } = await buildEngine();
+  process.stdout.write(
+    `hooks/engine.js ${String(bytes)} bytes, hooks/${RULES_NAME} ${String(rulesBytes)} bytes\n`,
+  );
 }

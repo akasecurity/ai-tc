@@ -142,6 +142,9 @@ export interface VaultedValue {
  * layout helpers) — persistence is layout-agnostic and only needs the path.
  */
 export interface LocalDatabase {
+  // Whether this open waited out another connection's lock and went on to read,
+  // which only `readWhileLocked` allows.
+  readonly openedWhileLocked: boolean;
   readonly events: SqliteEventsRepository;
   readonly findings: SqliteFindingsRepository;
   readonly policies: SqlitePoliciesRepository;
@@ -507,7 +510,7 @@ function openAndInitialize(
       );
     }
 
-    applyMigrations(db, file, { skipTags, readWhileLocked });
+    const openedWhileLocked = applyMigrations(db, file, { skipTags, readWhileLocked });
     tightenPerms(file);
 
     // Rewrites the Claude Code mod's policy snapshot after any write to the
@@ -572,8 +575,11 @@ function openAndInitialize(
       probeVerdict: (key) => ruleProbeCache.getVerdict(key)?.verdict,
       bundledRegexMatchers: () => shippedRegexMatchers,
     };
-    policies.seedDefaults();
-    return { db, ...repositories };
+    // Seeding also moves rows an earlier build left, in two passes where the second
+    // relies on what the first wrote. A lock that ends between them would let the
+    // second run alone.
+    if (!openedWhileLocked) policies.seedDefaults();
+    return { db, openedWhileLocked, ...repositories };
   } catch (err) {
     // Asked BEFORE the close, so it reads the handle that failed rather than
     // opening a second one on a store that has already refused once.
@@ -622,10 +628,12 @@ export interface OpenLocalDatabaseOptions {
   /**
    * Open for reading when another connection holds the write lock past the busy
    * timeout, where an open would otherwise fail with SQLITE_BUSY. For a caller that
-   * has to answer now and needs the store's rules more than its writes: a hook. The
-   * writes on the handle then hardly wait for the next ten seconds, and a write that
-   * finds the lock still held is dropped or refused as usual. A store that needs a
-   * migration, or that another connection holds exclusively, still fails to open.
+   * has to answer now and needs the store's rules more than its writes: a hook. Such
+   * an open reports `openedWhileLocked`, skips its own seeding and upkeep, and its
+   * writes hardly wait: a write that finds the lock held is dropped or refused as
+   * usual. So the handle is for one hook, and a process that runs more closes it
+   * after that one. A store that needs a migration, or that another connection holds
+   * exclusively, still fails to open.
    */
   readWhileLocked?: boolean | undefined;
 }
@@ -651,6 +659,7 @@ export function openLocalDatabase(
   reapStalePartials(file);
   const {
     db,
+    openedWhileLocked,
     events,
     findings,
     policies,
@@ -732,7 +741,7 @@ export function openLocalDatabase(
   // soften it:
   //
   //   The loss is CORRELATED with the condition. busy_timeout is 2s, or 10ms
-  //   for a while after an open that waited out a lock (`readWhileLocked`), and the
+  //   on a handle that opened past a held lock (`readWhileLocked`), and the
   //   drain child holds the write lock across a batch, so contention peaks
   //   during exactly the outage that produces owed rows — many hooks marking
   //   while a drain runs — and each SQLITE_BUSY there turns a recoverable row
@@ -1115,6 +1124,7 @@ export function openLocalDatabase(
   }
 
   return {
+    openedWhileLocked,
     events,
     findings,
     policies,

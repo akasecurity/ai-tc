@@ -11,9 +11,10 @@
  * A raw handle sets no `busy_timeout` at all and is refused immediately, which
  * is why the code-level assertions use one.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { openLocalDatabase } from '../../src/database.ts';
+import { SqlitePoliciesRepository } from '../../src/repositories/policies.ts';
 import { failOpenTransaction } from '../../src/internal/transactions.ts';
 import { captureEvent, captureFinding } from '../helpers/capture-fixtures.ts';
 import { errorFrom } from '../helpers/errors.ts';
@@ -200,6 +201,37 @@ describe('opening a store for reading while its write lock is held', () => {
     db.recordCapture(kept, [captureFinding(kept.id)]);
     expect(await db.findings.recentFindings()).toHaveLength(2);
     db.close();
+  });
+
+  it('leaves a category the user chose alone when the lock ends during the open', () => {
+    store.open().close();
+    const raw = store.openRaw();
+    // A choice an earlier build saved: the seeded action, on a row made long after
+    // the seeding, with equal timestamps.
+    raw.exec(
+      `UPDATE policies SET action = 'warn', created_at = created_at + 120000,
+              updated_at = created_at + 120000
+        WHERE json_extract(target, '$.category') = 'secret'`,
+    );
+    const lock = lockStore(store.dbFile, { onCleanup: store.onCleanup });
+    // The lock ends between the two passes that seeding makes over such rows.
+    const passes = SqlitePoliciesRepository.prototype as unknown as {
+      markEarlierChoices: () => void;
+    };
+    const mark = passes.markEarlierChoices;
+    const spy = vi.spyOn(passes, 'markEarlierChoices').mockImplementation(function (this: unknown) {
+      mark.call(this);
+      lock.release();
+    });
+
+    openToRead().close();
+    spy.mockRestore();
+    lock.release();
+
+    const row = raw
+      .prepare("SELECT action FROM policies WHERE json_extract(target, '$.category') = 'secret'")
+      .get();
+    expect(row).toEqual({ action: 'warn' });
   });
 
   it('still fails when the open has something to write', () => {

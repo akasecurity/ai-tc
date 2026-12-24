@@ -9,9 +9,6 @@ export const BUSY_TIMEOUT_MS = 2_000;
  */
 const SHORT_TIMEOUT_MS = 10;
 
-/** How long that connection keeps the short wait, for a process that keeps it open. */
-export const SHORT_WAIT_LASTS_MS = 10_000;
-
 /** Whether SQLite refused a statement because another connection holds a lock. */
 export function isBusy(error: unknown): boolean {
   const code = (error as { errcode?: unknown } | null | undefined)?.errcode;
@@ -23,17 +20,10 @@ export function setBusyTimeout(db: DatabaseSync, ms: number): void {
 }
 
 /**
- * Lets the writes on `db` give up almost at once for the next ten seconds. For a
- * connection that has just waited out a lock: every write after it would wait as
- * long again, one after the other.
+ * Lets the writes on `db` give up almost at once. For a connection that has just
+ * waited out a lock: every write after it would wait as long again, one after the
+ * other. The connection is meant for one hook, and keeps this wait until it closes.
  */
-export function waitBrieflyForNow(db: DatabaseSync): void {
+export function waitBriefly(db: DatabaseSync): void {
   setBusyTimeout(db, SHORT_TIMEOUT_MS);
-  setTimeout(() => {
-    try {
-      setBusyTimeout(db, BUSY_TIMEOUT_MS);
-    } catch {
-      // The connection was closed.
-    }
-  }, SHORT_WAIT_LASTS_MS).unref();
 }

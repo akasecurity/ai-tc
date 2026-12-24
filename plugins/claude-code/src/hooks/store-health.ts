@@ -35,11 +35,17 @@ export {
  * user is told: see `storeDegradedMessage`. A bare catch made every cause read
  * as the same one, and the advice that generic message gives is wrong — and
  * destructive — for the newer-store case.
+ *
+ * `readWhileLocked: false` is for a caller that can leave the call to another
+ * hook: under a lock it gets no gateway, and nothing it would record is lost.
  */
-export function openGateway(config: PluginConfig): GatewayOpen {
+export function openGateway(
+  config: PluginConfig,
+  { readWhileLocked = true }: { readWhileLocked?: boolean } = {},
+): GatewayOpen {
   try {
     if (reuseGateway) return { gateway: heldGatewayFor(config) };
-    const gateway = resolveDataGateway(config, { readWhileLocked: true });
+    const gateway = resolveDataGateway(config, { readWhileLocked });
     openedGateways?.push(gateway);
     return { gateway };
   } catch (error) {
@@ -55,7 +61,8 @@ let openedGateways: DataGateway[] | null = null;
 /**
  * Runs `work`, then closes every gateway `openGateway` opened during it. For a
  * caller that outlives one hook; it must run one `work` at a time. A gateway
- * held for reuse (see `reuseGateways`) is not closed here.
+ * held for reuse (see `reuseGateways`) is not closed here, unless it opened past
+ * a held lock: its writes hardly wait, so the next hook opens a new one.
  */
 export async function closingGateways<T>(work: () => Promise<T>): Promise<T> {
   const mine: DataGateway[] = [];
@@ -64,6 +71,7 @@ export async function closingGateways<T>(work: () => Promise<T>): Promise<T> {
     return await work();
   } finally {
     openedGateways = null;
+    if (heldGateway?.gateway.openedWhileLocked === true) await dropHeldGateway();
     for (const gateway of mine) {
       try {
         await gateway.close();

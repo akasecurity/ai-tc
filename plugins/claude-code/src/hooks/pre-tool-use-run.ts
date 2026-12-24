@@ -335,7 +335,8 @@ export async function runPreToolUse(
   // A store that cannot open means NOTHING is scanned or enforced for this
   // call. Still allow — fail-open — but say so once per session instead of
   // silently passing everything through.
-  const opened = openGateway(config);
+  // The mod's helper leaves a locked store to the command hook, which records.
+  const opened = openGateway(config, { readWhileLocked: options.mode === 'hook' });
   if (opened.gateway === null) {
     if (
       options.mode === 'hook' &&

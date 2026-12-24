@@ -94,6 +94,10 @@ export class StandaloneDataGateway
     this.db.installedPacks.recordInventory(detections, meta);
   }
 
+  get openedWhileLocked(): boolean {
+    return this.db.openedWhileLocked;
+  }
+
   recordCapture(record: CaptureRecord): Promise<void> {
     // The scope key travels beside the event (CaptureRecord.scopeKey) and goes
     // to the writer as an argument of its own: the writer, not the event, is

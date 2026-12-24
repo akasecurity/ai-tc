@@ -1,45 +1,24 @@
 import { DatabaseSync } from 'node:sqlite';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   BUSY_TIMEOUT_MS,
   isBusy,
   setBusyTimeout,
-  SHORT_WAIT_LASTS_MS,
-  waitBrieflyForNow,
+  waitBriefly,
 } from '../../src/internal/busy-timeout.ts';
 
-describe('waitBrieflyForNow', () => {
-  let db: DatabaseSync;
-  const wait = (): unknown => Object.values(db.prepare('PRAGMA busy_timeout').get() ?? {})[0];
-
-  beforeEach(() => {
-    vi.useFakeTimers();
-    db = new DatabaseSync(':memory:');
+describe('waitBriefly', () => {
+  it('shortens the wait enough for a hundred writes to take less than one full wait', () => {
+    const db = new DatabaseSync(':memory:');
     setBusyTimeout(db, BUSY_TIMEOUT_MS);
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it('shortens the wait, and gives the full one back after ten seconds', () => {
-    waitBrieflyForNow(db);
-    const short = Number(wait());
+    waitBriefly(db);
+    const short = Number(Object.values(db.prepare('PRAGMA busy_timeout').get() ?? {})[0]);
+    db.close();
     expect(short).toBeGreaterThan(0);
     // A call that blocks a hundred values makes a hundred writes, one after the other.
     expect(100 * short).toBeLessThan(BUSY_TIMEOUT_MS);
-    vi.advanceTimersByTime(SHORT_WAIT_LASTS_MS - 1);
-    expect(wait()).toBe(short);
-    vi.advanceTimersByTime(1);
-    expect(wait()).toBe(BUSY_TIMEOUT_MS);
-    db.close();
-  });
-
-  it('leaves a connection that was closed meanwhile alone', () => {
-    waitBrieflyForNow(db);
-    db.close();
-    expect(() => vi.advanceTimersByTime(SHORT_WAIT_LASTS_MS)).not.toThrow();
   });
 });
 

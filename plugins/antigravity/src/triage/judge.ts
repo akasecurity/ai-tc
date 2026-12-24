@@ -32,11 +32,12 @@
  * One consequence remains, and it is disclosed in the consent copy rather than
  * papered over, because it cannot be engineered away here: the run PERSISTS.
  * `agy` writes the judge conversation — raw hits and all — under
- * ~/.gemini/antigravity/brain/<conversationId>/, the same tree
- * ../history/transcripts.ts sweeps, so a conversation left behind would be
- * re-ingested as fresh findings on the next scan. This file therefore removes
- * that conversation itself, in a finally. Removal is BEST EFFORT: a kill -9
- * between the transcript write and the cleanup leaves it on disk.
+ * brain/<conversationId>/, a tree ../history/transcripts.ts sweeps, and in
+ * conversations/<conversationId>.db beside it. This file therefore removes both
+ * itself, in a finally. Removal is BEST EFFORT: a kill -9 between the write and
+ * the cleanup leaves them on disk. A run whose conversation could not be removed
+ * says so on stderr. Each prompt carries its own run marker, so a run that
+ * reported no conversation id deletes only what holds that marker.
  *
  * The verdict is read from the `result` event's `response` field; stderr is
  * captured and discarded, because run logging can echo raw content and must
@@ -47,7 +48,8 @@
  * on PATH and its auth must survive.
  */
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -56,7 +58,12 @@ import { isBareCommandUnsupported, planBareCommand } from '@akasecurity/plugin-s
 import type { TriageHit, TriageRecommendation } from '@akasecurity/schema';
 import { parseRecommendation } from '@akasecurity/setup-wizard';
 
-import { conversationDir, transcriptsDir } from '../history/transcripts.ts';
+import {
+  conversationDbDirs,
+  conversationPaths,
+  filesUnder,
+  transcriptsDirs,
+} from '../history/transcripts.ts';
 
 const TRIAGE_DIR = dirname(fileURLToPath(import.meta.url));
 // src/triage/judge.ts -> packages/setup-wizard/assets/triage-rubric.md
@@ -97,7 +104,7 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 // Whether an id names a SINGLE DIRECTORY under the brain root and nothing else.
 //
 // This is the guard between a value `agy` printed and a recursive, forced
-// delete: `conversationDir` is `join(brainRoot, id)`, `join` NORMALIZES, and
+// delete: `conversationPaths` joins the id onto a folder, `join` NORMALIZES, and
 // `cleanupConversation` removes the result with `{ recursive: true, force: true }`.
 // So an id that walks upward is an unrecoverable delete outside the store —
 // measured, `'../../..'` resolves to the user's HOME and `'../../../..'` to the
@@ -112,10 +119,9 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 // grandparent; this plugin runs on Windows, so a POSIX-only check is not enough.
 //
 // Rejecting is SAFE by construction: the id is DROPPED rather than returned on,
-// so attribution falls through to the directory diff, which already declines
-// whenever it cannot attribute unambiguously. The worst case of the guard is a
-// transcript left on disk — which is the ambiguous case's existing behaviour —
-// against deleting the user's home without it.
+// so attribution falls through to the run marker, which only ever names a
+// conversation holding this run's own prompt. The worst case of the guard is a
+// transcript left on disk, against deleting the user's home without it.
 //
 // Enforced at the REMOVE and nowhere else, deliberately. Rejecting at adoption
 // as well reads like defence in depth and is worse than one guard: both sites
@@ -403,20 +409,43 @@ function spawnFailureMeta(err: unknown): string {
 // Judge-conversation cleanup
 // -------------------------------------------------------------------------
 
-// The conversation ids present under the brain root right now. An unreadable
-// or absent root yields an empty set: the caller only ever uses this to
-// SUBTRACT, and an empty "before" makes the fallback ambiguous rather than
-// destructive (see cleanupConversation).
+// The conversation ids present right now, under a brain root or as a database.
+// An unreadable or absent folder adds nothing: the caller only uses this to
+// narrow where it looks for the run marker.
 export function brainConversationIds(home?: string): ReadonlySet<string> {
-  try {
-    return new Set(
-      readdirSync(transcriptsDir(home), { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => entry.name),
-    );
-  } catch {
-    return new Set();
+  const ids = new Set<string>();
+  for (const root of transcriptsDirs(home)) {
+    try {
+      for (const entry of readdirSync(root, { withFileTypes: true })) {
+        if (entry.isDirectory()) ids.add(entry.name);
+      }
+    } catch {
+      // an absent root is the usual case for one of the two
+    }
   }
+  for (const dir of conversationDbDirs(home)) {
+    try {
+      for (const name of readdirSync(dir)) {
+        const id = /^(.+)\.db(?:-wal|-shm)?$/.exec(name)?.[1];
+        if (id !== undefined) ids.add(id);
+      }
+    } catch {
+      // as above
+    }
+  }
+  return ids;
+}
+
+// Whether anything stored for this conversation contains the run marker.
+function holdsMarker(conversationId: string, marker: string, home?: string): boolean {
+  return conversationPaths(conversationId, home).some((path) => {
+    try {
+      const files = lstatSync(path).isDirectory() ? filesUnder(path) : [path];
+      return files.some((file) => lstatSync(file).isFile() && readFileSync(file).includes(marker));
+    } catch {
+      return false; // absent or unreadable proves nothing
+    }
+  });
 }
 
 // Remove the conversation this judge run created.
@@ -426,39 +455,57 @@ export function brainConversationIds(home?: string): ReadonlySet<string> {
 // data loss, while leaving a judge conversation behind merely re-surfaces the
 // user's own already-known secrets on the next scan. So:
 //   - if the run reported its conversation_id, remove exactly that one;
-//   - otherwise remove a newly-appeared conversation ONLY when there is
-//     exactly one, since a second concurrent `agy` session in another terminal
-//     makes the diff ambiguous and nothing here can tell the two apart.
-// An ambiguous case is left on disk on purpose.
+//   - otherwise remove only a newly-appeared conversation that holds the run's
+//     marker. Being the one that appeared proves nothing: the user can start a
+//     session while the judge runs, or instead of a judge that never started.
+// Anything else is left on disk on purpose.
+//
+// Returns true only when something was found for the run's conversation and all
+// of it is gone.
 export function cleanupConversation(
   conversationId: string | undefined,
   before: ReadonlySet<string>,
   home?: string,
-): void {
+  marker?: string,
+): boolean {
   // The same segment rule at the site that performs the delete, because this
   // function is exported and its `conversationId` argument is a caller's to
   // choose. An unusable id is DROPPED rather than returned on, so attribution
-  // still falls through to the diff below — the two guards therefore differ in
+  // still falls through to the marker below — the two guards therefore differ in
   // observable behaviour and neither can stand in for the other.
-  let target =
+  let targets =
+    conversationId !== undefined && isConversationSegment(conversationId) ? [conversationId] : [];
+  if (targets.length === 0 && marker !== undefined) {
+    targets = [...brainConversationIds(home)].filter(
+      (id) => !before.has(id) && isConversationSegment(id) && holdsMarker(id, marker, home),
+    );
+  }
+  const found = targets
+    .flatMap((id) => conversationPaths(id, home))
+    .filter((path) => existsSync(path));
+  for (const path of found) {
+    try {
+      rmSync(path, { recursive: true, force: true });
+    } catch {
+      // Best effort by contract. A throw here would REPLACE whatever the try
+      // block is throwing — the raw-free spawn/parse failure the caller has to
+      // act on — with an fs error about a path the user can delete themselves.
+    }
+  }
+  return found.length > 0 && !found.some((path) => existsSync(path));
+}
+
+// Raw-free: fixed text, plus the id only when it is a plain folder name.
+function leftBehindWarning(conversationId: string | undefined): string {
+  const which =
     conversationId !== undefined && isConversationSegment(conversationId)
-      ? conversationId
-      : undefined;
-  if (target === undefined) {
-    const added = [...brainConversationIds(home)].filter((id) => !before.has(id));
-    // Exactly one, or nothing is safe to attribute — and the index read is
-    // still narrowed explicitly so an empty array can never reach the remove.
-    const only = added.length === 1 ? added[0] : undefined;
-    if (only === undefined) return;
-    target = only;
-  }
-  try {
-    rmSync(conversationDir(target, home), { recursive: true, force: true });
-  } catch {
-    // Best effort by contract. A throw here would REPLACE whatever the try
-    // block is throwing — the raw-free spawn/parse failure the caller has to
-    // act on — with an fs error about a path the user can delete themselves.
-  }
+      ? ` ${conversationId}`
+      : '';
+  return (
+    `AKA could not delete the conversation${which} of its judge run. If one was saved, it can ` +
+    'hold the raw values: delete it yourself from the brain/ and conversations/ folders under ' +
+    '~/.gemini/antigravity-cli/ (or ~/.gemini/antigravity/).\n'
+  );
 }
 
 // -------------------------------------------------------------------------
@@ -477,6 +524,8 @@ export interface JudgeDeps {
   // Override the OS home root when locating the brain store for cleanup.
   // Supplied only by tests/harnesses; no production call site passes it.
   home?: string;
+  // Where the could-not-delete warning goes; stderr when not given.
+  warn?: (message: string) => void;
 }
 
 // The minimized egress projection: what actually crosses to the model. The
@@ -514,7 +563,9 @@ export function runJudge(hits: readonly TriageHit[], deps: JudgeDeps): TriageRec
 
   const rubric = deps.loadRubric?.() ?? readFileSync(DEFAULT_RUBRIC_PATH, 'utf8');
   const hitsJsonl = hits.map((h) => JSON.stringify(toJudgePayload(h))).join('\n');
-  const fullPrompt = `${rubric}\n\n## Hits\n\n\`\`\`\n${hitsJsonl}\n\`\`\`\n`;
+  // Unique to this run: it is how cleanup knows its own conversation.
+  const marker = `aka-judge-run-${randomUUID()}`;
+  const fullPrompt = `${marker}\n\n${rubric}\n\n## Hits\n\n\`\`\`\n${hitsJsonl}\n\`\`\`\n`;
 
   // Fixed flags and nothing else — every raw-bearing byte rides stdin. That is
   // what lets this argv cross cmd.exe intact. The two `stream-json` formats are
@@ -533,6 +584,7 @@ export function runJudge(hits: readonly TriageHit[], deps: JudgeDeps): TriageRec
   // conversation_id can still be attributed by difference.
   const before = brainConversationIds(deps.home);
   let conversationId: string | undefined;
+  let ran = false;
   try {
     let stdout: string;
     try {
@@ -565,10 +617,20 @@ export function runJudge(hits: readonly TriageHit[], deps: JudgeDeps): TriageRec
     // malformed-stream throw would again skip the assignment, and cleanup would
     // fall to the directory diff, which declines to act whenever it cannot
     // attribute unambiguously.
+    ran = true;
     const scan = scanEventStream(stdout);
     conversationId = scan.conversationId;
     return parseVerdict(envelopeFrom(scan).response);
   } finally {
-    cleanupConversation(conversationId, before, deps.home);
+    const removed = cleanupConversation(conversationId, before, deps.home, marker);
+    // A spawn that never started a conversation has nothing to report.
+    const saved =
+      ran ||
+      conversationId !== undefined ||
+      [...brainConversationIds(deps.home)].some((id) => !before.has(id));
+    if (!removed && saved) {
+      const warn = deps.warn ?? ((message: string) => process.stderr.write(message));
+      warn(leftBehindWarning(conversationId));
+    }
   }
 }

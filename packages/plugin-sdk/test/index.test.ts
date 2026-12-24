@@ -205,6 +205,7 @@ const PUBLIC_VALUE_EXPORTS = [
   'offersCaptureStatusReader',
   'offersMaintenance',
   'openScanVault',
+  'parseHookFailOpenReason',
   'prohibitedModelMessage',
   'promptRedactionLines',
   'promptRedactionMode',

@@ -213,9 +213,9 @@ describe('the built scan worker', () => {
     });
 
     // Fail-open first, and on THIS host that means an explicit allow literal:
-    // silence is read as a deny, so an absent decision would wedge the user's
-    // every tool call. Asserting the literal (not the absence of a deny) is
-    // what keeps this from passing on empty stdout.
+    // the adapter always prints its answer, so that it does not depend on how a
+    // version of the host reads silence. Asserting the literal (not the absence of
+    // a deny) is what keeps this from passing on empty stdout.
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('"decision"');
 

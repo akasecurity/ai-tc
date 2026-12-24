@@ -46,3 +46,39 @@ A plugin hook with a timeout of 2 seconds that sleeps for 6: 1.6.3 runs the call
 hooks in `hooks.json` to fail open on execution errors (missing binaries, timeouts,
 invalid JSON, or unrecognized decisions) instead of blocking every matching tool
 call".
+
+Only 1.5.21 and 1.6.3 were tried around that change. That it came with 1.5.25 is from
+the release notes, which name user and workspace hooks, not hooks of a plugin. Texts
+that say "before 1.5.25" or "from 1.5.25 on" rest on them.
+
+## A hook that fails in another way
+
+A plugin with one hook that does nothing but fail, on 1.1.28, 1.2.17, 1.4.12, 1.5.21
+and 1.6.3, followed by a `run_command` call:
+
+| Hook                                   | Up to 1.5.21 | 1.6.3 |
+| -------------------------------------- | ------------ | ----- |
+| `PreToolUse`, exits with 1             | refused      | runs  |
+| `PreToolUse`, prints invalid JSON      | refused      | runs  |
+| `PreToolUse`, runs past its timeout    | refused      | runs  |
+| `PreToolUse`, prints nothing, exits 0  | runs         | runs  |
+| `PreInvocation`, runs past its timeout | runs         | runs  |
+
+## How much of a skill is read
+
+- The body of a `SKILL.md` is cut after 24,000 bytes when the user starts the skill
+  as a slash command: the text ends with `<truncated N bytes>`, on all of the versions
+  above. `agy plugin validate` warns from 1.4.6 on: "the body is 59948 bytes; only the
+  first 24000 are loaded". 1.1.28 and 1.2.17 print no warning.
+- `read_file` 1.6.3 returns "at most 800 lines or 46080 bytes" of a file, refuses a
+  relative path, and reads a file beside a plugin's `SKILL.md` without asking.
+- The text of the slash command names the path of the `SKILL.md`. Release notes, 1.5.22:
+  "Fixed explicit `/<skill>` slash-command invocations omitting the skill's `SKILL.md`
+  path".
+- `PLUGIN_ROOT` is empty in the shell of `run_command` (1.6.3).
+
+## `hooks.json` in the log
+
+For a file it rejects, the CLI writes a line "failed to parse hooks for plugin" with
+the reason to `~/.gemini/antigravity-cli/log/` (1.1.28 to 1.6.3), also where
+`agy plugin validate` answers `[ok]`.

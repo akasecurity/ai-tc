@@ -1,14 +1,15 @@
 // Drives the REAL built pre-tool-use hook as a child process.
 //
 // The headline invariant here is Antigravity-specific and is the reason this
-// suite exists at all: THE HOST FAILS CLOSED. Antigravity reads a non-zero exit
-// — or stdout that its schema rejects, including empty stdout — as a `deny` on
-// the tool call, and surfaces it as "Tool call denied by <hook>". So on this
-// host "fail-open" cannot mean "say nothing and exit 0" the way it does for
-// Claude Code and Codex: every path must print an explicit
-// {"decision":"allow"}. A regression that merely stopped printing would be
-// invisible to a unit test of the decision module and would block every tool
-// call the user makes.
+// suite exists at all: THE HOST CAN FAIL CLOSED. Before 1.5.25 Antigravity reads a
+// non-zero exit, or stdout that is not valid JSON, as a `deny` on the tool call,
+// and surfaces it as "Tool call denied by <hook>". An empty stdout with exit 0 ran
+// the call on the versions tried (test/fixtures/hooks/host-answers.md), which
+// is an observation and not a promise. So "fail-open" does not mean "say nothing
+// and exit 0" here the way it does for Claude Code and Codex: every path must print
+// an explicit {"decision":"allow"}, which does not depend on how a version reads silence. A
+// regression that merely stopped printing would be invisible to a unit test of the
+// decision module.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -105,8 +106,8 @@ describe('pre-tool-use built hook — the pointer deny precedes the store open',
   });
 
   it('emits an EXPLICIT allow on a clean command over the same corrupt store', () => {
-    // The fail-closed regression: an earlier design exited 0 with no stdout on
-    // this path, which Antigravity reads as a deny. Asserting the literal
+    // An earlier design exited 0 with no stdout on this path, which leaves the
+    // answer to how a version of the host reads silence. Asserting the literal
     // `allow` (not merely the absence of "deny") is the only form that catches
     // it — empty stdout satisfies every not.toContain.
     withTempHome((home) => {

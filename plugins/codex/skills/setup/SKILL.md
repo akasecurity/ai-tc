@@ -37,6 +37,12 @@ until step 5 (or a floor fallback in step 3 if the calibration can't complete).
 
 ## Execution contract (read before step 0)
 
+In the commands below, `/<plugin-root>` stands for the absolute path of this plugin's
+folder: the absolute path of this `SKILL.md`, as Codex gave it to you, without
+`/skills/<name>/SKILL.md` at its end. Write that path in place of `/<plugin-root>`;
+this shell has no variable for it. Do not search for the folder: another version of
+the plugin may be installed beside it.
+
 Every script prints output in three region kinds. Your job for each is fixed:
 
 - **`<<<AKA_SHOW … AKA_SHOW>>>`** — relay every AKA_SHOW region verbatim as your
@@ -75,7 +81,7 @@ the fence, or reformat it (unfenced, Markdown collapses the indentation and
 mangles the `●` lines).
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/intro.js" "${PLUGIN_ROOT}/.codex-plugin/plugin.json" --session "${CODEX_SESSION_ID}"
+node "/<plugin-root>/scripts/intro.js" "/<plugin-root>/.codex-plugin/plugin.json" --session "${CODEX_SESSION_ID}"
 ```
 
 If the card ends with "Codex left no mark of aka-codex's PreToolUse hook for this
@@ -188,7 +194,7 @@ First check whether to ask at all. This reads the attachment and any managed
 settings and writes nothing:
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/onboard.js" --sighting-share-ask
+node "/<plugin-root>/scripts/onboard.js" --sighting-share-ask
 ```
 
 Read `askSightingShare` from its AKA_FRAME_JSON region. When it is `false` —
@@ -219,10 +225,10 @@ Record the answer straight away and relay the AKA_SHOW line it prints:
 
 ```bash
 # Share with my organization
-node "${PLUGIN_ROOT}/scripts/onboard.js" --sighting-share-consent grant
+node "/<plugin-root>/scripts/onboard.js" --sighting-share-consent grant
 
 # Don't share (also clears any earlier grant)
-node "${PLUGIN_ROOT}/scripts/onboard.js" --sighting-share-consent revoke
+node "/<plugin-root>/scripts/onboard.js" --sighting-share-consent revoke
 ```
 
 ## 2. Save the answer, then branch
@@ -243,7 +249,7 @@ it.
   access is granted beyond what that path already granted:
 
   ```bash
-  node "${PLUGIN_ROOT}/scripts/onboard.js" --historical full
+  node "/<plugin-root>/scripts/onboard.js" --historical full
   ```
 
 - **If the user chose "Not now"** — take the **start-light** path.
@@ -267,7 +273,7 @@ it.
      `warn`; code_context, config at `monitor`).
 
      ```bash
-     node "${PLUGIN_ROOT}/scripts/start-light.js"
+     node "/<plugin-root>/scripts/start-light.js"
      ```
 
   2. **Confirm or adjust.** Ask — per the execution contract's decision rules —
@@ -289,10 +295,10 @@ it.
 
      ```bash
      # Kept the recommended defaults
-     node "${PLUGIN_ROOT}/scripts/onboard.js" --floor
+     node "/<plugin-root>/scripts/onboard.js" --floor
 
      # Adjusted one or more packs — <json> is the merged 8-pack map
-     node "${PLUGIN_ROOT}/scripts/onboard.js" --posture '<json>'
+     node "/<plugin-root>/scripts/onboard.js" --posture '<json>'
      ```
 
      Either write prints `✓ Set all K detection categories` (the `--floor`
@@ -336,7 +342,7 @@ anytime from the dashboard."
   run the pipe below:
 
   ```bash
-  node "${PLUGIN_ROOT}/scripts/onboard.js" --model-judge-consent
+  node "/<plugin-root>/scripts/onboard.js" --model-judge-consent
   ```
 
 - **If the user chose "No, keep it local"** — do **not** run the pipe. The judge
@@ -347,14 +353,14 @@ anytime from the dashboard."
   with **no `--surfaced` flag**:
 
   ```bash
-  node "${PLUGIN_ROOT}/scripts/onboard.js" --floor
+  node "/<plugin-root>/scripts/onboard.js" --floor
   ```
 
 Pipe the backfill's triage stream straight into the `apply-suppressions`
 adapter in **PREVIEW** mode (no `--confirmed`):
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/backfill.js" --triage | node "${PLUGIN_ROOT}/scripts/apply-suppressions.js"
+node "/<plugin-root>/scripts/backfill.js" --triage | node "/<plugin-root>/scripts/apply-suppressions.js"
 ```
 
 The backfill sweeps prior Codex CLI session rollouts (last 30 days, all
@@ -409,7 +415,7 @@ not leave setup half-applied. Apply the conservative severity floor, **tell the
 user it happened**, and continue to step 6:
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/onboard.js" --floor
+node "/<plugin-root>/scripts/onboard.js" --floor
 ```
 
 Say plainly: the historical scan couldn't finish, so AKA is starting from the
@@ -543,7 +549,7 @@ recommended.
    another code fence, strip the fence, or reformat it):
 
    ```bash
-   node "${PLUGIN_ROOT}/scripts/start-light.js" --adjust-confirm --recommended '<recommended-json>' --posture '<merged-json>' --current '<current-json>'
+   node "/<plugin-root>/scripts/start-light.js" --adjust-confirm --recommended '<recommended-json>' --posture '<merged-json>' --current '<current-json>'
    ```
 
    `<recommended-json>` is the calibrated recommended posture the preview printed
@@ -585,7 +591,7 @@ be LOWERED from a stronger existing setting` footer whenever a pick weakens
    rest, so a pack hardened out of band is never downgraded):
 
    ```bash
-   node "${PLUGIN_ROOT}/scripts/apply-suppressions.js" --confirmed --plan <path>
+   node "/<plugin-root>/scripts/apply-suppressions.js" --confirmed --plan <path>
    ```
 
    If that `--confirmed` run exits non-zero (or `--plan` is missing/unreadable),
@@ -597,7 +603,7 @@ be LOWERED from a stronger existing setting` footer whenever a pick weakens
    Then overwrite **only the packs the user changed** with their chosen levels:
 
    ```bash
-   node "${PLUGIN_ROOT}/scripts/onboard.js" --posture '<changed-packs-json>'
+   node "/<plugin-root>/scripts/onboard.js" --posture '<changed-packs-json>'
    ```
 
    `<changed-packs-json>` carries **only** the packs the user adjusted (not the
@@ -647,7 +653,7 @@ is safe — a non-zero exit means **nothing** persisted, so re-applying the
 conservative floor cannot collide with a partially-written posture.
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/apply-suppressions.js" --confirmed --plan <path>
+node "/<plugin-root>/scripts/apply-suppressions.js" --confirmed --plan <path>
 ```
 
 The script prints the applying confirmation — `✓ Set all K detection categories
@@ -698,7 +704,7 @@ is additive and machine-only; only the fenced install summary above is
 user-facing.
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/firstrun.js" --surfaced <count> --live-keys <count> --session "${CODEX_SESSION_ID}"
+node "/<plugin-root>/scripts/firstrun.js" --surfaced <count> --live-keys <count> --session "${CODEX_SESSION_ID}"
 ```
 
 **Then hand off to the dashboard.** When the payload carries a positive
@@ -726,7 +732,7 @@ nothing surfaced), skip this handoff question rather than inventing a count.
 (the same text `maskedFindings` came from) on stdin:
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/remediate.js" <<'AKA_FRAME'
+node "/<plugin-root>/scripts/remediate.js" <<'AKA_FRAME'
 <the <<<AKA_FRAME_JSON … AKA_FRAME_JSON>>> block captured in step 3, verbatim>
 AKA_FRAME
 ```
@@ -780,7 +786,7 @@ the chosen posture level, feeding it the SAME calibration frame block again on
 stdin:
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/remediate.js" --option <id> --posture <level> <<'AKA_FRAME'
+node "/<plugin-root>/scripts/remediate.js" --option <id> --posture <level> <<'AKA_FRAME'
 <the same block>
 AKA_FRAME
 ```
@@ -798,7 +804,7 @@ mode with the chosen option's id (the id in parentheses above, e.g. **Leave** �
 `leave`), feeding it the SAME calibration frame block again on stdin:
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/remediate.js" --option <id> <<'AKA_FRAME'
+node "/<plugin-root>/scripts/remediate.js" --option <id> <<'AKA_FRAME'
 <the same block>
 AKA_FRAME
 ```

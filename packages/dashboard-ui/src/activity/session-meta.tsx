@@ -326,7 +326,7 @@ const HARNESS_LOGS = 'Source: harness logs';
 const SOURCE_LINE: Record<Harness, string> = {
   [HARNESS.ClaudeCode]: 'Source: ~/.claude/projects',
   [HARNESS.Codex]: 'Source: ~/.codex/sessions',
-  [HARNESS.Antigravity]: 'Source: ~/.gemini/antigravity/brain',
+  [HARNESS.Antigravity]: 'Source: ~/.gemini/antigravity-cli/brain',
   [HARNESS.ClaudeDesktop]: "Imported from Claude Desktop's session files",
   [HARNESS.Cursor]: HARNESS_LOGS,
   [HARNESS.Copilot]: HARNESS_LOGS,

@@ -212,7 +212,8 @@ resolution, tool-name → scannable-field tables).
 **The hosts' hook contracts are NOT equivalent, and the differences are behavioral, not
 cosmetic.** Each plugin's `skills/setup/SKILL.md` carries a "Known limitations" section that
 is the authority on what its host can actually enforce; keep it accurate when the adapter
-changes. The gaps that exist today:
+changes. For Antigravity that section is a short form, and the full text is in
+`skills/setup/references/known-limitations.md` beside it: change both. The gaps that exist today:
 
 - **Codex** fires its tool hooks per tool call, including each call a code-mode `exec`
   script makes (`exec_command` arrives as `Bash`, the web tool as `webrun`, MCP tools as
@@ -301,14 +302,15 @@ changes. The gaps that exist today:
   fixtures sit in a separate `test/fixtures/vscode-provisional/` directory, and
   `plugins/copilot/test/fixture-provenance.test.ts` is what keeps a doc-derived specimen from
   being filed among the recordings.
-- **Antigravity also fails CLOSED**, which inverts this repo's §1 rule at the boundary: a
-  hook that exits non-zero, is killed on timeout, or prints nothing is read as a `deny` on
-  every tool call. "Fail-open" there therefore means _always printing an explicit_
-  `{"decision":"allow"}`, which is what `runHookFailOpen` in
+- **Antigravity before 1.5.25 also fails CLOSED**, which inverts this repo's §1 rule at the
+  boundary: a PreToolUse hook that exits non-zero, is killed on timeout, or prints invalid
+  JSON is read as a `deny` on every tool call. From 1.5.25 on, by the release notes, the call runs. "Fail-open"
+  there therefore means _always printing an explicit_ `{"decision":"allow"}`, which is what
+  `runHookFailOpen` in
   `plugins/antigravity/src/hooks/shared.ts` guarantees — including on a throw and on its own
-  watchdog. A silent exit is a bug that would block the user's every tool call. The guarantee
-  holds over everything that **yields** and cannot reach a body that blocks the thread; §1
-  states that limit and names the two suites that cover each half.
+  watchdog. A failing exit is a bug that would block the user's every tool call on the older
+  versions. The guarantee holds over everything that **yields** and cannot reach a body that
+  blocks the thread; §1 states that limit and names the two suites that cover each half.
 - **Cursor fails open on silence, and the exit code is what the adapter guards.** A hook
   that writes nothing and exits 0 is read as allowed, and Cursor fails open on a crash, a
   timeout or unparseable output unless an entry sets `failClosed`, which the installer

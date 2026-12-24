@@ -6,12 +6,12 @@
 // module registry is reset before each import. `os.homedir()` is pointed at a
 // throwaway home per case: a lookup with none set, or with `refuse`, throws
 // rather than falling through to the real home.
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import type * as NodeOs from 'node:os';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { readHookFailOpens } from '@akasecurity/plugin-sdk';
+import { hookFailOpensPath, readHookFailOpens } from '@akasecurity/plugin-sdk';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
 import { removeTree } from '../../../test/helpers/remove-tree.ts';
@@ -54,6 +54,25 @@ describe('the fail-open counting child', () => {
     expect(tally?.lastAtMs).toBeGreaterThanOrEqual(before);
     expect(tally?.lastAtMs).toBeLessThanOrEqual(after);
     expect(exit).toHaveBeenCalledWith(0);
+  });
+
+  it.each([
+    ['pre-tool-use-threw', { 'pre-tool-use-threw': 1 }],
+    ['text that is no reason', undefined],
+    [undefined, undefined],
+  ])('records the reason %j it is given only when that is a known one', async (given, reasons) => {
+    const argv = process.argv;
+    process.argv = ['node', 'fail-open-count.js', ...(given === undefined ? [] : [given])];
+    try {
+      await import('../src/fail-open-count.ts');
+    } finally {
+      process.argv = argv;
+    }
+
+    const dataDir = join(osHome.dir, '.aka', 'data');
+    expect(readHookFailOpens(dataDir)?.failOpens).toBe(1);
+    expect(readHookFailOpens(dataDir)?.reasons).toEqual(reasons);
+    expect(readFileSync(hookFailOpensPath(dataDir), 'utf8')).not.toContain('no reason');
   });
 
   it('still exits 0, without throwing, when the platform cannot name a home', async () => {

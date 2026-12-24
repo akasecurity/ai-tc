@@ -1,6 +1,8 @@
 // What this pins: which parts of an MCP call's arguments are scanned at all. A
 // string or key the walk skips is a silent bypass: the hook still exits 0 and the
 // session looks protected.
+import { Worker } from 'node:worker_threads';
+
 import { describe, expect, it } from 'vitest';
 
 import { bundledDetections, scanText } from '../src/index.ts';
@@ -457,5 +459,26 @@ describe('mcpInputFields — the bounds themselves', () => {
   it('reads a value six levels down and none below', () => {
     expect(valueLeaves(mcpInputFields(nested(6)))).toHaveLength(1);
     expect(valueLeaves(mcpInputFields(nested(7)))).toHaveLength(0);
+  });
+
+  // Runs the walk in a worker whose heap holds the arguments but not one more
+  // array per object. The objects are one shared reference, so the arguments
+  // themselves stay small.
+  it('keeps nothing for an object that has no keys', async () => {
+    const url = new URL('../src/mcp-input.ts', import.meta.url).href;
+    const worker = new Worker(
+      `import(${JSON.stringify(url)}).then(({ mcpInputFields }) => {
+        const items = new Array(5_000_000).fill({});
+        const fields = mcpInputFields({ items, note: 'x' });
+        require('node:worker_threads').parentPort.postMessage(fields.map((f) => f.path[0]));
+      });`,
+      { eval: true, resourceLimits: { maxOldGenerationSizeMb: 128 } },
+    );
+    const paths = await new Promise((resolve, reject) => {
+      worker.once('message', resolve);
+      worker.once('error', reject);
+    });
+    await worker.terminate();
+    expect(paths).toEqual(['note', '<mcp-object-keys>']);
   });
 });

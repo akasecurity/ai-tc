@@ -141,11 +141,13 @@ export const runPreToolUse: HookHandler = async (event, stdin, options = {}) => 
     await runtime.close();
   }
 
-  // Arguments past the walk bounds went unscanned, which the fail-open tally
-  // counts so `aka status` does not read this machine as fully scanned.
-  if (collected.truncated) countFailOpen(options.countFailOpen);
-
   const decision = decidePreToolUse(call.name, scanned, collected.truncated);
+  // Arguments past the walk bounds go through unscanned, which the fail-open tally
+  // counts so `aka status` does not read this machine as fully scanned. A refused
+  // call passes nothing on, so it is not counted.
+  if (collected.truncated && decision.output === null) {
+    countFailOpen('input-unscanned', options.countFailOpen);
+  }
   if (decision.notice !== undefined) writeNotice(decision.notice);
   return decision.output ?? undefined;
 };

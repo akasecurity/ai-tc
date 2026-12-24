@@ -140,34 +140,54 @@ describe('runPreToolUse', () => {
 
   it('counts MCP arguments past the walk bounds as a fail-open', async () => {
     store.seedPolicy('block');
-    let counted = 0;
+    const counted: string[] = [];
     const deep = { a: { b: { c: { d: { e: { f: { g: 'past the depth bound' } } } } } } };
     const output = await runPreToolUse('preToolUse', call('MCP:deep', deep), {
       akaHome: store.akaHome,
-      countFailOpen: () => {
-        counted += 1;
+      countFailOpen: (reason) => {
+        counted.push(reason);
       },
     });
     expect(output).toBeUndefined();
-    expect(counted).toBe(1);
+    expect(counted).toEqual(['input-unscanned']);
     expect(stderr.filtered()).toContain('was not checked');
+  });
+
+  it('counts nothing for a call it refuses, whose arguments never went through', async () => {
+    const counted: string[] = [];
+    const deep = { a: { b: { c: { d: { e: { f: { g: 'past the depth bound' } } } } } } };
+    const answer = () =>
+      runPreToolUse('preToolUse', call('MCP:deep', { token: FIXTURE.example, ...deep }), {
+        akaHome: store.akaHome,
+        countFailOpen: (reason) => {
+          counted.push(reason);
+        },
+      });
+    store.seedPolicy('block');
+    expect(reasonOf(await answer())).toContain(RULE_ID);
+    expect(counted).toEqual([]);
+
+    // The control: the same call is counted once it is let through.
+    store.seedPolicy('warn');
+    expect(await answer()).toBeUndefined();
+    expect(counted).toEqual(['input-unscanned']);
   });
 
   it('counts nothing for MCP arguments inside the walk bounds', async () => {
     store.seedPolicy('block');
-    let counted = 0;
+    const counted: string[] = [];
     const output = await runPreToolUse(
       'preToolUse',
       call('MCP:send_message', { channel: 'ops', body: { text: 'hello', tags: ['a', 'b'] } }),
       {
         akaHome: store.akaHome,
-        countFailOpen: () => {
-          counted += 1;
+        countFailOpen: (reason) => {
+          counted.push(reason);
         },
       },
     );
     expect(output).toBeUndefined();
-    expect(counted).toBe(0);
+    expect(counted).toEqual([]);
     // The control: the store was opened, so the call was scanned.
     expect(existsSync(join(store.akaHome, 'data', 'aka.db'))).toBe(true);
   });

@@ -1,20 +1,18 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-
 import { SIGHTING_SHARE_PAYLOAD_NOTE, SIGHTING_SHARE_ROTATION_NOTE } from '@akasecurity/schema';
 import { describe, expect, it } from 'vitest';
 
-const doc = readFileSync(
-  fileURLToPath(new URL('../skills/setup/SKILL.md', import.meta.url)),
-  'utf8',
-);
+import { readSetupFile } from './helpers/setup-skill.ts';
+
+const doc = readSetupFile('SKILL.md');
 
 describe('setup credential-sightings question', () => {
   const start = doc.indexOf(
     '## 1b. Ask about sharing credential sightings — attached machines only',
   );
   const end = doc.indexOf('## 2. Save the answer, then branch');
-  const step = doc.slice(start, end);
+  // The check is in SKILL.md, the question in the file it links to.
+  const check = doc.slice(start, end);
+  const step = check + readSetupFile('references/sighting-share.md');
 
   it('is its own step, before the answers are saved', () => {
     expect(start).toBeGreaterThan(-1);
@@ -22,10 +20,11 @@ describe('setup credential-sightings question', () => {
   });
 
   it('checks whether to ask before asking, and skips on standalone or managed machines', () => {
-    const check = step.indexOf('onboard.js" --sighting-share-ask');
+    const ask = step.indexOf('onboard.js" --sighting-share-ask');
     const question = step.indexOf('Share credential sightings with your organization?');
-    expect(check).toBeGreaterThan(-1);
-    expect(question).toBeGreaterThan(check);
+    expect(ask).toBeGreaterThan(-1);
+    expect(question).toBeGreaterThan(ask);
+    expect(check).toContain('](references/sighting-share.md)');
     expect(step).toContain('`askSightingShare`');
     expect(step).toMatch(
       /standalone, or its organization's managed settings already\s+decide the answer/,

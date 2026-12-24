@@ -2,9 +2,9 @@
  * Setup-intro card — the first screen of the aka-setup wizard (the onboarding
  * mock). Invoked by the wizard as:
  *
- *   node scripts/intro.js <path-to-.antigravity-plugin/plugin.json>
+ *   node scripts/intro.js <path-to-plugin.json>
  *
- * The wizard passes the manifest path (it has ${PLUGIN_ROOT} in the shell).
+ * The wizard passes the manifest path (plugin.json in the plugin folder).
  * Factual fields — version, repository, publisher — are read from that
  * manifest so the card never drifts from the actually-installed plugin; the
  * descriptive copy (display name, tagline, "what it adds") is product wording
@@ -25,43 +25,40 @@ const NAME = 'AKA Security';
 const TAGLINE = 'Agent Harness Security for Antigravity CLI.';
 const ADDS = 'Secures your local environment to prevent secret leakage and vulnerabilities.';
 
-interface Manifest {
-  version?: string;
-  homepage?: string;
-  author?: { name?: string } | string;
-}
+type Fields = Record<string, unknown>;
+
+// The manifest is read as it is on disk: a field of another type counts as missing.
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+const fields = (value: unknown): Fields =>
+  typeof value === 'object' && value !== null ? (value as Fields) : {};
 
 // "https://github.com/org/repo/tree/main/..." → "github.com/org/repo", the
 // compact form the mock shows. Falls back to the raw value if it isn't a URL.
-function repoLabel(homepage: string | undefined): string {
-  if (!homepage) return '';
+function repoLabel(homepage: string): string {
   const stripped = homepage.replace(/^https?:\/\//, '');
   const parts = stripped.split('/');
   return parts.length >= 3 ? parts.slice(0, 3).join('/') : stripped;
 }
 
-function authorName(author: Manifest['author']): string {
-  if (typeof author === 'string') return author;
-  return author?.name ?? '';
-}
-
 const manifestPath = process.argv[2];
 
-let manifest: Manifest = {};
+let manifest: Fields = {};
 try {
-  manifest = JSON.parse(readFileSync(manifestPath ?? '', 'utf8')) as Manifest;
+  manifest = fields(JSON.parse(readFileSync(manifestPath ?? '', 'utf8')));
 } catch {
   // Keep manifest empty; the card renders with product copy + blank facts.
 }
+const listing = fields(manifest.interface);
 
 process.stdout.write(
   `${fenced(
     renderSetupIntro({
       name: NAME,
       tagline: TAGLINE,
-      repository: repoLabel(manifest.homepage),
-      version: manifest.version ?? '',
-      publisher: authorName(manifest.author),
+      repository: repoLabel(text(manifest.homepage) || text(listing.websiteUrl)),
+      version: text(manifest.version),
+      publisher:
+        text(manifest.author) || text(fields(manifest.author).name) || text(listing.developerName),
       adds: ADDS,
     }),
   )}\n`,

@@ -915,5 +915,22 @@
     "label": "code: declared from a bare name",
     "text": "const token = SEAT;",
     "shouldMatch": false
+  },
+  {
+    "label": "KNOWN GAP: a regular expression literal with a space in it is reported up to the space",
+    "text": "secret = /foo bar|baz/i",
+    "shouldMatch": true,
+    "expectedSpans": [
+      {
+        "start": 9,
+        "end": 13
+      }
+    ],
+    "expectedVariableName": "secret"
+  },
+  {
+    "label": "KNOWN GAP: a long sig value after a space goes unreported when a short number and a fail count lead the row",
+    "text": "PASS=042,fail=0 sig=x7KdP2mQ9vRt4LwZ8nBs6HcY1jFg3TaE",
+    "shouldMatch": false
   }
 ]

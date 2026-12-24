@@ -66,6 +66,13 @@ interface ScriptedFactory {
   built: Built[];
 }
 
+// A missing key must fail the case rather than look up an empty one.
+function probeKey(rule: Rule): string {
+  const key = ruleProbeKey(rule);
+  if (key === undefined) throw new Error(`${rule.id} has no probe key`);
+  return key;
+}
+
 // A factory whose scanners run the scan on the calling thread, or answer with
 // the outcomes the case scripts.
 function scriptedFactory(
@@ -266,7 +273,7 @@ describe('the isolated scanner factory', () => {
         .flatMap((entry): unknown[] => Object.values(entry.opts ?? {}))
         .filter((v) => typeof v === 'function'),
     ).toEqual([]);
-    expect(gateway.verdicts.get(ruleProbeKey(PULLED) ?? '')?.verdict).toBe('safe');
+    expect(gateway.verdicts.get(probeKey(PULLED))?.verdict).toBe('safe');
     expect(stderr.text()).toBe('');
   });
 
@@ -580,7 +587,7 @@ describe('the diagnostics sink', () => {
         '"pulled/factory-token" had to be terminated mid-scan. 1 pulled/custom-pack rule(s) ' +
         'are excluded; the built-in packs still run.',
     ]);
-    expect(gateway.verdicts.get(ruleProbeKey(PULLED) ?? '')?.verdict).toBe('quarantined');
+    expect(gateway.verdicts.get(probeKey(PULLED))?.verdict).toBe('quarantined');
     expect(stderr.text()).toBe('');
   });
 
@@ -629,7 +636,7 @@ describe('the scan building blocks', () => {
   it('filterUnsafeRules reports a cached quarantine to the sink', async () => {
     const stderr = captureStderr();
     const { sink, lines } = collectLines();
-    const key = ruleProbeKey(PULLED) ?? '';
+    const key = probeKey(PULLED);
     const gateway = {
       getRuleProbeVerdict: (k: string) =>
         Promise.resolve(
@@ -819,7 +826,7 @@ describe('a diagnostics sink that throws', () => {
       const findings = await scanner.scan(`KEYWORD_MARKER ${TOKEN_TEXT}`);
       expect(findings.map((f) => f.ruleId)).toEqual(['pack/keyword-marker']);
       expect(scanner.degraded()).toBe(true);
-      expect(setRuleProbeVerdict).toHaveBeenCalledWith(ruleProbeKey(PULLED), 'quarantined', 1_500);
+      expect(setRuleProbeVerdict).toHaveBeenCalledWith(probeKey(PULLED), 'quarantined', 1_500);
     } finally {
       await scanner.close();
     }
@@ -837,7 +844,7 @@ describe('a diagnostics sink that throws', () => {
     });
 
     expect(degraded).toBe(true);
-    expect(gateway.verdicts.get(ruleProbeKey(PULLED) ?? '')?.verdict).toBe('quarantined');
+    expect(gateway.verdicts.get(probeKey(PULLED))?.verdict).toBe('quarantined');
   });
 
   it('leaves a large input refused rather than failing the capture', async () => {
@@ -854,7 +861,7 @@ describe('a diagnostics sink that throws', () => {
   });
 
   it('does not reject a pre-flight that would otherwise succeed', async () => {
-    const quarantinedKey = ruleProbeKey(PULLED) ?? '';
+    const quarantinedKey = probeKey(PULLED);
     const gateway = {
       getRuleProbeVerdict: (k: string) =>
         Promise.resolve(

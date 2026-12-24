@@ -88,7 +88,7 @@ Claude Code hook server answers — draws on one deadline. Each sits inside what
   `permission: "deny"`, beforeSubmitPrompt with `continue: false`. preToolUse also counts MCP
   arguments left past the walk bounds in `plugins/cursor/src/hooks/tool-response.ts` in the
   hook fail-open tally, and reports them on stderr; it does not refuse the call for them,
-  and counts nothing for a call it refuses on a finding.
+  and counts nothing for a call it refuses.
 - **Cursor postToolUse** (the same bound and deadline): no refusal half, because the tool has
   already run. A field that comes back `scanIncomplete`, or tool output left past the walk
   bounds, is reported on stderr as unscanned and counted in the hook fail-open tally.

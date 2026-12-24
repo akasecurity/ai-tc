@@ -51,6 +51,17 @@ describe('opening a read-only store', () => {
     expect(primaryCode(err)).toBe(SQLITE_READONLY);
   });
 
+  it('refuses in the same way when the open would read past a lock', (ctx) => {
+    store.open().close();
+    const readOnly = readOnlyStore(store.dbFile, { onCleanup: store.onCleanup });
+    if (!readOnly.effective) {
+      ctx.skip('the mode change does not deny writes here (Windows, or running as root)');
+      return;
+    }
+    const err = errorFrom(() => openLocalDatabase(store.dataDir, { readWhileLocked: true }));
+    expect(primaryCode(err)).toBe(SQLITE_READONLY);
+  });
+
   it('keeps refusing across repeated attempts', (ctx) => {
     store.open().close();
     const readOnly = readOnlyStore(store.dbFile, { onCleanup: store.onCleanup });

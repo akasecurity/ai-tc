@@ -22,6 +22,9 @@ tests fail here instead of the hook going quiet in a user's session.
   (2026-12-22), in a separate `codex exec` session with one local MCP server
   named `echo`. The arguments arrive as an object under `tool_input`.
 
+`host-answers.md` is no payload: it says what Codex tells the model about a skill and which
+variables the shell of a skill has. `test/skill-files.test.ts` rests on it.
+
 ## What was rewritten before commit
 
 - **Paths**: the isolated `$CODEX_HOME` became `/Users/dev/.codex` and the

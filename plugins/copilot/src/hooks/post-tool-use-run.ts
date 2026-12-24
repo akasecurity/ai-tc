@@ -164,7 +164,7 @@ export const runPostToolUse: HookHandler = async (event, stdin, options = {}) =>
   // Part of the result reached the model with no verdict on it: a field whose
   // bounded scan did not finish, or text the walk bounds left out. Neither is
   // withheld on this host, so both are counted like any fail-open.
-  if (outcome.unscanned) countFailOpen(options.countFailOpen);
+  if (outcome.unscanned) countFailOpen('response-unscanned', options.countFailOpen);
 
   const decision = responseDecision(dialect, outcome);
   // Set only on a dialect whose stdout has no field to carry it, so this never

@@ -370,13 +370,13 @@ describe.each(DIALECTS)('runUserPromptSubmit on the $kind dialect', (d) => {
 describe.each(DIALECTS)(
   'runUserPromptSubmit counts an unscanned prompt on the $kind dialect',
   (d) => {
-    async function count(prompt: string, options: { scanWorkerUrl?: URL } = {}): Promise<number> {
-      let calls = 0;
+    async function count(prompt: string, options: { scanWorkerUrl?: URL } = {}): Promise<string[]> {
+      const calls: string[] = [];
       await runUserPromptSubmit(d.event, JSON.stringify(d.payload(prompt, cwd)), {
         akaHome,
         ...options,
-        countFailOpen: () => {
-          calls += 1;
+        countFailOpen: (reason) => {
+          calls.push(reason);
         },
       });
       return calls;
@@ -384,8 +384,8 @@ describe.each(DIALECTS)(
 
     it('counts nothing for a prompt scanned in full, finding or not', async () => {
       seedPolicy('warn');
-      expect(await count(`deploy ${FIXTURE.example}`)).toBe(0);
-      expect(await count('nothing to see here')).toBe(0);
+      expect(await count(`deploy ${FIXTURE.example}`)).toEqual([]);
+      expect(await count('nothing to see here')).toEqual([]);
       // Positive control: both prompts really were scanned and recorded.
       expect(promptRows()).toHaveLength(2);
       expect(findingRows().map((r) => r.rule_id)).toEqual([RULE_ID]);
@@ -399,7 +399,9 @@ describe.each(DIALECTS)(
         Math.ceil(LARGE_INPUT_THRESHOLD_CHARS / 27),
       );
       const absent = pathToFileURL(join(root, 'no-worker-here', 'scan-worker.js'));
-      expect(await count(filler, { scanWorkerUrl: absent })).toBe(d.kind === 'cli' ? 1 : 0);
+      expect(await count(filler, { scanWorkerUrl: absent })).toEqual(
+        d.kind === 'cli' ? ['input-unscanned'] : [],
+      );
       // Positive control: the prompt really was refused rather than scanned.
       const attrs = JSON.parse(String(promptRows()[0]?.attributes)) as Record<string, unknown>;
       expect(['unavailable', 'timeout']).toContain(attrs.scan_incomplete);

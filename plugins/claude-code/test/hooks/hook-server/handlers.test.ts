@@ -2,6 +2,7 @@
 // temp home: what each returns is what the node hook would have written to
 // stdout, and it leaves the process as it found it.
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -13,6 +14,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
 import { applyOnboarding, openLocalDatabase } from '@akasecurity/persistence';
@@ -25,6 +27,7 @@ import {
 import { VAULT_CONSENT_VERSION } from '@akasecurity/schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { lockStore } from '../../../../../packages/persistence/test/helpers/fault-injection.ts';
 import { ISSUED_TWILIO_SID } from '../../../../../test/helpers/issued-secret.ts';
 import { removeTree } from '../../../../../test/helpers/remove-tree.ts';
 import { FORWARDED_ENV, REMOTE_CONTROL_ENV } from '../../../src/hooks/hook-server/forwarded-env.ts';
@@ -489,6 +492,48 @@ describe('a held gateway', () => {
     expect(first).not.toBeNull();
     expect(second === first).toBe(true);
     expect(openGateway(loadConfig()).gateway === first).toBe(true);
+  });
+
+  it('is not kept past the hook when it opened past a held lock', async () => {
+    await reuseGateways(true);
+    const { dbPath } = loadConfig();
+    openLocalDatabase(join(dbPath, '..')).close();
+    const releases: (() => void)[] = [];
+    const onCleanup = (release: () => void): void => {
+      releases.push(release);
+    };
+    try {
+      const lock = lockStore(dbPath, { onCleanup });
+      const first = await closingGateways(() => Promise.resolve(openGateway(loadConfig()).gateway));
+      lock.release();
+      expect(first).not.toBeNull();
+
+      await closingGateways(async () => {
+        const next = openGateway(loadConfig()).gateway;
+        if (next === null) throw new Error('store did not open');
+        // Compared by identity, not with toBe: a failed toBe prints the closed gateway.
+        expect(next === first).toBe(false);
+        // A writer that is only briefly busy is waited out again.
+        lockStore(dbPath, { onCleanup, holdMs: 300 });
+        await next.recordAuditEvent({
+          id: randomUUID(),
+          eventType: 'session',
+          startedAt: new Date().toISOString(),
+          attributes: {},
+        });
+      });
+      const db = new DatabaseSync(dbPath, { readOnly: true });
+      try {
+        const rows = db
+          .prepare("SELECT count(*) AS n FROM audit_events WHERE event_type = 'session'")
+          .get();
+        expect(rows).toEqual({ n: 1 });
+      } finally {
+        db.close();
+      }
+    } finally {
+      for (const release of releases) release();
+    }
   });
 
   it('ignores the close a hook runtime makes, so the next hook finds it open', async () => {

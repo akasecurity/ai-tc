@@ -11,7 +11,7 @@
 // The build also holds the store's write lock for its whole duration, and a
 // default open writes on its way in. So any other process that opens the store
 // meanwhile waits out its busy timeout and throws `database is locked`; a hook
-// that meets a build waits that long and then scans and records nothing. Opting
+// that decides on a call waits that long, then scans it and records nothing. Opting
 // in belongs in a pass that runs with no session live, never on a request path.
 //
 // A read that names one of these indexes must carry a fallback statement for the

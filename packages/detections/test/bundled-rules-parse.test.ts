@@ -56,6 +56,11 @@ const RESIDUAL_PREFIXES = ['known false positive:', 'known gap:'] as const;
  * the documented behaviour quietly stops being pinned.
  */
 const DOCUMENTED_RESIDUALS: Record<string, readonly string[]> = {
+  'agent-harness-tamper/harness-config-write': [
+    'known gap: an MCP server entry that runs the loader with a wrapper as the command is not matched',
+    'known gap: the loader run after an assignment with a space in a quoted value is not matched',
+    'known gap: a package.json script with a camel case name around description that runs the loader is not matched',
+  ],
   'code-flaws/sql-inject-concat': [
     'known false positive: a literal opening "where <word> between" satisfies the WHERE..BETWEEN arm',
     'known false positive: a literal opening "where <word> in (" satisfies the WHERE..IN arm',
@@ -153,6 +158,10 @@ const DOCUMENTED_RESIDUALS: Record<string, readonly string[]> = {
   ],
   'secrets-infra/env-key-value': [
     'KNOWN GAP: bare code identifier on the right still matches; the pattern cannot tell it from a short literal',
+    'KNOWN GAP: bare constant as a default parameter still matches; the pattern cannot tell it from a password',
+    'KNOWN GAP: prose word after a key and its equals sign still matches; the pattern cannot tell it from a password',
+    'KNOWN GAP: prose word and a colon after a key still match; the pattern cannot tell them from a password',
+    'KNOWN GAP: test count out of a total still matches when no other count follows it',
     'KNOWN GAP: dot-separated id/secret pair (Twilio-style) — same, stays undetected by design',
     'KNOWN GAP: dotted sk.live key — same property-chain indistinguishability, stays undetected by design',
     'KNOWN GAP: pure dotted literal — the pattern cannot tell it from a property chain, so it stays undetected by design',

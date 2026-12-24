@@ -8,7 +8,7 @@ import { readModPolicySnapshot, regexProbeKey } from '@akasecurity/persistence';
 import type { DataGateway, RuleProber } from '@akasecurity/plugin-sdk';
 import { bundledDetections, ruleProbeKey } from '@akasecurity/plugin-sdk';
 import type { PolicyBundle, Rule } from '@akasecurity/schema';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { removeTree } from '../../../test/helpers/remove-tree.ts';
 import { modPolicyInputFromBundle, syncModPolicySnapshot } from '../src/mod-policy-sync.ts';
@@ -165,9 +165,9 @@ describe('only rules safe to run unguarded reach the snapshot', () => {
     expect(regexProbeKey({ pattern: 'ACME-[0-9]{6}', flags: 'g' })).toBe(ruleProbeKey(r));
   });
 
-  // The one assertion that needs the real prober: a catastrophic pattern is
+  // This holds on a loaded machine too: a catastrophic pattern is
   // measured in a thread that is killed at its deadline, and no amount of CPU
-  // contention can make it look fast, so this holds on a loaded machine.
+  // contention can make it look fast.
   it('never carries a catastrophic custom regex', async () => {
     const gateway = gatewayWithCustom([
       rule('acme/redos', '(a+)+$'),
@@ -184,7 +184,24 @@ describe('only rules safe to run unguarded reach the snapshot', () => {
     expect(ids()).toContain('secrets/twilio-key');
   });
 
-  // The safe half is not left to a wall clock: how long the real prober's battery
+  // The check a session start uses, in its own thread. On a busy machine one pass can
+  // end without a verdict, which stores nothing, so the sync is repeated until it has one.
+  it('carries a custom regex timed by its own check, without a prober', async () => {
+    const gateway = gatewayWithCustom([rule('acme/ticket', 'ACME-[0-9]{6}')]);
+    try {
+      await vi.waitFor(
+        async () => {
+          await syncModPolicySnapshot(gateway, dir);
+          expect(ids()).toContain('acme/ticket');
+        },
+        { timeout: 30_000, interval: 100 },
+      );
+    } finally {
+      await gateway.close();
+    }
+  }, 40_000);
+
+  // The rest of the safe half is not left to a wall clock: how long the real prober's battery
   // takes depends on how busy the machine is, and a pattern it times slow under
   // load is excluded (correctly) and then absent from the snapshot. A prober that
   // reports the timing the test chooses makes "carries a safe one once timed"

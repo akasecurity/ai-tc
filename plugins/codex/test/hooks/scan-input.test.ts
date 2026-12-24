@@ -1,5 +1,6 @@
 // The PreToolUse field loop, driven with a clock of its own.
 import type { CaptureResult } from '@akasecurity/plugin-sdk';
+import { LARGE_INPUT_THRESHOLD_CHARS } from '@akasecurity/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 
 import { decidePreToolUse, inputFields } from '../../src/hooks/pre-tool-use-decision.ts';
@@ -23,12 +24,17 @@ const INPUT = { list: ['one', 'two', 'three'] };
 const TOOL = 'mcp__echo__say';
 
 // Each capture takes `cost` on the clock the deadline is read on.
-async function run(answers: readonly CaptureResult[], cost: number, at: number) {
+async function run(
+  answers: readonly CaptureResult[],
+  cost: number,
+  at: number,
+  input: { list: string[] } = INPUT,
+) {
   let clock = 0;
   const seen: string[] = [];
   const outcome = await scanInputFields(
-    inputFields(TOOL, INPUT),
-    INPUT,
+    inputFields(TOOL, input),
+    input,
     (text) => {
       seen.push(text);
       clock += cost;
@@ -39,7 +45,10 @@ async function run(answers: readonly CaptureResult[], cost: number, at: number) 
   return {
     seen,
     outcome,
-    output: decidePreToolUse(TOOL, INPUT, outcome.scanned, outcome.unscanned),
+    output: decidePreToolUse(TOOL, input, outcome.scanned, {
+      count: outcome.unscanned,
+      chars: outcome.chars,
+    }),
   };
 }
 
@@ -61,7 +70,25 @@ describe('scanInputFields', () => {
     const { seen, outcome, output } = await run([], 10, 15);
     expect(seen).toEqual(['one', 'two']);
     expect(outcome.unscanned).toBe(2);
-    expect(reason(output)).toContain('too large for AKA to scan within the time limit');
+    expect(reason(output)).toContain(
+      'AKA did not finish scanning this mcp__echo__say call in time',
+    );
+  });
+
+  it.each([
+    [LARGE_INPUT_THRESHOLD_CHARS, 'too large for AKA to scan within the time limit'],
+    [
+      LARGE_INPUT_THRESHOLD_CHARS - 1,
+      'AKA did not finish scanning this mcp__echo__say call in time',
+    ],
+  ])('refuses a call of %i characters with the text for it', async (chars, text) => {
+    const half = 'x'.repeat(LARGE_INPUT_THRESHOLD_CHARS / 2);
+    // The key is a text of its own, so its length counts too.
+    const rest = 'x'.repeat(chars - half.length - 'list'.length);
+    const { outcome, output } = await run([], 10, 5, { list: [half, rest] });
+    expect(outcome.chars).toBe(chars);
+    expect(outcome.unscanned).toBe(2);
+    expect(reason(output)).toContain(text);
   });
 
   it('scans the first field even when the deadline has already passed', async () => {

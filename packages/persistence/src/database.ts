@@ -36,6 +36,7 @@ import { captureId } from './ids.ts';
  * the enum the capture path is defined by.
  */
 const CAPTURE_GRAIN: ReadonlySet<string> = new Set<string>(EventKind.options);
+import { BUSY_TIMEOUT_MS, setBusyTimeout } from './internal/busy-timeout.ts';
 import {
   backupPath,
   discardStore,
@@ -141,6 +142,9 @@ export interface VaultedValue {
  * layout helpers) — persistence is layout-agnostic and only needs the path.
  */
 export interface LocalDatabase {
+  // Whether this open waited out another connection's lock and went on to read,
+  // which only `readWhileLocked` allows.
+  readonly openedWhileLocked: boolean;
   readonly events: SqliteEventsRepository;
   readonly findings: SqliteFindingsRepository;
   readonly policies: SqlitePoliciesRepository;
@@ -376,7 +380,7 @@ function closeQuietly(db: DatabaseSync): void {
 function openWithPragmas(file: string): DatabaseSync {
   const db = new DatabaseSync(file);
   try {
-    db.exec('PRAGMA busy_timeout = 2000');
+    setBusyTimeout(db, BUSY_TIMEOUT_MS);
     db.exec('PRAGMA journal_mode = WAL');
     db.exec('PRAGMA foreign_keys = ON');
     registerSqlFunctions(db);
@@ -483,6 +487,7 @@ function openAndInitialize(
   base: string,
   skipTags: ReadonlySet<string> | undefined,
   shippedRegexMatchers: readonly { pattern: string; flags: string }[],
+  readWhileLocked: boolean,
 ) {
   let db = openWithPragmas(file);
   try {
@@ -505,7 +510,7 @@ function openAndInitialize(
       );
     }
 
-    applyMigrations(db, file, { skipTags });
+    const openedWhileLocked = applyMigrations(db, file, { skipTags, readWhileLocked });
     tightenPerms(file);
 
     // Rewrites the Claude Code mod's policy snapshot after any write to the
@@ -570,8 +575,11 @@ function openAndInitialize(
       probeVerdict: (key) => ruleProbeCache.getVerdict(key)?.verdict,
       bundledRegexMatchers: () => shippedRegexMatchers,
     };
-    policies.seedDefaults();
-    return { db, ...repositories };
+    // Seeding also moves rows an earlier build left, in two passes where the second
+    // relies on what the first wrote. A lock that ends between them would let the
+    // second run alone.
+    if (!openedWhileLocked) policies.seedDefaults();
+    return { db, openedWhileLocked, ...repositories };
   } catch (err) {
     // Asked BEFORE the close, so it reads the handle that failed rather than
     // opening a second one on a store that has already refused once.
@@ -598,9 +606,9 @@ export interface OpenLocalDatabaseOptions {
    * mid-build rolls it back for the next hook to start again. The build also
    * holds the write lock throughout, and a default open writes on its way in, so
    * every other process that opens the store meanwhile waits out its busy
-   * timeout and fails to open it. Opt in only from a pass that runs with no
-   * session live, never on a request path. A read that names one of those
-   * indexes has to work without it.
+   * timeout and fails to open it, or with `readWhileLocked` drops what it would
+   * record. Opt in only from a pass that runs with no session live, never on a
+   * request path. A read that names one of those indexes has to work without it.
    */
   applyDeferredMigrations?: boolean | undefined;
   /**
@@ -617,6 +625,17 @@ export interface OpenLocalDatabaseOptions {
    * or an earlier snapshot's vetting, which the plugin's own sync restores.
    */
   shippedRegexMatchers?: readonly { pattern: string; flags: string }[] | undefined;
+  /**
+   * Open for reading when another connection holds the write lock past the busy
+   * timeout, where an open would otherwise fail with SQLITE_BUSY. For a caller that
+   * has to answer now and needs the store's rules more than its writes: a hook. Such
+   * an open reports `openedWhileLocked`, skips its own seeding and upkeep, and its
+   * writes hardly wait: a write that finds the lock held is dropped or refused as
+   * usual. So the handle is for one hook, and a process that runs more closes it
+   * after that one. A store that needs a migration, or that another connection holds
+   * exclusively, still fails to open.
+   */
+  readWhileLocked?: boolean | undefined;
 }
 
 // The set a default open skips, allocated once.
@@ -640,6 +659,7 @@ export function openLocalDatabase(
   reapStalePartials(file);
   const {
     db,
+    openedWhileLocked,
     events,
     findings,
     policies,
@@ -678,6 +698,7 @@ export function openLocalDatabase(
     dirname(dir),
     options.applyDeferredMigrations === true ? undefined : DEFERRED_TAGS,
     options.shippedRegexMatchers ?? [],
+    options.readWhileLocked === true,
   );
 
   // The one derivation of a capture's row id, shared by the write and the
@@ -719,7 +740,8 @@ export function openLocalDatabase(
   // because nothing else will ever mark it. Two things sharpen that rather than
   // soften it:
   //
-  //   The loss is CORRELATED with the condition. busy_timeout is 2s and the
+  //   The loss is CORRELATED with the condition. busy_timeout is 2s, or 10ms
+  //   on a handle that opened past a held lock (`readWhileLocked`), and the
   //   drain child holds the write lock across a batch, so contention peaks
   //   during exactly the outage that produces owed rows — many hooks marking
   //   while a drain runs — and each SQLITE_BUSY there turns a recoverable row
@@ -1102,6 +1124,7 @@ export function openLocalDatabase(
   }
 
   return {
+    openedWhileLocked,
     events,
     findings,
     policies,

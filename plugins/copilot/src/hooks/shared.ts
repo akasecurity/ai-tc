@@ -42,6 +42,7 @@ import { spawn } from 'node:child_process';
 import { isAbsolute, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { HookFailOpenReason } from '@akasecurity/plugin-sdk';
 import { resolveRepoAttribution } from '@akasecurity/plugin-sdk';
 import type { EventMetadata } from '@akasecurity/schema';
 
@@ -493,9 +494,11 @@ function writeStderr(text: string): Promise<void> {
  * PER contended statement rather than once per open — the migration probe, the
  * repository prepares and every later write each pay it, and the `preToolUse`
  * body loops a capture per scannable field, so the reachable total is a
- * multiple of 2s, not 2s. (Three processes share one `aka.db` by design.) The
- * fast-path `scan()` is the other: in-process and synchronous whenever the
- * effective ruleset carries no pulled or custom regex rule.
+ * multiple of 2s, not 2s. Only an open that waited out another writer's lock
+ * (`readWhileLocked`) shortens the wait of the statements after it. (Three
+ * processes share one `aka.db` by design.) The fast-path `scan()` is the
+ * other: in-process and synchronous whenever the effective ruleset carries no
+ * pulled or custom regex rule.
  *
  * `emit` is outside the race as well, so a full or stalled pipe has no deadline
  * at all — and on that one path the closing `process.exit(0)` is never reached
@@ -517,6 +520,8 @@ function writeStderr(text: string): Promise<void> {
  * Neither a worker thread nor async `fs` would bound that, since exiting waits
  * on both, so the write happens in a process this one does not wait for.
  *
+ * `reason` is the name a failure is counted under, and each hook gives its own.
+ *
  * `watchdogMs` is a parameter so those timing properties can be driven in
  * milliseconds rather than seconds, and `countFailOpen` so the counting can be
  * observed without starting a process; every shipped hook takes both defaults.
@@ -525,9 +530,10 @@ function writeStderr(text: string): Promise<void> {
  */
 export async function runHookFailOpen(
   main: () => Promise<HookVerdict | undefined>,
+  reason: HookFailOpenReason,
   failOpen?: HookOutput,
   watchdogMs: number = WATCHDOG_MS,
-  countFailOpen: () => void = spawnFailOpenCount,
+  countFailOpen: (reason: HookFailOpenReason) => void = spawnFailOpenCount,
 ): Promise<never> {
   let output: HookVerdict | undefined = failOpen;
   let failed = false;
@@ -578,7 +584,7 @@ export async function runHookFailOpen(
     // skip the exit below and reject the entry's top-level await, which exits
     // non-zero — a deny on the CLI's `preToolUse`.
     try {
-      countFailOpen();
+      countFailOpen(reason);
     } catch {
       // A fail-open that cannot be counted is still a fail-open.
     }
@@ -592,15 +598,16 @@ export async function runHookFailOpen(
  *
  * `detached` + `unref()` is what lets the child outlive a hook that exits on
  * the next line. The child resolves the home and writes the tally itself, so
- * nothing that can stall runs in the hook process.
+ * nothing that can stall runs in the hook process. `reason` is its one argument.
  *
  * NEVER THROWS. It runs between the payload and the exit.
  */
 export function spawnFailOpenCount(
+  reason: HookFailOpenReason,
   scriptUrl: URL = new URL(FAIL_OPEN_COUNT_SCRIPT_NAME, import.meta.url),
 ): void {
   try {
-    const child = spawn(process.execPath, [fileURLToPath(scriptUrl)], {
+    const child = spawn(process.execPath, [fileURLToPath(scriptUrl), reason], {
       detached: true,
       stdio: 'ignore',
     });
@@ -641,7 +648,7 @@ export interface HookHandlerOptions {
    * {@link spawnFailOpenCount}, the detached child a fail-open exit is counted
    * through, so the count never holds the hook up.
    */
-  countFailOpen?: (() => void) | undefined;
+  countFailOpen?: ((reason: HookFailOpenReason) => void) | undefined;
 }
 
 /**
@@ -652,9 +659,12 @@ export interface HookHandlerOptions {
  * about the part it did scan — so it never throws, since a throw here would
  * cost the hook that answer. Stdout and the exit code are untouched.
  */
-export function countFailOpen(count: () => void = spawnFailOpenCount): void {
+export function countFailOpen(
+  reason: HookFailOpenReason,
+  count: (reason: HookFailOpenReason) => void = spawnFailOpenCount,
+): void {
   try {
-    count();
+    count(reason);
   } catch {
     // A partial scan that cannot be counted is still a partial scan.
   }
@@ -667,7 +677,7 @@ export function countFailOpen(count: () => void = spawnFailOpenCount): void {
  *
  * A handler reads neither the event token nor stdin itself and never exits,
  * so a test drives it in-process against a temp home. The entry script is
- * `runHookEntry(handler)` and nothing else.
+ * `runHookEntry(handler, reason)` and nothing else.
  *
  * Those two are the only process inputs lifted into parameters. A handler may
  * still read the rest of argv: `runSessionStart` takes the plugin manifest path
@@ -685,17 +695,26 @@ export type HookHandler = (
  * The entry-script form of a {@link HookHandler}: argv's event token and stdin
  * feed it inside {@link runHookFailOpen}, so the stdin read races the same
  * watchdog the body does and every fault still writes `failOpen` (or nothing)
- * and exits 0. A run that reaches the handler's answer is recorded when
- * recording is on (see ./recording.ts).
+ * and exits 0. `reason` is the name a run that fails open is counted under. A run
+ * that reaches the handler's answer is recorded when recording is on (see
+ * ./recording.ts).
  */
-export async function runHookEntry(handler: HookHandler, failOpen?: HookOutput): Promise<never> {
-  return runHookFailOpen(async () => {
-    const event = readEventName();
-    const stdin = await readStdin();
-    const verdict = await handler(event, stdin);
-    recordHookRun(event, stdin, verdict);
-    return verdict;
-  }, failOpen);
+export async function runHookEntry(
+  handler: HookHandler,
+  reason: HookFailOpenReason,
+  failOpen?: HookOutput,
+): Promise<never> {
+  return runHookFailOpen(
+    async () => {
+      const event = readEventName();
+      const stdin = await readStdin();
+      const verdict = await handler(event, stdin);
+      recordHookRun(event, stdin, verdict);
+      return verdict;
+    },
+    reason,
+    failOpen,
+  );
 }
 
 /**

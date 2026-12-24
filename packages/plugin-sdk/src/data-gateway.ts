@@ -189,6 +189,9 @@ export function withBilling(
  * is no separate audit record — the persisted findings ARE the audit trail.
  */
 export interface DataGateway {
+  // Set by a gateway whose store opened past another connection's write lock. Its
+  // writes hardly wait, so it serves the one hook that opened it.
+  readonly openedWhileLocked?: boolean;
   recordCapture(record: CaptureRecord): Promise<void>;
   // Idempotent upsert of a session's resolved Inventory dimensions (host /
   // harness / project), returning the content-addressed ids to stamp onto a

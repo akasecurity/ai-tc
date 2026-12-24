@@ -23,6 +23,7 @@ import type { DetectedFinding, IngestEvent } from '@akasecurity/schema';
 import { SQLITE_MIGRATIONS } from '@akasecurity/schema';
 import { describe, expect, it, vi } from 'vitest';
 
+import { openLocalDatabase } from '../src/database.ts';
 import { schemaObjectExists } from '../src/db/migrations/introspection.ts';
 import {
   applyLegacyDropMigration,
@@ -33,7 +34,7 @@ import {
 } from '../src/migrations.ts';
 import { MOD_POLICY_SNAPSHOT_FILENAME } from '../src/mod-policy-snapshot.ts';
 import { DB_FILENAME } from '../src/paths.ts';
-import { readOnlyStore } from './helpers/fault-injection.ts';
+import { lockStore, readOnlyStore } from './helpers/fault-injection.ts';
 import { useTempStore } from './helpers/temp-store.ts';
 import { assertNoOpenTransaction } from './helpers/transactions.ts';
 
@@ -1141,5 +1142,36 @@ describe('the legacy drop defers when a row lands just before the write lock is 
     } finally {
       db.close();
     }
+  });
+});
+
+describe('a pending drop, on a store opened past a held lock', () => {
+  it('takes no pre-drop copy', () => {
+    const file = seedPreCutoverFile();
+    const raw = new DatabaseSync(file);
+    raw.exec('BEGIN');
+    for (let i = 0; i <= LEGACY_BACKFILL_MAX_ROWS_PER_CALL; i += 1) {
+      insertLegacyEvent(raw, randomUUID(), 1_700_000_000_000 + i, null);
+    }
+    raw.exec('COMMIT');
+    raw.close();
+    // One row more than an open copies, so this one leaves the drop pending.
+    store.open().close();
+    // Without that row, every legacy row left has been copied.
+    const trimmed = new DatabaseSync(file);
+    trimmed.exec('DELETE FROM events WHERE rowid = (SELECT max(rowid) FROM events)');
+    trimmed.close();
+    const copies = (): number =>
+      readdirSync(store.dataDir).filter((f) => f.includes('.pre-drop.')).length;
+    const lock = lockStore(file, { onCleanup: store.onCleanup });
+
+    openLocalDatabase(store.dataDir, { readWhileLocked: true }).close();
+    const locked = copies();
+    lock.release();
+    expect(locked).toBe(0);
+
+    // The control: the drop was pending, and the next open takes its copy and drops.
+    store.open().close();
+    expect(copies()).toBe(1);
   });
 });

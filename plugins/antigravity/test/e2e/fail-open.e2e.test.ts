@@ -3,10 +3,10 @@
 // The Claude Code sibling of this file (`fail-open.e2e.test.ts` there) asserts
 // the opposite bytes: on that host a faulting hook must print NOTHING, and its
 // checks are absence checks. Here every one of those same faults must instead
-// produce a valid JSON object, because Antigravity reads a non-zero exit, a
-// schema-rejected payload, and empty stdout alike as a `deny` on the tool call.
-// A regression that merely stopped printing would block every tool call the
-// user makes, and no absence assertion anywhere could see it.
+// produce a valid JSON object: Antigravity before 1.5.25 reads a non-zero exit and
+// invalid JSON as a `deny` on the tool call, and an explicit answer does not depend
+// on how a version reads silence. No absence assertion anywhere could see a
+// regression that merely stopped printing.
 //
 // So the shape of every case here is: exit 0, stdout parses, and it parses to
 // the payload that hook's own "carry on unchanged" is spelled as. Silence fails
@@ -23,6 +23,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
 import { openLocalDatabase } from '@akasecurity/persistence';
@@ -188,10 +189,9 @@ describe.each(HOOKS)(
 
     // A hostile home is the fault class the corrupt-store case cannot reach: the
     // store opens PERFECTLY, so nothing is degraded — the corpus simply lands
-    // somewhere the user did not choose. On THIS host that makes silence doubly
-    // dangerous: an empty stdout is read as a DENY, so the hook must still print
-    // its decision AND say where the store went, on a channel that cannot
-    // disturb it.
+    // somewhere the user did not choose. The hook must still print its decision,
+    // as on every path here, AND say where the store went, on a channel that
+    // cannot disturb it.
     it('still prints its decision on a symlinked home, and says the store moved', (ctx) => {
       if (process.platform === 'win32') {
         ctx.skip('unprivileged symlink creation is not available on Windows');
@@ -226,9 +226,8 @@ describe.each(HOOKS)(
         );
       }, `aka-agy-failopen-${hook.name}-symlink-`);
 
-      // The decision first: on a deny-by-default host this is the assertion that
-      // matters, and a warning that cost the user their tool call would be worse
-      // than the silence it replaced.
+      // The decision first: a warning mixed into stdout would be invalid JSON, which
+      // costs the user their tool call before Antigravity 1.5.25.
       expect(soleObject(run)).toEqual(hook.failOpen);
       // …and the redirection is really surfaced, on stderr.
       expect(run.stderr).toContain('is a symlink');
@@ -354,6 +353,33 @@ describe('pre-tool-use enforcement — a redact this host cannot perform', () =>
 
     expect(soleObject(run)).toEqual({ decision: 'allow' });
   });
+});
+
+// Another process may write for longer than the store waits. The rules can still be
+// read then, so a call is decided as ever.
+describe('pre-tool-use while another connection writes to the store', () => {
+  it('denies a blocked value, and allows a clean command without a notice', () => {
+    const [refused, clean] = withTempHome((home) => {
+      seedPolicy(home, 'block');
+      const holder = new DatabaseSync(join(home, '.aka', 'data', 'aka.db'));
+      holder.exec('BEGIN IMMEDIATE');
+      try {
+        return [
+          runPreToolUse(home),
+          runPreToolUse(home, { name: 'run_command', args: { CommandLine: 'ls -la' } }),
+        ] as const;
+      } finally {
+        holder.exec('ROLLBACK');
+        holder.close();
+      }
+    }, 'aka-agy-locked-');
+
+    const decided = soleObject(refused) as { decision: string; reason?: string };
+    expect(decided.decision).toBe('deny');
+    expect(decided.reason ?? '').toContain(RULE_ID);
+    expect(soleObject(clean)).toEqual({ decision: 'allow' });
+    expect(clean.stderr).not.toContain('could not open its local store');
+  }, 60_000);
 });
 
 // ─── The one deliberate refusal: a field too large to scan in time ──────────

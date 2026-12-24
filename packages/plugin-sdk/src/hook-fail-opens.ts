@@ -44,9 +44,9 @@ import { ensureDataDirSync, writeOwnerOnlyFileSync } from '@akasecurity/persiste
 export const HOOK_FAIL_OPENS_FILENAME = 'hook-fail-opens.json';
 
 /**
- * What a fail-open can be counted under: the hook whose main() threw, or the
- * part of a hook that let something through. A closed list, so a caller cannot
- * put text of its own into the file.
+ * What a fail-open can be counted under: the hook whose main() threw or ran out
+ * of time in the plugin's own watchdog, or the part of a hook that let something
+ * through. A closed list, so a caller cannot put text of its own into the file.
  */
 export const HOOK_FAIL_OPEN_REASONS = [
   'session-start-threw',
@@ -63,11 +63,21 @@ export const HOOK_FAIL_OPEN_REASONS = [
   'account-check',
   /** Part of a tool's output was passed on without a scan. */
   'response-unscanned',
+  /** Part of a prompt or of a tool call's arguments was passed on without a scan. */
+  'input-unscanned',
   /** The hook server answered with no opinion because a hook ran out of time. */
   'server-timeout',
 ] as const;
 
 export type HookFailOpenReason = (typeof HOOK_FAIL_OPEN_REASONS)[number];
+
+/**
+ * The reason a process was handed as text, or nothing when the text is missing
+ * or is not exactly a name on the list. It gives back the list's own string.
+ */
+export function parseHookFailOpenReason(value: unknown): HookFailOpenReason | undefined {
+  return HOOK_FAIL_OPEN_REASONS.find((reason) => reason === value);
+}
 
 /** How often each reason was counted. A reason never counted is absent. */
 export type HookFailOpenCounts = Partial<Record<HookFailOpenReason, number>>;
@@ -92,8 +102,9 @@ export interface HookFailOpens {
   lastAtMs: number;
   /**
    * The fail-opens by reason. They can add up to less than `failOpens`: a
-   * caller may give no reason, a tally can predate them, and a plugin older than
-   * the reasons writes the file back without them. Absent when none is recorded.
+   * caller may give no reason, a tally can predate them, and an older plugin that
+   * writes the file drops the names it does not know, while the total stays right.
+   * Absent when none is recorded.
    */
   reasons?: HookFailOpenCounts;
 }

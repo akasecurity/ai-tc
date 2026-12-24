@@ -17,4 +17,4 @@ import { runHookEntry } from './shared.ts';
 
 // No fail-open payload: a body that threw, declined or outran the watchdog has
 // scanned nothing, and saying nothing is how a hook declines on both hosts.
-await runHookEntry(runPostToolUse);
+await runHookEntry(runPostToolUse, 'post-tool-use-threw');

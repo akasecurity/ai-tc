@@ -85,8 +85,8 @@ node "/<plugin-root>/scripts/intro.js" "/<plugin-root>/.codex-plugin/plugin.json
 ```
 
 If the card ends with "Codex left no mark of aka-codex's PreToolUse hook for this
-command", the user has most likely not trusted the hooks yet, or an update changed
-one. "Could not check whether Codex runs aka-codex's PreToolUse hook in this session"
+command", the user has most likely not trusted the hooks yet, or an update turned
+them off again. "Could not check whether Codex runs aka-codex's PreToolUse hook in this session"
 means it is not known. Only the user can trust hooks, in `/hooks`. The card
 already says how, so relay it and continue with the wizard; its settings apply
 once the hooks run.

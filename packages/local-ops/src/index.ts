@@ -21,6 +21,8 @@ export {
 export { claudeAvailable, installClaudePlugin, updateClaudePlugin } from './claude-plugin.ts';
 export type { CliPluginBin, CliPluginManager } from './cli-plugin-manager.ts';
 export { createCliPluginManager, hostCliVersion, versionTokenFrom } from './cli-plugin-manager.ts';
+export type { CodexHookTrust } from './codex-hook-trust.ts';
+export { codexHookTrust } from './codex-hook-trust.ts';
 export { codexAvailable, installCodexPlugin, updateCodexPlugin } from './codex-plugin.ts';
 export type { CoworkRunResult } from './cowork-last-run.ts';
 export {

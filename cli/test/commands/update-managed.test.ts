@@ -27,12 +27,16 @@ const seams = vi.hoisted(
     cliApplied: number;
     pluginApplied: string[];
     pluginResult: LocalOps.ApplyResult;
+    trust: LocalOps.CodexHookTrust | null;
+    asked: string[];
   } => ({
     report: { statuses: [], availablePlugins: [] },
     managed: null,
     cliApplied: 0,
     pluginApplied: [],
     pluginResult: { ok: true, output: '' },
+    trust: null,
+    asked: [],
   }),
 );
 
@@ -59,6 +63,11 @@ vi.mock('@akasecurity/local-ops', async (importActual) => {
       seams.pluginApplied.push(id);
       return seams.pluginResult;
     },
+    codexHookTrust: (ref: string): Promise<LocalOps.CodexHookTrust | null> => {
+      // An update turns the hooks off, so the answer counts only after it.
+      seams.asked.push(`${ref} after ${String(seams.pluginApplied.length)} updates`);
+      return Promise.resolve(seams.trust);
+    },
     // The host binary is reported present, so a plugin row that IS offered
     // reaches the recorded apply above instead of stopping at a PATH probe that
     // answers differently on a runner with no `claude` installed.
@@ -74,6 +83,7 @@ vi.mock('@akasecurity/local-ops', async (importActual) => {
 const { managedUpdateRefusal } = await import('@akasecurity/local-ops');
 const { runUpdate } = await import('../../src/commands/update.ts');
 const { runCheckUpdates } = await import('../../src/commands/check-updates.ts');
+const { runStatus } = await import('../../src/commands/attach.ts');
 
 const cliRow = (over: Partial<ComponentStatus> = {}): ComponentStatus => ({
   id: 'cli',
@@ -105,6 +115,8 @@ beforeEach(() => {
   seams.cliApplied = 0;
   seams.pluginApplied = [];
   seams.pluginResult = { ok: true, output: '' };
+  seams.trust = null;
+  seams.asked = [];
   // A home with no data directory, so `check-updates` writes no cache.
   home = mkdtempSync(join(tmpdir(), 'aka-update-managed-'));
   process.exitCode = undefined;
@@ -331,7 +343,7 @@ describe('aka update — what is left to do afterwards', () => {
     updateAvailable: true,
   });
 
-  it('codex: names Codex, and says changed hooks need trusting again', async () => {
+  it('codex: names Codex, and says the hooks can need trusting again', async () => {
     seams.report = { statuses: [cliRow(), behind('codex', 'Codex CLI')], availablePlugins: [] };
 
     const { out, err, code } = await update(['--yes']);
@@ -341,9 +353,23 @@ describe('aka update — what is left to do afterwards', () => {
     expect(seams.pluginApplied).toEqual(['codex']);
     expect(out).toContain(
       '↻ Restart Codex CLI to load the updated plugin(s).\n' +
-        '  ! If the update changed a hook, it stays off until you trust it again: type /hooks in Codex.\n',
+        '  ! An update can turn the aka-codex hooks off until you trust them again: type /hooks in Codex.\n',
     );
     expect(out).not.toContain('Restart Claude Code');
+  });
+
+  it('codex: names the hooks the update turned off when Codex says which', async () => {
+    seams.report = { statuses: [cliRow(), behind('codex', 'Codex CLI')], availablePlugins: [] };
+    seams.trust = { running: [], off: ['SessionStart', 'PreToolUse'] };
+
+    const { out, code } = await update(['--yes']);
+
+    expect(code).toBe(0);
+    expect(seams.asked).toEqual(['aka-codex@ai-tc after 1 updates']);
+    expect(out).toContain(
+      '  ! Codex does not run these aka-codex hooks yet: SessionStart, PreToolUse.\n' +
+        '    Type /hooks in Codex to trust them, or to switch them on.\n',
+    );
   });
 
   it('claude-code: names Claude Code only', async () => {
@@ -371,5 +397,36 @@ describe('aka update — what is left to do afterwards', () => {
     expect(out).toContain('✗ Codex CLI update failed.');
     expect(out).not.toContain('Restart');
     expect(out).not.toContain('/hooks');
+  });
+});
+
+// `codex app-server` opens connections of its own, so a command that only reports
+// never starts it.
+describe('commands that only report do not ask Codex about its hooks', () => {
+  it('aka status', async () => {
+    const { out } = await capture(() =>
+      runStatus([], { base: home, managedSettings: null, codexHome: join(home, 'codex') }),
+    );
+    expect(out).toContain('AKA: standalone');
+    expect(seams.asked).toEqual([]);
+  });
+
+  it('aka check-updates', async () => {
+    seams.report = {
+      statuses: [
+        cliRow(),
+        cliRow({
+          id: 'codex',
+          name: 'Codex CLI',
+          kind: 'plugin',
+          latest: '0.9.14',
+          updateAvailable: true,
+        }),
+      ],
+      availablePlugins: [],
+    };
+    const { out } = await checkUpdates();
+    expect(out).toContain('1 update(s) available');
+    expect(seams.asked).toEqual([]);
   });
 });

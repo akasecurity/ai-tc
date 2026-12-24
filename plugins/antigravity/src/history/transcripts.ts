@@ -87,6 +87,27 @@ export function transcriptsDirs(home?: string): string[] {
   return appDirs(home).map((dir) => join(dir, 'brain'));
 }
 
+// The folders that hold one database per conversation, beside each brain root.
+export function conversationDbDirs(home?: string): string[] {
+  return appDirs(home).map((dir) => join(dir, 'conversations'));
+}
+
+// The regular files under a folder. A link is neither followed nor listed, so
+// nothing outside the folder is ever reached through one.
+export function filesUnder(dir: string): string[] {
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries.flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return filesUnder(path);
+    return entry.isFile() ? [path] : [];
+  });
+}
+
 // Everything the host stores for one conversation that holds its text: the
 // subtree under a brain root, and the database (with its SQLite sidecars) under
 // `conversations/`. The judge uses this to remove the conversation its own run

@@ -2,7 +2,14 @@
 // redaction do with them. The layout is the one the CLI leaves behind a run:
 // the transcript several times under brain/<id>/.system_generated/logs, and a
 // database under conversations/.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -11,7 +18,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { removeTree } from '../../../test/helpers/remove-tree.ts';
 import { iterateHistory } from '../src/history/transcripts.ts';
 import { platformRedactionScope, redactLeakedKeysDetailed } from '../src/remediation/redact.ts';
-import { runJudge } from '../src/triage/judge.ts';
+import { type JudgeDeps, runJudge } from '../src/triage/judge.ts';
 
 const homes: string[] = [];
 const tempHome = (): string => {
@@ -83,7 +90,7 @@ function persist(home: string, id: string): string[] {
 }
 
 describe('the judge cleanup', () => {
-  const judge = (home: string, spawn: () => string): string[] => {
+  const judge = (home: string, spawn: JudgeDeps['spawn']): string[] => {
     const warnings: string[] = [];
     runJudge([], { spawn, home, loadRubric: () => 'rubric', warn: (m) => warnings.push(m) });
     return warnings;
@@ -126,6 +133,70 @@ describe('the judge cleanup', () => {
     expect(warnings).toHaveLength(1);
   });
 
+  // The prompt as the CLI receives it, so as its own conversation stores it.
+  const promptOf = (stdin: string): string =>
+    (JSON.parse(stdin) as { message: { content: string } }).message.content;
+
+  it('keeps a conversation the run did not write, when the spawn fails', () => {
+    const home = tempHome();
+    const warnings: string[] = [];
+    let theirs: string[] = [];
+    expect(() =>
+      runJudge([], {
+        spawn: () => {
+          theirs = persist(home, 'started-meanwhile');
+          throw Object.assign(new Error('bad flag'), { status: 2 });
+        },
+        home,
+        loadRubric: () => 'rubric',
+        warn: (m) => warnings.push(m),
+      }),
+    ).toThrow(/exit 2/);
+    expect(theirs.filter((p) => !existsSync(p))).toEqual([]);
+    expect(warnings).toHaveLength(1);
+  });
+
+  it.each(['antigravity-cli', 'antigravity'])(
+    'without a reported id, removes only the conversation under %s that holds the prompt',
+    (app) => {
+      const home = tempHome();
+      let mine: string[] = [];
+      let theirs: string[] = [];
+      const warnings = judge(home, (_argv, _env, stdin) => {
+        mine = seedCopies(home, app, 'judge-run', promptOf(stdin));
+        theirs = seedCopies(home, app, 'started-meanwhile', 'their own work');
+        return stream('');
+      });
+      expect(mine.filter((p) => existsSync(p))).toEqual([]);
+      expect(theirs.filter((p) => !existsSync(p))).toEqual([]);
+      expect(warnings).toEqual([]);
+    },
+  );
+
+  it('finds its own conversation by the database when there is no transcript', () => {
+    const home = tempHome();
+    const conversations = join(home, '.gemini', 'antigravity-cli', 'conversations');
+    const mine = join(conversations, 'judge-run.db');
+    const theirs = join(conversations, 'started-meanwhile.db');
+    judge(home, (_argv, _env, stdin) => {
+      seedFile(mine, promptOf(stdin));
+      seedFile(theirs, 'their own work');
+      return stream('');
+    });
+    expect([existsSync(mine), existsSync(theirs)]).toEqual([false, true]);
+  });
+
+  it('marks each run differently', () => {
+    const prompts: string[] = [];
+    for (let run = 0; run < 2; run++) {
+      judge(tempHome(), (_argv, _env, stdin) => {
+        prompts.push(promptOf(stdin));
+        return stream('nowhere');
+      });
+    }
+    expect(prompts[0]).not.toBe(prompts[1]);
+  });
+
   it('says nothing when the run never started a conversation', () => {
     const warnings: string[] = [];
     expect(() =>
@@ -150,6 +221,19 @@ describe('redaction of a conversation kept in several files', () => {
     const files = seedCopies(home, 'antigravity-cli', 'conv-1', `key ${KEY}`);
     const target = { where: { filePath: files[0] ?? '' }, rawValue: KEY };
     const result = redactLeakedKeysDetailed([target], platformRedactionScope(home));
+    expect(files.filter((p) => readFileSync(p, 'utf8').includes(KEY))).toEqual([]);
+    expect(result.redactedKeys).toBe(1);
+  });
+
+  it('writes nothing outside the roots through a linked folder under logs', () => {
+    const home = tempHome();
+    const files = seedCopies(home, 'antigravity-cli', 'conv-1', `key ${KEY}`);
+    const outside = seedFile(join(tempHome(), 'elsewhere', 'notes.jsonl'), record(`key ${KEY}`));
+    const linked = join(logs(home, 'antigravity-cli', 'conv-1'), 'linked');
+    symlinkSync(dirname(outside), linked, 'junction');
+    const target = { where: { filePath: files[0] ?? '' }, rawValue: KEY };
+    const result = redactLeakedKeysDetailed([target], platformRedactionScope(home));
+    expect(readFileSync(outside, 'utf8')).toContain(KEY);
     expect(files.filter((p) => readFileSync(p, 'utf8').includes(KEY))).toEqual([]);
     expect(result.redactedKeys).toBe(1);
   });

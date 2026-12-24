@@ -691,10 +691,11 @@ describe('runJudge', () => {
       seedConversation(home, 'conv-pre-existing');
       let created = '';
       runJudge([hit], {
-        // No conversation_id anywhere in the stream, and the run creates its
-        // conversation as a real `agy` would — attribution falls back to the diff.
-        spawn: () => {
+        // No conversation_id anywhere in the stream, and the run stores its
+        // prompt as a real `agy` would — attribution falls back to the marker.
+        spawn: (_argv, _env, stdin) => {
           created = seedConversation(home, 'conv-new');
+          writeFileSync(join(created, 'transcript.jsonl'), stdin);
           return streamJsonWithoutId(VERDICT_FENCE);
         },
         loadRubric: () => 'RUBRIC',
@@ -893,10 +894,10 @@ describe('runJudge', () => {
       expect(existsSync(home)).toBe(true);
     });
 
-    it('rejects an unusable id at the delete site too, and still tries the diff', () => {
+    it('rejects an unusable id at the delete site too, and still looks for the marker', () => {
       // Q1, second site. `cleanupConversation` is exported, so its id argument is
       // a caller's to choose. Rejecting there DROPS the id rather than returning,
-      // so the diff still runs — which is what makes this guard observably
+      // so the marker search still runs — which is what makes this guard observably
       // different from the adoption one and keeps each testable on its own.
       const home = tempHome();
       const precious = join(home, '.gemini', 'precious.json');
@@ -904,10 +905,12 @@ describe('runJudge', () => {
       writeFileSync(precious, 'CREDS');
       const appeared = seedConversation(home, 'conv-new');
 
-      cleanupConversation('../../..', new Set(), home);
+      writeFileSync(join(appeared, 'transcript.jsonl'), 'run-marker');
+
+      cleanupConversation('../../..', new Set(), home, 'run-marker');
 
       expect(existsSync(precious)).toBe(true);
-      // ...and the diff attributed the one conversation that did appear.
+      // ...and the marker attributed the conversation that holds it.
       expect(existsSync(appeared)).toBe(false);
     });
 

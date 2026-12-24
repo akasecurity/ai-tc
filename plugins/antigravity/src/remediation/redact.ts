@@ -38,7 +38,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 
 import type { MaskedFindingLocation } from '@akasecurity/schema';
 
-import { transcriptsDirs } from '../history/transcripts.ts';
+import { filesUnder, transcriptsDirs } from '../history/transcripts.ts';
 
 // The masked/redacted form a struck key is replaced with, matching the
 // `[REDACTED:CATEGORY]` convention the detections redactor uses. Secret keys are
@@ -125,13 +125,7 @@ function transcriptCopies(realPath: string): string[] {
   const at = realPath.lastIndexOf(LOGS_DIR);
   if (at === -1) return [realPath];
   const logs = realPath.slice(0, at + LOGS_DIR.length);
-  try {
-    return readdirSync(logs, { recursive: true, withFileTypes: true })
-      .filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl'))
-      .map((entry) => join(entry.parentPath, entry.name));
-  } catch {
-    return [realPath];
-  }
+  return filesUnder(logs).filter((path) => path.endsWith('.jsonl'));
 }
 
 const TMP_SUFFIX = '.aka-redact.tmp';

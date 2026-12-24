@@ -8,7 +8,7 @@
   {
     "label": "second arg is under home",
     "text": "rm -rf ~/worktrees/x ~/.claude-demo/projects/-Users-x",
-    "shouldMatch": true,
+    "shouldMatch": false,
     "eventKind": "tool_use"
   },
   {
@@ -254,6 +254,390 @@
     "label": "wish is not a shell",
     "text": "wish -c \"rm -rf /home/x\"",
     "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder deep below home",
+    "text": "rm -rf ~/work/demo-app/build",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "worktree named by absolute path",
+    "text": "rm -rf /Users/alice/src/worktrees/fix-1",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "temp folder of a tool below home",
+    "text": "rm -r \"$HOME/.cache/demo/run.a1b2\"",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "deep folder on a remote host",
+    "text": "ssh host 'rm -rf /home/alice/apps/demo/old'",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "home itself",
+    "text": "rm -rf ~",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "home with a slash, by variable",
+    "text": "rm -rf \"$HOME\"/",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "everything in home",
+    "text": "rm -rf ~/*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "everything in a named home",
+    "text": "rm -rf /home/alice/*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder directly in home",
+    "text": "rm -rf ~/Documents",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "home after a deep folder",
+    "text": "rm -rf ~/work/demo/build ~",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "deep folder that ends in a variable",
+    "text": "rm -rf ~/work/demo/$DIR",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "deep folder that ends in a braced variable",
+    "text": "rm -rf \"$HOME/work/demo/${DIR}\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "everything below a variable in home",
+    "text": "rm -rf ~/$DIR/*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder named by a command",
+    "text": "rm -rf ~/work/$(cat name)",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "everything in a folder directly in home",
+    "text": "rm -rf ~/Documents/*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "everything in a top folder of a named home",
+    "text": "rm -rf /Users/alice/Documents/*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "variable only in the next command",
+    "text": "rm -rf ~/work/demo;A=$B",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "climbs back to home",
+    "text": "rm -rf ~/work/..",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "climbs above home",
+    "text": "rm -rf ~/work/../..",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "climbs back to an absolute home",
+    "text": "rm -rf /home/alice/Documents/..",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "climbs into another home folder",
+    "text": "rm -rf \"$HOME/work/demo/../../Documents\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "two dots inside a name",
+    "text": "rm -rf ~/work/demo-app/v1..v2",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "home with its output sent away",
+    "text": "rm -rf ~>/dev/null",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "home in backticks",
+    "text": "X=`rm -rf ~`",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "climbs home from a long path",
+    "text": "rm -rf ~/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/..",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "deep folder with its output sent away",
+    "text": "rm -rf ~/work/demo-app/build>/dev/null",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "climbs home from a path of more than 200 characters",
+    "text": "rm -rf ~/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/long-folder-name/..",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "home of another user",
+    "text": "rm -rf ~alice",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder in the home of another user",
+    "text": "rm -rf ~alice/Documents",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "deep folder in the home of another user",
+    "text": "rm -rf ~alice/work/demo-app/dist",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "everything in a variable folder",
+    "text": "rm -rf ~/work/$DIR/*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "everything in two variable folders",
+    "text": "rm -rf \"$HOME/$A/$B\"/*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "two variables in one name",
+    "text": "rm -rf ~/work/${A}${B}",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder of home behind a doubled slash",
+    "text": "rm -rf $HOME//Documents/*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder of home behind a dot",
+    "text": "rm -rf ~/./Documents",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder of home with a doubled slash at the end",
+    "text": "rm -rf ~/Documents//",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "deep folder behind a doubled slash",
+    "text": "rm -rf ~//work/demo-app/dist",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "everything in a folder of home behind a doubled slash",
+    "text": "rm -rf ~/Documents//*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "absolute home behind a doubled slash",
+    "text": "rm -rf /home//alice/Documents",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "doubled slash inside a deep path",
+    "text": "rm -rf ~/work//demo-app/dist",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder of home with ten slashes at the end",
+    "text": "rm -rf ~/Documents//////////",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder of home behind eleven dots",
+    "text": "rm -rf ~/./././././././././././Documents",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder of home behind twelve slashes",
+    "text": "rm -rf ~////////////Documents",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "deep folder behind eleven dots",
+    "text": "rm -rf ~/./././././././././././work/demo-app/dist",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "previous folder",
+    "text": "rm -rf ~-",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder in the previous folder",
+    "text": "rm -rf ~-/build",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "name that starts with a tilde and a dot",
+    "text": "rm -rf ~.",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "variable with a trimmed slash",
+    "text": "rm -rf \"$HOME/work/${DIR%/}\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "variable with a trimmed prefix",
+    "text": "rm -rf ~/work/demo/${DIR##*/}",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "backtick command ends the path",
+    "text": "rm -rf ~/work/demo/`cat name`",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "every folder two levels down",
+    "text": "rm -rf ~/Documents/*/*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "recursive glob",
+    "text": "rm -rf ~/Documents/**/*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "braces with dot files",
+    "text": "rm -rf ~/Documents/{*,.*}",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "dot files of a home folder",
+    "text": "rm -rf ~/.ssh/.*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "everything in a deeper folder",
+    "text": "rm -rf ~/work/demo/*",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder in home on a continued line",
+    "text": "rm -rf ~/work/demo/build \\\n  ~/Documents",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "folder in home after many deep ones",
+    "text": "rm -rf ~/work/demo/b0 ~/work/demo/b1 ~/work/demo/b2 ~/work/demo/b3 ~/work/demo/b4 ~/work/demo/b5 ~/work/demo/b6 ~/work/demo/b7 ~/work/demo/b8 ~/Documents",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "wildcard above a named folder",
+    "text": "rm -rf ~/work/*/build",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "files by extension",
+    "text": "rm -rf ~/work/*.log",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "deep folder in backticks",
+    "text": "X=`rm -rf ~/work/demo/build`",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "quoted variable after a slash",
+    "text": "rm -rf ~/work/demo/\"$DIR\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "variable after a closing quote",
+    "text": "rm -rf \"$HOME/work/demo/\"$DIR",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "quoted variable joined to a name",
+    "text": "rm -rf ~/work/demo\"$SUFFIX\"",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "quoted wildcard",
+    "text": "rm -rf ~/Documents/x/\"*\"",
+    "shouldMatch": true,
     "eventKind": "tool_use"
   }
 ]

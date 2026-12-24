@@ -504,6 +504,126 @@ describe('ssh-private-key pays its END-marker tail once per header', () => {
   });
 });
 
+// A second shape the battery does not build: a home path followed by a long run
+// of `/` or `/.`. The pattern reads such a run in a loop, and a loop that can
+// give part of the run back to what follows it costs the square of its length.
+// The rule is compared with itself on a folder name of the same length, so only
+// the shape of the text differs.
+describe('rm-rf-home-or-shared reads a run of separators once', () => {
+  it.each([
+    ['slashes after home', '/'],
+    ['dot segments after home', '/.'],
+  ])('costs about what a folder name costs on %s', (_label, unit) => {
+    const rule = bundled.find((r) => r.id === 'command-risk/rm-rf-home-or-shared');
+    expect(rule).toBeDefined();
+    if (rule === undefined) return;
+    const chars = 20_000;
+    // A deep folder after the run is not reported, so every way to split the
+    // run is tried.
+    const command = (run: string): string => `rm -rf ~${run}/b/c/d`;
+    const cost = (text: string): number => {
+      let best = Infinity;
+      for (let i = 0; i < 3; i++) {
+        const before = performance.now();
+        scan(text, [rule], { eventKind: 'tool_use' });
+        best = Math.min(best, performance.now() - before);
+      }
+      return best;
+    };
+    const run = unit.repeat(chars / unit.length);
+    expect(scan(command(run), [rule], { eventKind: 'tool_use' })).toEqual([]);
+    const runMs = cost(command(run));
+    const nameMs = cost(command(`/${'a'.repeat(chars - 1)}`));
+    expect(
+      runMs,
+      `the rule took ${runMs.toFixed(1)}ms on ${String(chars)} chars of "${unit}" against ` +
+        `${nameMs.toFixed(1)}ms on a folder name of that length; the run is being split again ` +
+        `at every separator.`,
+    ).toBeLessThan(Math.max(nameMs, 1) * 20);
+  });
+});
+
+// The user's folder under /home or /Users can stand behind a run of `/.`, which
+// must be read as separators only: read also as a folder name, every split of
+// the run is tried.
+describe('rm-rf-home-or-shared reads dot segments under /home once', () => {
+  it.each(['/home', '/Users'])('costs about what a folder name costs after %s', (root) => {
+    const rule = bundled.find((r) => r.id === 'command-risk/rm-rf-home-or-shared');
+    expect(rule).toBeDefined();
+    if (rule === undefined) return;
+    const cost = (rest: string): number => {
+      let best = Infinity;
+      for (let i = 0; i < 3; i++) {
+        const before = performance.now();
+        scan(`rm -rf ${root}/${rest}`, [rule], { eventKind: 'tool_use' });
+        best = Math.min(best, performance.now() - before);
+      }
+      return best;
+    };
+    const runMs = cost('/.'.repeat(4_000));
+    const nameMs = cost('a'.repeat(8_000));
+    expect(
+      runMs,
+      `the rule took ${runMs.toFixed(1)}ms on dot segments against ${nameMs.toFixed(1)}ms on a name`,
+    ).toBeLessThan(Math.max(nameMs, 1) * 10);
+  });
+});
+
+// Whether a downloaded file was only read is decided by looking back from its
+// name over the words of that command, quoted words included. A word that could
+// be read both as quoted and as plain would double the cost with every word.
+describe('download-then-execute reads each word before the file once', () => {
+  it('costs about what plain words cost on quoted words', () => {
+    const rule = bundled.find((r) => r.id === 'command-risk/download-then-execute');
+    expect(rule).toBeDefined();
+    if (rule === undefined) return;
+    const command = (word: string): string => `curl -o t u; x${word.repeat(14)} "t"`;
+    const cost = (text: string): number => {
+      let best = Infinity;
+      for (let i = 0; i < 3; i++) {
+        const before = performance.now();
+        scan(text, [rule], { eventKind: 'tool_use' });
+        best = Math.min(best, performance.now() - before);
+      }
+      return best;
+    };
+    const quotedMs = cost(command(' "a"'));
+    const plainMs = cost(command(' abc'));
+    expect(
+      quotedMs,
+      `the rule took ${quotedMs.toFixed(1)}ms on quoted words against ${plainMs.toFixed(1)}ms on ` +
+        `plain ones; a word is being read in more than one way.`,
+    ).toBeLessThan(Math.max(plainMs, 1) * 20);
+  });
+});
+
+// Every `rm` that opens a subshell is a place to start, and each start reads the
+// words after it. The number read is bounded, so four times the text costs about
+// four times as much, not sixteen.
+describe('rm-rf-home-or-shared reads a bounded number of arguments', () => {
+  it('grows with the text on a row of subshells', () => {
+    const rule = bundled.find((r) => r.id === 'command-risk/rm-rf-home-or-shared');
+    expect(rule).toBeDefined();
+    if (rule === undefined) return;
+    const cost = (count: number): number => {
+      const text = '(rm -r '.repeat(count);
+      let best = Infinity;
+      for (let i = 0; i < 3; i++) {
+        const before = performance.now();
+        scan(text, [rule], { eventKind: 'tool_use' });
+        best = Math.min(best, performance.now() - before);
+      }
+      return best;
+    };
+    const smallMs = cost(1_000);
+    const largeMs = cost(4_000);
+    expect(
+      largeMs,
+      `the rule took ${largeMs.toFixed(1)}ms on four times the text that cost ${smallMs.toFixed(1)}ms`,
+    ).toBeLessThan(Math.max(smallMs, 1) * 10);
+  });
+});
+
 function parseRegexRule(pattern: string) {
   return Rule.safeParse({
     specVersion: 1,

@@ -504,3 +504,14 @@ describe('the false positives the confirm step suppresses', () => {
     expect(doc).not.toMatch(/\*\*(Once|Temporary|Permanent)\*\*/);
   });
 });
+
+describe('a user who says a masked value is a real secret', () => {
+  it('still gets the counts that offer the leaked-key review', () => {
+    const doc = readFileSync(new URL('../commands/setup.md', import.meta.url), 'utf8');
+    const start = doc.indexOf('real secret, do **not** apply');
+    expect(start).toBeGreaterThan(-1);
+    const branch = doc.slice(start, doc.indexOf('\n\n', start));
+    expect(branch).toContain('`--surfaced` and `--live-keys`');
+    expect(branch).not.toContain('no `--surfaced`');
+  });
+});

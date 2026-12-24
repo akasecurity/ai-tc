@@ -363,10 +363,9 @@ it.
      Each write prints `✓ Set all K detection categories` (the `--floor`
      write appends ` — safe defaults`), and under it a line starting with `!` when
      a detection pack stays at a lower level of its own. That is the honest
-     confirmation here, because nothing was scanned or suppressed. Show the
-     `--floor` line to the user. The `--posture` line counts only the changed packs,
-     so do not show it: name those packs and their new levels instead. Show a line
-     starting with `!` from either write. If the `--posture` write
+     confirmation here, because nothing was scanned or suppressed. Show what each
+     write prints. The `--posture` line counts only the changed packs, so after it
+     name those packs and their new levels. If the `--posture` write
      fails, say that the changes were not saved. Do **not** invent a dismissed
      count or any calibration counts.
 
@@ -563,7 +562,9 @@ detections, M results worth a look.` line — every count templated over the
    be left out. To end one sooner, run `aka exception revoke <id>` in a terminal
    (`/aka:exceptions` lists the ids). If the user says one of them is a
    real secret, do **not** apply: write the floor (`onboard.js --floor`), say
-   that nothing was suppressed, and continue to step 6 with no `--surfaced` flag.
+   that nothing was suppressed, and continue to step 6. The scan ran, so pass
+   `--surfaced` and `--live-keys` there as step 6 says: that keeps the offer to
+   review leaked keys.
 
 Then use **AskUserQuestion** (the real picker, never a printed numbered list) to
 confirm:

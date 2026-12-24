@@ -259,6 +259,11 @@ describe('the start-light commands of the setup skill, run again on a tuned stor
         .slice(0, adjusted.indexOf('```'))
         .matchAll(/onboard\.js" (--[a-z]+)(?: '(<[^']+>)')?/g),
     ];
+    // The floor has to come first: a partial posture alone would pass what follows.
+    expect(commands.map((m) => [m[1], m[2]])).toEqual([
+      ['--floor', undefined],
+      ['--posture', '<changed-packs-json>'],
+    ]);
     const defaults = severityFloorPosture();
     const changed = { financial: 'redact' };
     const values: Record<string, string> = {

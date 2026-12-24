@@ -19,6 +19,7 @@ import { describe, expect, it } from 'vitest';
 import type { JudgeDeps } from '../../src/triage/judge.ts';
 import {
   cleanupConversation,
+  cleanupNotice,
   judgeEnv,
   parseVerdict,
   runJudge as runJudgeWithWarnings,
@@ -919,6 +920,10 @@ describe('runJudge', () => {
       expect(existsSync(appeared)).toBe(false);
     });
 
+    it('names the conversation in the line about one it could not delete', () => {
+      expect(cleanupNotice('left', 'conv-1')).toContain('the conversation conv-1 of its');
+    });
+
     it('adopts the id of the result event that supplied the verdict', () => {
       // Q2-b. `??=` is right for init/step_update but must not outrank a result
       // event that carries the verdict actually used: that event names the
@@ -1043,8 +1048,8 @@ describe('runJudge', () => {
 
     // The run saves its prompt in a conversation folder that nothing can be
     // unlinked from, so rmSync throws a real EACCES from a real syscall. The
-    // folder appears during the run and holds the prompt, because cleanup looks
-    // at no other conversation when the run reported no id.
+    // folder appears during the run and holds the prompt, because with no
+    // reported id cleanup takes only a new conversation that has the run marker.
     const home = tempHome();
     const warnings: string[] = [];
     let conversation = '';

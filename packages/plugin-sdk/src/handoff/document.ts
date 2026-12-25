@@ -1,6 +1,7 @@
+import type { HandoffDocument, HandoffGitState, HandoffSession } from '@akasecurity/schema';
+
 import { scanText } from '../mask.ts';
 import { HANDOFF_AGENTS } from './agents.ts';
-import type { HandoffSession } from './session.ts';
 
 /** The largest handoff document written, in UTF-8 bytes, unless a caller asks for another. */
 export const HANDOFF_MAX_BYTES = 32 * 1024;
@@ -21,11 +22,8 @@ repository may have changed since. Check the working tree (\`git status\`,
 
 const TRUNCATED = '\n\n[The rest of this document was cut to fit the size limit.]\n\n';
 
-/** The output of `git status --short` and `git diff --stat` in the session's repository. */
-export interface HandoffGitState {
-  status: string;
-  diffStat: string;
-}
+/** The smallest size a handoff document can be cut to: the cut notice and the closing instruction. */
+export const HANDOFF_MIN_BYTES = Buffer.byteLength(TRUNCATED + CLOSING, 'utf8');
 
 export interface HandoffDocumentInput {
   session: HandoffSession;
@@ -36,19 +34,18 @@ export interface HandoffDocumentInput {
   maxBytes?: number | undefined;
 }
 
-export interface HandoffDocument {
-  /** The masked document, at most `maxBytes` long. */
-  text: string;
-  /** How many values were masked in it. */
-  maskedCount: number;
-}
-
 // A fenced block whose fence is longer than any run of backticks in `text`, so
 // quoted text cannot close it.
 function fenced(text: string): string {
   const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map((run) => run[0].length));
   const fence = '`'.repeat(longest + 1);
   return `${fence}\n${text}\n${fence}`;
+}
+
+// `text` on one line, so a value written into a list item or a header field
+// cannot start a line of its own.
+function oneLine(text: string): string {
+  return text.replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ').trim();
 }
 
 function quotedList(texts: readonly string[]): string {
@@ -79,8 +76,8 @@ function body(
     `# Handoff from ${source}`,
     [
       `- Source agent: ${source}`,
-      `- Session: ${session.sessionId}`,
-      `- Directory: ${session.cwd ?? 'unknown'}`,
+      `- Session: ${oneLine(session.sessionId)}`,
+      `- Directory: ${oneLine(session.cwd ?? 'unknown')}`,
       `- Written: ${input.writtenAt}`,
     ].join('\n'),
     '## Original request',
@@ -90,11 +87,13 @@ function body(
     '## Files changed in the session',
     session.filesChanged.length === 0
       ? 'None recorded.'
-      : session.filesChanged.map((file) => `- ${file}`).join('\n'),
+      : session.filesChanged.map((file) => `- ${oneLine(file)}`).join('\n'),
     '## Git state',
     gitSection(input.git),
     '## Open todos',
-    open.length === 0 ? 'None.' : open.map((todo) => `- [${todo.status}] ${todo.text}`).join('\n'),
+    open.length === 0
+      ? 'None.'
+      : open.map((todo) => `- [${oneLine(todo.status)}] ${oneLine(todo.text)}`).join('\n'),
     `## Last replies from ${source}`,
     quotedList(replies),
   ];
@@ -106,8 +105,11 @@ function body(
 
 // `text` cut to at most `bytes` UTF-8 bytes, never splitting a character.
 function cutToBytes(text: string, bytes: number): string {
-  const cut = Buffer.from(text, 'utf8').subarray(0, Math.max(0, bytes)).toString('utf8');
-  return cut.endsWith('�') ? cut.slice(0, -1) : cut;
+  const encoded = Buffer.from(text, 'utf8');
+  let end = Math.min(encoded.length, Math.max(0, bytes));
+  // A continuation byte at the cut belongs to a character that starts before it.
+  while (end > 0 && end < encoded.length && ((encoded[end] ?? 0) & 0xc0) === 0x80) end -= 1;
+  return encoded.subarray(0, end).toString('utf8');
 }
 
 /**
@@ -116,10 +118,16 @@ function cutToBytes(text: string, bytes: number): string {
  * git state, the open todos, the agent's last replies and a closing
  * instruction. The whole document is masked before it is returned. When it is
  * over `maxBytes` the oldest quoted turns are dropped first, and what still
- * does not fit is cut. Throws when the text could not be scanned for secrets.
+ * does not fit is cut. Throws when the text could not be scanned for secrets,
+ * and when `maxBytes` is below `HANDOFF_MIN_BYTES`.
  */
 export function buildHandoffDocument(input: HandoffDocumentInput): HandoffDocument {
   const maxBytes = input.maxBytes ?? HANDOFF_MAX_BYTES;
+  if (maxBytes < HANDOFF_MIN_BYTES) {
+    throw new RangeError(
+      `a handoff document cannot be cut below ${String(HANDOFF_MIN_BYTES)} bytes`,
+    );
+  }
   const prompts = input.session.prompts.slice(1).slice(-RECENT_PROMPTS);
   const replies = input.session.replies.slice(-LAST_REPLIES);
   let omitted = 0;
@@ -135,7 +143,7 @@ export function buildHandoffDocument(input: HandoffDocumentInput): HandoffDocume
     // Oldest first, from whichever list holds more turns.
     const dropFrom = prompts.length >= replies.length ? prompts : replies;
     if (dropFrom.length <= 1 && prompts.length + replies.length <= 1) {
-      const room = maxBytes - Buffer.byteLength(TRUNCATED + CLOSING, 'utf8');
+      const room = maxBytes - HANDOFF_MIN_BYTES;
       return {
         text: cutToBytes(masked, room) + TRUNCATED + CLOSING,
         maskedCount: findings.length,

@@ -2,11 +2,12 @@ import { mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { SOURCE_TOOL } from '@akasecurity/schema';
+import { HandoffTarget, SOURCE_TOOL } from '@akasecurity/schema';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { removeTree } from '../../../../test/helpers/remove-tree.ts';
 import { isBareCommandUnsupported } from '../../src/bare-command.ts';
+import { HANDOFF_AGENTS } from '../../src/handoff/agents.ts';
 import { handoffFilePath, writeHandoffFile } from '../../src/handoff/file.ts';
 import { handoffPrompt, planHandoffLaunch } from '../../src/handoff/launch.ts';
 
@@ -37,10 +38,16 @@ describe('planHandoffLaunch', () => {
     expect(plan.options).toEqual({ cwd: REPO });
   });
 
-  it('never puts the handoff document itself on the command line', () => {
-    const plan = planHandoffLaunch(SOURCE_TOOL.Codex, FILE, REPO, posix);
-    expect(plan.args.join(' ').length).toBeLessThan(400);
-  });
+  it.each(HandoffTarget.options)(
+    'gives %s its own flags and the one-line prompt, and nothing else',
+    (target) => {
+      const plan = planHandoffLaunch(target, FILE, REPO, posix);
+      expect(plan.args).toEqual(HANDOFF_AGENTS[target].args(handoffPrompt(FILE)));
+      expect(plan.args.filter((arg) => arg !== prompt).every((arg) => /^-\w+$/.test(arg))).toBe(
+        true,
+      );
+    },
+  );
 
   const WIN_REPO = 'C:\\work\\payments';
   const WIN_FILE = 'C:\\Users\\dev\\.aka\\data\\handoff\\claude-code-s.md';
@@ -106,6 +113,17 @@ describe('the handoff file', () => {
     const path = handoffFilePath('/d', SOURCE_TOOL.Codex, '../../etc/passwd');
     expect(path.startsWith(join('/d', 'handoff'))).toBe(true);
     expect(path).not.toContain('..');
+  });
+
+  it('keeps two session ids that reduce to the same name in two files', () => {
+    const data = '/d';
+    const slash = handoffFilePath(data, SOURCE_TOOL.Codex, 'a/b');
+    const space = handoffFilePath(data, SOURCE_TOOL.Codex, 'a b');
+    expect(slash).not.toBe(space);
+    expect(slash).not.toBe(handoffFilePath(data, SOURCE_TOOL.Codex, 'a_b'));
+    expect(handoffFilePath(data, SOURCE_TOOL.Codex, 'a_b')).toBe(
+      join(data, 'handoff', 'codex-a_b.md'),
+    );
   });
 
   it.skipIf(process.platform === 'win32')('is written readable by its owner only', () => {

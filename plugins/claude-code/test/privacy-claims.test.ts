@@ -1131,7 +1131,7 @@ describe('README.md aka-<name> dispatch disclosure', () => {
     expect(footnote).toMatch(/git status --short/);
     expect(footnote).toMatch(/bundled detection rules find masked/i);
     expect(footnote).toMatch(/everything else as it was written/i);
-    expect(footnote).toMatch(/aka handoff --print/);
+    expect(footnote).toContain('`aka handoff <agent> --print`');
     expect(footnote).toMatch(/runs only when you type it/i);
     expect(footnote).not.toMatch(/the only path anywhere that sends it to a model/i);
     expect(footnote).toMatch(/only path anywhere that sends a raw, unmasked value to a model/i);

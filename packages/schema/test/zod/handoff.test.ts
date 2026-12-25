@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { HandoffAttributes, HandoffSource, HandoffTarget } from '../../src/zod/handoff.ts';
+import {
+  HandoffAttributes,
+  HandoffDocument,
+  HandoffSession,
+  HandoffSource,
+  HandoffTarget,
+} from '../../src/zod/handoff.ts';
 import { SOURCE_TOOL } from '../../src/zod/harness-map.ts';
 import { AuditEventInput } from '../../src/zod/meta.ts';
 
@@ -62,5 +68,37 @@ describe('the handoff audit event', () => {
       startedAt: '2026-01-02T03:04:05.000Z',
     };
     expect(AuditEventInput.safeParse(event).success).toBe(true);
+  });
+});
+
+describe('HandoffSession', () => {
+  const session = {
+    source: SOURCE_TOOL.Codex,
+    sessionId: 'session-1',
+    prompts: ['Add retry'],
+    replies: [],
+    filesChanged: ['/work/a.ts'],
+    todos: [{ text: 'Wire it in', status: 'pending' }],
+  };
+
+  it('accepts a session that names no directory', () => {
+    expect(HandoffSession.parse(session)).toEqual(session);
+  });
+
+  it('refuses a session without an id', () => {
+    expect(HandoffSession.safeParse({ ...session, sessionId: '' }).success).toBe(false);
+  });
+
+  it('refuses a session from an agent that cannot be handed off from', () => {
+    expect(HandoffSession.safeParse({ ...session, source: SOURCE_TOOL.Cursor }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('HandoffDocument', () => {
+  it('refuses a negative masked count', () => {
+    expect(HandoffDocument.safeParse({ text: 'x', maskedCount: -1 }).success).toBe(false);
+    expect(HandoffDocument.safeParse({ text: 'x', maskedCount: 0 }).success).toBe(true);
   });
 });

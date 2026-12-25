@@ -62,13 +62,12 @@ export type { HandoffAgent } from './handoff/agents.ts';
 export { HANDOFF_AGENTS } from './handoff/agents.ts';
 export { claudeHandoffSession } from './handoff/claude.ts';
 export { codexHandoffSession } from './handoff/codex.ts';
-export type { HandoffDocument, HandoffDocumentInput, HandoffGitState } from './handoff/document.ts';
-export { buildHandoffDocument, HANDOFF_MAX_BYTES } from './handoff/document.ts';
+export type { HandoffDocumentInput } from './handoff/document.ts';
+export { buildHandoffDocument, HANDOFF_MAX_BYTES, HANDOFF_MIN_BYTES } from './handoff/document.ts';
 export { handoffFilePath, writeHandoffFile } from './handoff/file.ts';
 export { gitTopLevel, readHandoffGitState } from './handoff/git.ts';
 export type { HandoffLaunchPlan } from './handoff/launch.ts';
 export { handoffPrompt, planHandoffLaunch } from './handoff/launch.ts';
-export type { HandoffSession, HandoffTodo } from './handoff/session.ts';
 export type { HookFailOpens } from './hook-fail-opens.ts';
 export {
   HOOK_FAIL_OPENS_FILENAME,

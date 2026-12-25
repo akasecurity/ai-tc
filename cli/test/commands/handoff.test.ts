@@ -130,6 +130,17 @@ function fakeSpawn(outcome: { exitCode?: number; error?: NodeJS.ErrnoException }
   return { spawn, calls };
 }
 
+// A spawn whose child stays alive until the test ends it.
+function liveSpawn() {
+  const child = new EventEmitter();
+  const spawn: HandoffSpawn = () => child;
+  return {
+    spawn,
+    start: (): boolean => child.emit('spawn'),
+    exit: (code: number): boolean => child.emit('exit', code),
+  };
+}
+
 function deps(over: Partial<HandoffDeps> = {}): HandoffDeps {
   return { userHome, cwd: repo, bareCommand: { platform: 'linux' }, ...over };
 }
@@ -143,6 +154,13 @@ function handoffEvents(): HandoffAttributes[] {
     .all() as { attributes: string }[];
   raw.close();
   return rows.map((row) => HandoffAttributes.parse(JSON.parse(row.attributes)));
+}
+
+// Rejected input starts nothing, writes no handoff file and records nothing.
+function expectNothingLeftBehind(calls: readonly Spawned[]): void {
+  expect(calls).toEqual([]);
+  expect(existsSync(join(dataDir(base), 'handoff'))).toBe(false);
+  expect(handoffEvents()).toEqual([]);
 }
 
 const handoffFile = (source: string, sessionId: string): string =>
@@ -265,6 +283,67 @@ describe('aka handoff', () => {
     expect(readFileSync(handoffFile(SOURCE_TOOL.ClaudeCode, older), 'utf8')).toContain('older ask');
   });
 
+  it('refuses an empty --session rather than taking the newest session', async () => {
+    claudeTranscript(CLAUDE_SESSION, repo, 'Add retry');
+    const { spawn, calls } = fakeSpawn();
+
+    for (const blank of ['', '   ']) {
+      await runHandoff(['codex', '--session', blank, '--home', base], deps({ spawn }));
+      expect(process.exitCode).toBe(1);
+    }
+
+    expect(err()).toContain('aka handoff: --session needs a session id');
+    expectNothingLeftBehind(calls);
+  });
+
+  it.each(['0b6f2c1e', '4222', '0b6f2c1e-1111-4222-8333-44445555666'])(
+    'does not take the partial id %s for a session',
+    async (partial) => {
+      claudeTranscript(CLAUDE_SESSION, repo, 'Add retry');
+      const { spawn, calls } = fakeSpawn();
+
+      await runHandoff(['codex', '--session', partial, '--home', base], deps({ spawn }));
+
+      expect(process.exitCode).toBe(1);
+      expect(err()).toBe(`aka handoff: no Claude Code or Codex session has the id ${partial}\n`);
+      expectNothingLeftBehind(calls);
+    },
+  );
+
+  it('finds a Codex session by the id its rollout records', async () => {
+    codexRollout(CODEX_SESSION, repo, 'from codex');
+
+    await runHandoff(['claude', '--session', CODEX_SESSION, '--print', '--home', base], deps());
+
+    expect(existsSync(handoffFile(SOURCE_TOOL.Codex, CODEX_SESSION))).toBe(true);
+  });
+
+  it('refuses a named session that was working in another repository', async () => {
+    const elsewhere = join(root, 'elsewhere');
+    claudeTranscript(CLAUDE_SESSION, elsewhere, 'other repo');
+    const { spawn, calls } = fakeSpawn();
+
+    await runHandoff(['codex', '--session', CLAUDE_SESSION, '--home', base], deps({ spawn }));
+
+    expect(process.exitCode).toBe(1);
+    expect(err()).toBe(
+      `aka handoff: session ${CLAUDE_SESSION} was working in ${elsewhere}, not in ${repo}\n`,
+    );
+    expectNothingLeftBehind(calls);
+  });
+
+  it('finds this repository behind any number of newer sessions elsewhere', async () => {
+    claudeTranscript(CLAUDE_SESSION, repo, 'Add retry');
+    const elsewhere = join(root, 'elsewhere');
+    for (let i = 0; i < 520; i += 1) {
+      claudeTranscript(`bbbbbbbb-0000-4000-8000-${String(i).padStart(12, '0')}`, elsewhere, 'x');
+    }
+
+    await runHandoff(['codex', '--print', '--home', base], deps());
+
+    expect(handoffEvents().map((e) => e.session_id)).toEqual([CLAUDE_SESSION]);
+  });
+
   it('with --print outputs the prompt and the file path and starts nothing', async () => {
     claudeTranscript(CLAUDE_SESSION, repo, 'Add retry');
     const { spawn, calls } = fakeSpawn();
@@ -284,6 +363,20 @@ describe('aka handoff', () => {
         launched: false,
       },
     ]);
+  });
+
+  it('records the handoff while the agent is still running', async () => {
+    claudeTranscript(CLAUDE_SESSION, repo, 'Add retry');
+    const live = liveSpawn();
+
+    const running = runHandoff(['codex', '--home', base], deps({ spawn: live.spawn }));
+    expect(handoffEvents()).toEqual([]);
+    live.start();
+
+    expect(handoffEvents().map((e) => e.launched)).toEqual([true]);
+    live.exit(0);
+    await running;
+    expect(handoffEvents().map((e) => e.launched)).toEqual([true]);
   });
 
   it('records the handoff once the agent has started', async () => {
@@ -383,6 +476,81 @@ describe('aka handoff', () => {
 
     expect(process.exitCode).toBe(1);
     expect(err()).toContain('Usage: aka handoff');
+    expectNothingLeftBehind(calls);
+  });
+
+  it.each([
+    [['codex', '--nope'], "Unknown option '--nope'"],
+    [['codex', '--session'], "Option '--session' argument is ambiguous"],
+  ])('refuses %j, naming what is wrong', async (argv, reason) => {
+    claudeTranscript(CLAUDE_SESSION, repo, 'Add retry');
+    const { spawn, calls } = fakeSpawn();
+
+    await runHandoff([...argv, '--home', base], deps({ spawn }));
+
+    expect(process.exitCode).toBe(1);
+    expect(err()).toContain(reason);
+    expect(err()).toContain('Usage: aka handoff');
+    expectNothingLeftBehind(calls);
+  });
+
+  it.each([[[]], [['codex', 'cursor']], [['agent']], [['agy']]])(
+    'refuses the positionals %j',
+    async (argv) => {
+      claudeTranscript(CLAUDE_SESSION, repo, 'Add retry');
+      const { spawn, calls } = fakeSpawn();
+
+      await runHandoff([...argv, '--home', base], deps({ spawn }));
+
+      expect(process.exitCode).toBe(1);
+      expect(err()).toMatch(
+        /^Usage: aka handoff <claude \| codex \| cursor \| copilot \| antigravity>/,
+      );
+      expectNothingLeftBehind(calls);
+    },
+  );
+
+  it('says how to continue by hand when the agent cannot be started safely', async () => {
+    claudeTranscript(CLAUDE_SESSION, repo, 'Add retry');
+    const { spawn, calls } = fakeSpawn();
+    const windows = { platform: 'win32' as const, home: userHome, resolve: () => undefined };
+
+    await runHandoff(['codex', '--home', base], deps({ spawn, bareCommand: windows }));
+
+    const file = handoffFile(SOURCE_TOOL.ClaudeCode, CLAUDE_SESSION);
+    expect(process.exitCode).toBe(1);
     expect(calls).toEqual([]);
+    expect(err()).toContain('aka handoff: could not start codex: ');
+    expect(out()).toContain(handoffPrompt(file));
+    expect(handoffEvents().map((e) => e.launched)).toEqual([false]);
+  });
+
+  it('treats a spawn that throws as an agent that did not start', async () => {
+    claudeTranscript(CLAUDE_SESSION, repo, 'Add retry');
+    const spawn: HandoffSpawn = () => {
+      throw new Error('spawn EACCES');
+    };
+
+    await runHandoff(['codex', '--home', base], deps({ spawn }));
+
+    expect(process.exitCode).toBe(1);
+    expect(err()).toBe(
+      'aka handoff: could not start codex; is Codex installed and on your PATH?\n',
+    );
+    expect(handoffEvents().map((e) => e.launched)).toEqual([false]);
+  });
+
+  it('still hands off when the record cannot be written', async () => {
+    claudeTranscript(CLAUDE_SESSION, repo, 'Add retry');
+    // A directory where the store file belongs, so the store cannot be opened.
+    mkdirSync(join(dataDir(base), 'aka.db'), { recursive: true });
+    const { spawn, calls } = fakeSpawn({ exitCode: 0 });
+
+    await runHandoff(['codex', '--home', base], deps({ spawn }));
+
+    expect(calls).toHaveLength(1);
+    expect(process.exitCode).toBe(0);
+    expect(err()).toContain('aka handoff: could not record the handoff: ');
+    expect(existsSync(handoffFile(SOURCE_TOOL.ClaudeCode, CLAUDE_SESSION))).toBe(true);
   });
 });

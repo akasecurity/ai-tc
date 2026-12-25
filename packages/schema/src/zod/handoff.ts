@@ -39,3 +39,39 @@ export const HandoffAttributes = z
   })
   .catchall(z.unknown());
 export type HandoffAttributes = z.infer<typeof HandoffAttributes>;
+
+/** One entry of an agent's todo list, with the status the agent gave it. */
+export const HandoffTodo = z.object({ text: z.string(), status: z.string() });
+export type HandoffTodo = z.infer<typeof HandoffTodo>;
+
+/**
+ * What a handoff document is built from: one agent session, reduced to the
+ * parts another agent needs to continue it. Every text here is RAW, exactly as
+ * the transcript holds it; masking happens when the document is built.
+ */
+export const HandoffSession = z.object({
+  source: HandoffSource,
+  sessionId: z.string().min(1),
+  // The directory the session was last working in, when the transcript names one.
+  cwd: z.string().optional(),
+  // What the user typed, oldest first.
+  prompts: z.array(z.string()),
+  // The agent's text replies, oldest first, without tool calls or tool output.
+  replies: z.array(z.string()),
+  // The files the session wrote or edited, each once, in first-touch order.
+  filesChanged: z.array(z.string()),
+  // The todo list as the agent last wrote it; empty when it kept none.
+  todos: z.array(HandoffTodo),
+});
+export type HandoffSession = z.infer<typeof HandoffSession>;
+
+/** The output of `git status --short` and `git diff --stat` in the session's repository. */
+export const HandoffGitState = z.object({ status: z.string(), diffStat: z.string() });
+export type HandoffGitState = z.infer<typeof HandoffGitState>;
+
+/** A built handoff document: the masked text, and how many values were masked in it. */
+export const HandoffDocument = z.object({
+  text: z.string(),
+  maskedCount: z.number().int().nonnegative(),
+});
+export type HandoffDocument = z.infer<typeof HandoffDocument>;

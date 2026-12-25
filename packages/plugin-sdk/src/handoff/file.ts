@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -6,11 +7,17 @@ import type { HandoffSource } from '@akasecurity/schema';
 /**
  * Where the handoff document of one session is kept: under `dataDir`, outside
  * any repository. Characters of `sessionId` that could name another directory
- * are replaced, so the path always stays inside the handoff directory.
+ * are replaced, so the path always stays inside the handoff directory. An id
+ * that had a character replaced also carries a digest of the whole id, so two
+ * ids never share a file.
  */
 export function handoffFilePath(dataDir: string, source: HandoffSource, sessionId: string): string {
   const safeId = sessionId.replace(/[^A-Za-z0-9_-]/g, '_');
-  return join(dataDir, 'handoff', `${source}-${safeId}.md`);
+  const digest =
+    safeId === sessionId
+      ? ''
+      : `-${createHash('sha256').update(sessionId).digest('hex').slice(0, 12)}`;
+  return join(dataDir, 'handoff', `${source}-${safeId}${digest}.md`);
 }
 
 /**

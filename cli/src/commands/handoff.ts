@@ -15,7 +15,6 @@ import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { openLocalDatabase } from '@akasecurity/persistence';
-import type { HandoffSession } from '@akasecurity/plugin-sdk';
 import {
   buildHandoffDocument,
   claudeHandoffSession,
@@ -31,28 +30,31 @@ import {
 } from '@akasecurity/plugin-sdk';
 import type { BareCommandDeps } from '@akasecurity/plugin-sdk/bare-command';
 import { isBareCommandUnsupported } from '@akasecurity/plugin-sdk/bare-command';
-import type { HandoffAttributes, HandoffSource, HandoffTarget } from '@akasecurity/schema';
-import { SOURCE_TOOL } from '@akasecurity/schema';
+import type {
+  HandoffAttributes,
+  HandoffSession,
+  HandoffSource,
+  HandoffTarget,
+} from '@akasecurity/schema';
+import { HandoffTarget as HandoffTargets, SOURCE_TOOL } from '@akasecurity/schema';
 
 import { HOME_OPTION, homeBase } from '../lib/args.ts';
 
-// The name each target agent is given on the command line.
-const TARGET_NAMES: Readonly<Record<string, HandoffTarget>> = {
-  claude: SOURCE_TOOL.ClaudeCode,
-  codex: SOURCE_TOOL.Codex,
-  cursor: SOURCE_TOOL.Cursor,
-  copilot: SOURCE_TOOL.Copilot,
-  antigravity: SOURCE_TOOL.Antigravity,
-};
+// Each target agent by the word that names it on the command line.
+const TARGET_BY_NAME: ReadonlyMap<string, HandoffTarget> = new Map(
+  HandoffTargets.options.map((target) => [HANDOFF_AGENTS[target].name, target]),
+);
 
-const USAGE = `Usage: aka handoff <${Object.keys(TARGET_NAMES).join(' | ')}> [--session <id>] [--print] [--home <dir>]
+const USAGE = `Usage: aka handoff <${[...TARGET_BY_NAME.keys()].join(' | ')}> [--session <id>] [--print] [--home <dir>]
 
 Continues the current task in another agent. Writes a handoff file for the most
 recent Claude Code or Codex session of this repository, with secrets masked, and
 starts the chosen agent here with a prompt that points at the file.
 
-  --session <id>  Hand off this session instead of the most recent one.
-  --print         Print the prompt and the file path; start nothing.
+  --session <id>  Hand off this session of this repository, named by its whole
+                  id, instead of the most recent one.
+  --print         Write the file and print the prompt and the file path; start
+                  no agent.
   --home <dir>    Use an alternate AKA home instead of ~/.aka.
 `;
 
@@ -80,11 +82,9 @@ export interface HandoffDeps {
   now?: (() => Date) | undefined;
 }
 
-// How much of a session file is read to learn which directory it belongs to.
-const HEAD_BYTES = 1024 * 1024;
-
-// How many of the newest session files are looked at for one of this repository.
-const MAX_CANDIDATES = 500;
+// How much of a session file is read to learn which directory it belongs to:
+// a short read first, and a longer one when the short one names no directory.
+const HEAD_BYTES = [64 * 1024, 1024 * 1024] as const;
 
 interface SessionSource {
   /** Every session file of this agent under the user's home. */
@@ -149,14 +149,28 @@ function candidates(sources: readonly HandoffSource[], userHome: string): Candid
   return found.sort((a, b) => b.modifiedMs - a.modifiedMs);
 }
 
-function headOf(path: string): string {
+function headOf(path: string, bytes: number): string {
   const fd = openSync(path, 'r');
   try {
-    const buffer = Buffer.alloc(HEAD_BYTES);
-    return buffer.toString('utf8', 0, readSync(fd, buffer, 0, HEAD_BYTES, 0));
+    const buffer = Buffer.alloc(bytes);
+    return buffer.toString('utf8', 0, readSync(fd, buffer, 0, bytes, 0));
   } finally {
     closeSync(fd);
   }
+}
+
+// The directory a session file was working in, read from its first records.
+function directoryOf(candidate: Candidate): string | undefined {
+  try {
+    const size = statSync(candidate.path).size;
+    for (const bytes of HEAD_BYTES) {
+      const cwd = SOURCES[candidate.source].read(headOf(candidate.path, bytes))?.cwd;
+      if (cwd !== undefined || size <= bytes) return cwd;
+    }
+  } catch {
+    // Unreadable: it names no directory.
+  }
+  return undefined;
 }
 
 function realPath(path: string): string {
@@ -180,29 +194,34 @@ function readSession(candidate: Candidate): HandoffSession | undefined {
   }
 }
 
-// The session to hand off: the one `sessionId` names, or the most recent one of
-// another agent than `target` that was working inside `repoRoot`.
-function findSession(
+const ALL_SOURCES = Object.keys(SOURCES) as HandoffSource[];
+
+// A session file's name without its extension.
+const stem = (path: string): string => basename(path).replace(/\.jsonl$/, '');
+
+// The session whose id is exactly `sessionId`, from any agent and any
+// repository. The file name only narrows the search: a session is the one
+// named when its own id, or its file's whole stem, is `sessionId`.
+function findNamedSession(sessionId: string, userHome: string): HandoffSession | undefined {
+  for (const candidate of candidates(ALL_SOURCES, userHome)) {
+    if (!basename(candidate.path).includes(sessionId)) continue;
+    const session = readSession(candidate);
+    if (session === undefined) continue;
+    if (session.sessionId === sessionId || stem(candidate.path) === sessionId) return session;
+  }
+  return undefined;
+}
+
+// The most recent session of another agent than `target` that was working
+// inside `repoRoot`.
+function findRecentSession(
   target: HandoffTarget,
-  sessionId: string | undefined,
   repoRoot: string,
   userHome: string,
 ): HandoffSession | undefined {
-  const allSources = Object.keys(SOURCES) as HandoffSource[];
-  if (sessionId !== undefined) {
-    const named = candidates(allSources, userHome).find((c) =>
-      basename(c.path).includes(sessionId),
-    );
-    return named === undefined ? undefined : readSession(named);
-  }
-  const sources = allSources.filter((source) => source !== target);
-  for (const candidate of candidates(sources, userHome).slice(0, MAX_CANDIDATES)) {
-    let cwd: string | undefined;
-    try {
-      cwd = SOURCES[candidate.source].read(headOf(candidate.path))?.cwd;
-    } catch {
-      continue;
-    }
+  const sources = ALL_SOURCES.filter((source) => source !== target);
+  for (const candidate of candidates(sources, userHome)) {
+    const cwd = directoryOf(candidate);
     if (cwd === undefined || !isInside(repoRoot, cwd)) continue;
     const session = readSession(candidate);
     if (session !== undefined) return session;
@@ -235,9 +254,11 @@ function recordHandoff(dir: string, attributes: HandoffAttributes, at: Date): vo
 }
 
 // Starts the agent and resolves once it has exited or failed to start.
+// `onStarted` runs once, as soon as the agent is running.
 function launch(
   spawn: HandoffSpawn,
   plan: { file: string; args: readonly string[]; options: { cwd: string; shell?: true } },
+  onStarted: () => void,
 ): Promise<{ started: boolean; exitCode: number }> {
   return new Promise((done) => {
     // The terminal's interrupt goes to the agent, which decides what it means;
@@ -249,6 +270,11 @@ function launch(
       done({ started, exitCode });
     };
     let started = false;
+    const markStarted = (): void => {
+      if (started) return;
+      started = true;
+      onStarted();
+    };
     let child: HandoffChild;
     try {
       child = spawn(plan.file, plan.args, { ...plan.options, stdio: 'inherit' });
@@ -256,13 +282,12 @@ function launch(
       finish(false, 1);
       return;
     }
-    child.on('spawn', () => {
-      started = true;
-    });
+    child.on('spawn', markStarted);
     child.on('error', () => {
       if (!started) finish(false, 1);
     });
     child.on('exit', (code) => {
+      markStarted();
       finish(true, code ?? 1);
     });
   });
@@ -297,11 +322,15 @@ export async function runHandoff(argv: string[], deps: HandoffDeps = {}): Promis
   }
   const name = positionals[0];
   const target =
-    positionals.length === 1 && name !== undefined && Object.hasOwn(TARGET_NAMES, name)
-      ? TARGET_NAMES[name]
-      : undefined;
+    positionals.length === 1 && name !== undefined ? TARGET_BY_NAME.get(name) : undefined;
   if (target === undefined) {
     process.stderr.write(USAGE);
+    process.exitCode = 1;
+    return;
+  }
+  const sessionId = values.session?.trim();
+  if (sessionId === '') {
+    process.stderr.write(`aka handoff: --session needs a session id\n\n${USAGE}`);
     process.exitCode = 1;
     return;
   }
@@ -309,12 +338,24 @@ export async function runHandoff(argv: string[], deps: HandoffDeps = {}): Promis
   const cwd = realPath(deps.cwd ?? process.cwd());
   const bareCommand = deps.bareCommand ?? {};
   const repoRoot = realPath(gitTopLevel(cwd, bareCommand) ?? cwd);
-  const session = findSession(target, values.session, repoRoot, deps.userHome ?? homedir());
+  const userHome = deps.userHome ?? homedir();
+  const session =
+    sessionId === undefined
+      ? findRecentSession(target, repoRoot, userHome)
+      : findNamedSession(sessionId, userHome);
   if (session === undefined) {
     process.stderr.write(
-      values.session === undefined
+      sessionId === undefined
         ? `aka handoff: no Claude Code or Codex session was found for ${repoRoot}\n`
-        : `aka handoff: no Claude Code or Codex session matches ${values.session}\n`,
+        : `aka handoff: no Claude Code or Codex session has the id ${sessionId}\n`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+  // A named session is handed off only from the repository it worked in.
+  if (sessionId !== undefined && (session.cwd === undefined || !isInside(repoRoot, session.cwd))) {
+    process.stderr.write(
+      `aka handoff: session ${sessionId} was working in ${session.cwd ?? 'an unrecorded directory'}, not in ${repoRoot}\n`,
     );
     process.exitCode = 1;
     return;
@@ -374,10 +415,13 @@ export async function runHandoff(argv: string[], deps: HandoffDeps = {}): Promis
 
   const spawn: HandoffSpawn =
     deps.spawn ?? ((spawnFile, args, options) => nodeSpawn(spawnFile, [...args], options));
-  const running = launch(spawn, plan);
-  const { started, exitCode } = await running;
-  recordHandoff(dir, attributes(started), now);
+  // Recorded as soon as the agent is running, so the record does not depend on
+  // this process outliving it.
+  const { started, exitCode } = await launch(spawn, plan, () => {
+    recordHandoff(dir, attributes(true), now);
+  });
   if (!started) {
+    recordHandoff(dir, attributes(false), now);
     process.stderr.write(
       `aka handoff: could not start ${agent.command}; is ${agent.label} installed and on your PATH?\n`,
     );

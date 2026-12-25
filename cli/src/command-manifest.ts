@@ -84,7 +84,7 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
     args: ['claude', 'codex', 'cursor', 'copilot', 'antigravity'],
     flags: [
       { name: '--session', summary: 'Hand off this session id, not the most recent one.' },
-      { name: '--print', summary: 'Print the prompt and the file path; start nothing.' },
+      { name: '--print', summary: 'Write the file and print the prompt; start no agent.' },
     ],
   },
   {

@@ -401,13 +401,38 @@ describe('cli/README.md CLI-owned egress disclosure', () => {
     expect(footnote).toMatch(/bundled detection rules find masked/i);
     // The boundary of the masking, stated rather than implied.
     expect(footnote).toMatch(/everything else as it was written/i);
-    expect(footnote).toMatch(/aka handoff --print/);
+    expect(footnote).toContain('`aka handoff <agent> --print`');
     expect(footnote).toMatch(/runs only when you type it/i);
   });
 
-  // The command each target is started with, from the table the launcher reads.
-  it.each(Object.values(HANDOFF_AGENTS))('names the $command command it can start', (agent) => {
-    expect(footnote).toContain(`\`${agent.command}\``);
+  const agents = Object.values(HANDOFF_AGENTS);
+  const listed = (words: readonly string[]): string =>
+    `${words
+      .slice(0, -1)
+      .map((word) => `\`${word}\``)
+      .join(', ')} or \`${words.at(-1) ?? ''}\``;
+
+  // What the user types, from the table the command reads its targets from: the
+  // whole usage form, so a word the command would refuse cannot be documented.
+  it('shows the command with exactly the targets it accepts', () => {
+    expect(footnote).toContain(`\`aka handoff <${agents.map((a) => a.name).join('|')}>\``);
+  });
+
+  // The command each target is started with, named as what runs, not as what
+  // is typed.
+  it('names the commands it runs, apart from the targets', () => {
+    expect(footnote).toContain(`(by running ${listed(agents.map((a) => a.command))})`);
+  });
+
+  it('shows --print with the target it needs', () => {
+    expect(footnote).toContain('`aka handoff <agent> --print`');
+    expect(footnote).not.toContain('`aka handoff --print`');
+  });
+
+  it('offers the same targets in completion as the command accepts', () => {
+    expect(COMMAND_SPECS.find((spec) => spec.name === 'handoff')?.args).toEqual(
+      agents.map((a) => a.name),
+    );
   });
 
   // The handoff sends masked text to a model, so the judge may be called the

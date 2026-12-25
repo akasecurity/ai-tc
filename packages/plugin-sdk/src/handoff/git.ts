@@ -1,8 +1,10 @@
 import { spawnSync } from 'node:child_process';
+import { resolve } from 'node:path';
+
+import type { HandoffGitState } from '@akasecurity/schema';
 
 import type { BareCommandDeps } from '../bare-command.ts';
 import { planBareCommand } from '../bare-command.ts';
-import type { HandoffGitState } from './document.ts';
 
 // How long one git command may take before its answer is given up on.
 const GIT_TIMEOUT_MS = 10_000;
@@ -29,10 +31,13 @@ function git(dir: string, args: readonly string[], deps: BareCommandDeps): strin
   }
 }
 
-/** The root of the git checkout `dir` is in, or `undefined` when it is in none. */
+/**
+ * The root of the git checkout `dir` is in, with the platform's own path
+ * separators, or `undefined` when it is in none.
+ */
 export function gitTopLevel(dir: string, deps: BareCommandDeps = {}): string | undefined {
   const root = git(dir, ['rev-parse', '--show-toplevel'], deps)?.trim();
-  return root === undefined || root === '' ? undefined : root;
+  return root === undefined || root === '' ? undefined : resolve(root);
 }
 
 /**

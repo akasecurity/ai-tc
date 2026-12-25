@@ -1,6 +1,6 @@
+import type { HandoffSession, HandoffTodo } from '@akasecurity/schema';
 import { SOURCE_TOOL } from '@akasecurity/schema';
 
-import type { HandoffSession, HandoffTodo } from './session.ts';
 import { isRecord, jsonLines, nonEmptyString } from './session.ts';
 
 // The input field that names the file each of Claude Code's writing tools changes.

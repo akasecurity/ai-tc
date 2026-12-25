@@ -98,8 +98,10 @@ describe('completionScript', () => {
     const lines = commandsHelp().split('\n');
     const at = lines.findIndex((line) => line.trimStart().startsWith(`${command} `));
     expect(at).toBeGreaterThanOrEqual(0);
-    // Directly under its command, not filed anywhere else in the block.
-    expect(lines[at + 1]).toContain(flag);
+    // Directly under its command, not filed anywhere else in the block: one
+    // line per flag the command owns.
+    const owned = COMMAND_SPECS.find((s) => s.name === command)?.flags?.length ?? 0;
+    expect(lines.slice(at + 1, at + 1 + owned).some((line) => line.includes(flag))).toBe(true);
   });
 
   it('completes the exception verbs in both shells', () => {

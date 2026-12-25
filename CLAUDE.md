@@ -13,7 +13,7 @@ web dashboard reads that same store directly. There is no
 account and no AKA backend — nothing is sent to a service AKA runs. (Narrow outbound paths
 do exist — the default-on update notice's `npm view` lookups, package-manager installs, the
 opt-in `/aka:setup` calibration, which sends raw findings to the model API via the `claude`
-CLI, and an attached machine's forwarding to a control plane the USER's organization runs —
+CLI, `aka handoff`, which starts another vendor's agent on a masked summary of a session, and an attached machine's forwarding to a control plane the USER's organization runs —
 enumerated in §4. "No AKA backend" stays true across all of them: `aka attach` names a
 deployment the customer operates, not one AKA does.)
 

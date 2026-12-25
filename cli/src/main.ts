@@ -14,6 +14,7 @@ import { runEnroll, runUnenroll } from './commands/enroll.ts';
 import { runException } from './commands/exception.ts';
 import { hostChildScript, runExtension, runNativeHost } from './commands/extension.ts';
 import { runFindings } from './commands/findings.ts';
+import { runHandoff } from './commands/handoff.ts';
 import { runInit } from './commands/init.ts';
 import { runPlugins } from './commands/plugins.ts';
 import { runPrune } from './commands/prune.ts';
@@ -32,9 +33,9 @@ import {
 } from './lib/external-dispatch.ts';
 
 // The local-first AKA CLI. Every command reads and writes the local SQLite
-// store directly via @akasecurity/persistence. The attach verbs are the only
-// ones that reach a network, and only against a deployment this machine's own
-// settings name.
+// store directly via @akasecurity/persistence. The attach verbs reach a
+// network, and only against a deployment this machine's own settings name;
+// `handoff` starts another vendor's agent, which reaches its own.
 const COMMANDS: Record<string, (argv: string[]) => void | Promise<void>> = {
   init: runInit,
   scan: runScan,
@@ -59,6 +60,7 @@ const COMMANDS: Record<string, (argv: string[]) => void | Promise<void>> = {
     await runUnenroll(argv);
   },
   findings: (argv) => runFindings(argv),
+  handoff: (argv) => runHandoff(argv),
   prune: (argv) => {
     runPrune(argv);
   },

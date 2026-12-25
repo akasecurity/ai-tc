@@ -542,7 +542,7 @@ export function renderFindings(
   findings: FindingView[],
   status: FindingStatus,
   severity?: string,
-  hooks: HookState = 'running',
+  hooks: HookState = 'unknown',
 ): string {
   if (findings.length === 0) {
     const notice = hookNotice(hooks);
@@ -677,7 +677,7 @@ function renderStatusBar(
       running: `health ${String(s.score)}/100`,
       missing: 'PreToolUse hook left no mark',
       unknown: 'PreToolUse hook not checked',
-    }[opts.hooks ?? 'running'];
+    }[opts.hooks ?? 'unknown'];
     return `▸▸ AKA   ${health}   ${unreviewed}   ⚑ ${String(s.openFindings)} open findings`;
   }
 
@@ -707,7 +707,7 @@ export function renderStatusLine(summary: HealthSummary): string {
 
 // When the hooks are not known to run, the notice takes the place of the gauges and the scan
 // coverage. What is left is a count of past findings, which holds either way.
-export function renderHealth(r: HealthReport, hooks: HookState = 'running'): string {
+export function renderHealth(r: HealthReport, hooks: HookState = 'unknown'): string {
   const lines = [`● ${r.title}`, ''];
   const open = `Open findings ${String(r.openFindings)}`;
   const notice = hookNotice(hooks);
@@ -846,7 +846,7 @@ const REC_BODY_INDENT = '   ';
 export function renderRecommend(
   recs: Recommendation[],
   status: FindingStatus,
-  hooks: HookState = 'running',
+  hooks: HookState = 'unknown',
 ): string {
   if (recs.length === 0) {
     const notice = hookNotice(hooks);

@@ -1041,7 +1041,7 @@ describe('read-surface footers name skills this host can actually invoke', () =>
 
   it('the health footer names the recommend skill', () => {
     const findings = [finding(), finding({ category: 'pii', severity: 'low' })];
-    const out = renderHealth(buildHealthReport(summary, findings, []));
+    const out = renderHealth(buildHealthReport(summary, findings, []), 'running');
     expect(out).toContain('Use the aka-recommend skill to review');
     // No slash-command form of any kind reaches this host's transcript.
     expect(out).not.toContain('/aka:');
@@ -1054,7 +1054,7 @@ describe('read-surface footers name skills this host can actually invoke', () =>
     // The footer renders only on the populated path, so an empty build would
     // leave every assertion below holding vacuously.
     expect(recs.length).toBeGreaterThan(0);
-    const out = renderRecommend(recs, status);
+    const out = renderRecommend(recs, status, 'running');
     expect(out).toContain('Use aka-recommend <n> to act on one, or aka-health for the summary.');
     expect(out).not.toContain('/aka:');
     expect(out).not.toContain('/health');
@@ -1065,8 +1065,8 @@ describe('read-surface footers name skills this host can actually invoke', () =>
     // a footer that grows a third skill is checked too. Listing them instead
     // would pass while that third skill was renamed out of existence.
     const findings = [finding(), finding({ category: 'pii', severity: 'low' })];
-    const health = renderHealth(buildHealthReport(summary, findings, []));
-    const recommend = renderRecommend(buildRecommendations(findings), status);
+    const health = renderHealth(buildHealthReport(summary, findings, []), 'running');
+    const recommend = renderRecommend(buildRecommendations(findings), status, 'running');
     const named = [
       ...health.matchAll(/\baka-[a-z-]+/g),
       ...recommend.matchAll(/\baka-[a-z-]+/g),
@@ -1208,3 +1208,28 @@ it.each(['missing', 'unknown'] as const)(
     expect(out.startsWith('! ')).toBe(true);
   },
 );
+
+describe('a screen told nothing about the hook', () => {
+  const status = {
+    score: 72,
+    unreviewed: { critical: 0, high: 0, medium: 0, low: 1 },
+    openFindings: 1,
+  };
+  const summary: HealthSummary = {
+    findings: 1,
+    byAction: { block: 0, redact: 0, warn: 0, allow: 0, log: 1 },
+    bySeverity: { critical: 0, high: 0, medium: 0, low: 1 },
+    coverage: 1,
+  };
+
+  it.each([
+    ['findings', () => renderFindings([finding()], status)],
+    ['empty findings', () => renderFindings([], status)],
+    ['recommend', () => renderRecommend(buildRecommendations([finding()]), status)],
+    ['health', () => renderHealth(buildHealthReport(summary, [finding()], []))],
+  ])('%s gives no score', (_name, render) => {
+    const out = render();
+    expect(out).toContain('PreToolUse hook');
+    expect(out).not.toContain('/100');
+  });
+});

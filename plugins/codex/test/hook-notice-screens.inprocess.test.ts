@@ -133,3 +133,15 @@ it('a screen without a health score leaves the notice out when the store is unre
   expect(out).toContain('AKA could not read your data yet');
   expect(out).not.toContain('aka-codex');
 });
+
+it('a screen with a score says it could not check when the config cannot be loaded', async () => {
+  const home = osHome.dir;
+  osHome.dir = '';
+  try {
+    const out = await run('query', ['health']);
+    expect(out).toContain('AKA could not read your data yet');
+    expect(out).toContain(UNCHECKED);
+  } finally {
+    osHome.dir = home;
+  }
+});

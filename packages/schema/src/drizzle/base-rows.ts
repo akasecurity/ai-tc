@@ -133,7 +133,8 @@ export interface BaseAuditEventRow<TTime = number> {
     | 'request_decision'
     | 'config_scan'
     | 'capture_status'
-    | 'git_commit';
+    | 'git_commit'
+    | 'handoff';
   hostId: string | null;
   harnessId: string | null;
   sourceProjectId: string | null;

@@ -51,7 +51,15 @@ read by `aka scan` are stored under the same rule. The store is protected by
 and the files — `aka.db` and its `-wal`/`-shm`/`-journal` sidecars,
 `control-plane-credential.json`, `exception.key`, `settings.json`, `sighting.key`
 and `vault.key` — are written `0600`, so only
-your user account can read them. These modes are the only at-rest control, so
+your user account can read them. `aka handoff` adds one more directory,
+`~/.aka/data/handoff` (`0700`), holding one `<agent>-<session id>.md` file (`0600`)
+per session handed off: the session's first and most recent prompts, the agent's
+last replies, the paths of the files it changed, `git status --short` and
+`git diff --stat`, and its open todos, with the secrets the bundled rules detect
+masked. Each write keeps the 20 newest of those files and removes the rest, and a
+later handoff of the same session replaces its file. `aka handoff` writes nothing when
+`~/.aka/data/handoff` is a symlink, and a symlink where a handoff file belongs is
+replaced by the file rather than written through. These modes are the only at-rest control, so
 treat a copy of the store (a backup, a synced folder, a stolen disk image) as
 sensitive.
 

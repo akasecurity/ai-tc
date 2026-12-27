@@ -440,6 +440,7 @@ export const auditEvents = sqliteTable(
         'config_scan',
         'capture_status',
         'git_commit',
+        'handoff',
       ],
     }).notNull(),
     hostId: text(COL.hostId).references(() => inventory.id),

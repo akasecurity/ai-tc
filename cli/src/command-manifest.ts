@@ -78,6 +78,16 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
     args: ['import', 'enable', 'disable'],
   },
   {
+    name: 'handoff',
+    argHint: '<agent>',
+    summary: 'Continue the current session in another agent, with secrets masked',
+    args: ['claude', 'codex', 'cursor', 'copilot', 'antigravity'],
+    flags: [
+      { name: '--session', summary: 'Hand off this session id, not the most recent one.' },
+      { name: '--print', summary: 'Write the file and print the prompt; start no agent.' },
+    ],
+  },
+  {
     name: 'exception',
     summary: 'Manage detection exceptions (approve, add, list, show, revoke, rotate-key)',
     args: ['approve', 'add', 'list', 'show', 'revoke', 'rotate-key'],

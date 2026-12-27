@@ -100,6 +100,11 @@ export const AuditEventType = z
     // attribution, and `scope_key`, the repository the command ran in; never
     // the branch, commit message, author or diff.
     'git_commit',
+    // One row per session handed off to another agent with `aka handoff`. Its
+    // `attributes` follow `HandoffAttributes`: the source and target agents,
+    // the session, the count of values masked in the handoff document and
+    // whether the target was started; never the document's text.
+    'handoff',
   ])
   .meta({ id: 'AuditEventType' });
 export type AuditEventType = z.infer<typeof AuditEventType>;

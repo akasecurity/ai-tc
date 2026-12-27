@@ -112,13 +112,41 @@ function cutToBytes(text: string, bytes: number): string {
   return encoded.subarray(0, end).toString('utf8');
 }
 
+// The start of `raw` that, once masked, is at most `room` bytes long, with the
+// number of values masked in it. The cut never falls inside a value `findings`
+// located in the whole text, so no part of one is left unmasked.
+function cutBody(
+  raw: string,
+  findings: readonly { span: { start: number; end: number } }[],
+  room: number,
+): { masked: string; maskedCount: number } {
+  let budget = room;
+  for (;;) {
+    let kept = cutToBytes(raw, budget);
+    for (let moved = true; moved;) {
+      moved = false;
+      for (const { span } of findings) {
+        if (span.start < kept.length && kept.length < span.end) {
+          kept = kept.slice(0, span.start);
+          moved = true;
+        }
+      }
+    }
+    const scanned = scanText(kept);
+    if (scanned.masked === UNSCANNED) throw new Error('the handoff document could not be masked');
+    const over = Buffer.byteLength(scanned.masked, 'utf8') - room;
+    if (over <= 0) return { masked: scanned.masked, maskedCount: scanned.findings.length };
+    budget = Buffer.byteLength(kept, 'utf8') - over;
+  }
+}
+
 /**
  * Builds the document another agent reads to continue `session`: where it came
  * from, the first prompt and the most recent ones, the files it changed, the
  * git state, the open todos, the agent's last replies and a closing
  * instruction. The whole document is masked before it is returned. When it is
  * over `maxBytes` the oldest quoted turns are dropped first, and what still
- * does not fit is cut. Throws when the text could not be scanned for secrets,
+ * does not fit is cut; `maskedCount` counts what the returned text holds. Throws when the text could not be scanned for secrets,
  * and when `maxBytes` is below `HANDOFF_MIN_BYTES`.
  */
 export function buildHandoffDocument(input: HandoffDocumentInput): HandoffDocument {
@@ -143,11 +171,8 @@ export function buildHandoffDocument(input: HandoffDocumentInput): HandoffDocume
     // Oldest first, from whichever list holds more turns.
     const dropFrom = prompts.length >= replies.length ? prompts : replies;
     if (dropFrom.length <= 1 && prompts.length + replies.length <= 1) {
-      const room = maxBytes - HANDOFF_MIN_BYTES;
-      return {
-        text: cutToBytes(masked, room) + TRUNCATED + CLOSING,
-        maskedCount: findings.length,
-      };
+      const cut = cutBody(raw, findings, maxBytes - HANDOFF_MIN_BYTES);
+      return { text: cut.masked + TRUNCATED + CLOSING, maskedCount: cut.maskedCount };
     }
     dropFrom.shift();
     omitted += 1;

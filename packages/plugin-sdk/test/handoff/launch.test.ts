@@ -1,4 +1,14 @@
-import { mkdtempSync, readFileSync, statSync } from 'node:fs';
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,7 +18,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { removeTree } from '../../../../test/helpers/remove-tree.ts';
 import { isBareCommandUnsupported } from '../../src/bare-command.ts';
 import { HANDOFF_AGENTS } from '../../src/handoff/agents.ts';
-import { handoffFilePath, writeHandoffFile } from '../../src/handoff/file.ts';
+import { HANDOFF_KEPT_FILES, handoffFilePath, writeHandoffFile } from '../../src/handoff/file.ts';
 import { handoffPrompt, planHandoffLaunch } from '../../src/handoff/launch.ts';
 
 const FILE = '/home/dev/.aka/data/handoff/claude-code-session-1.md';
@@ -134,5 +144,69 @@ describe('the handoff file', () => {
     expect(readFileSync(path, 'utf8')).toBe('second');
     expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(statSync(join(dir, 'handoff')).mode & 0o777).toBe(0o700);
+  });
+  it.skipIf(process.platform === 'win32')(
+    'refuses a handoff directory that is a symbolic link, leaving its target alone',
+    () => {
+      dir = mkdtempSync(join(tmpdir(), 'aka-handoff-'));
+      const target = join(dir, 'shared');
+      mkdirSync(target, { mode: 0o755 });
+      symlinkSync(target, join(dir, 'handoff'));
+
+      const path = handoffFilePath(dir, SOURCE_TOOL.ClaudeCode, 'session-1');
+      expect(() => {
+        writeHandoffFile(path, 'document');
+      }).toThrow(/symbolic link/);
+
+      expect(readdirSync(target)).toEqual([]);
+      expect(statSync(target).mode & 0o777).toBe(0o755);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'replaces a symbolic link at the file, leaving its target alone',
+    () => {
+      dir = mkdtempSync(join(tmpdir(), 'aka-handoff-'));
+      const target = join(dir, 'profile');
+      writeFileSync(target, 'export PATH\n', { mode: 0o644 });
+      const path = handoffFilePath(dir, SOURCE_TOOL.ClaudeCode, 'session-1');
+      mkdirSync(join(dir, 'handoff'));
+      symlinkSync(target, path);
+
+      writeHandoffFile(path, 'document');
+
+      expect(readFileSync(target, 'utf8')).toBe('export PATH\n');
+      expect(statSync(target).mode & 0o777).toBe(0o644);
+      expect(lstatSync(path).isSymbolicLink()).toBe(false);
+      expect(readFileSync(path, 'utf8')).toBe('document');
+    },
+  );
+
+  it('leaves no partial file beside the document', () => {
+    dir = mkdtempSync(join(tmpdir(), 'aka-handoff-'));
+    const path = handoffFilePath(dir, SOURCE_TOOL.ClaudeCode, 'session-1');
+    writeHandoffFile(path, 'document');
+    expect(readdirSync(join(dir, 'handoff'))).toEqual(['claude-code-session-1.md']);
+  });
+
+  it('keeps only the newest documents, and always the one just written', () => {
+    const data = mkdtempSync(join(tmpdir(), 'aka-handoff-'));
+    dir = data;
+    const pathOf = (n: number): string =>
+      handoffFilePath(data, SOURCE_TOOL.Codex, `session-${String(n).padStart(2, '0')}`);
+    for (let n = 0; n < HANDOFF_KEPT_FILES + 5; n += 1) {
+      writeHandoffFile(pathOf(n), 'document');
+      const at = new Date(Date.parse('2026-01-05T10:00:00.000Z') + n * 1000);
+      utimesSync(pathOf(n), at, at);
+    }
+    // Written last, and stamped older than every other document.
+    const stale = handoffFilePath(data, SOURCE_TOOL.Codex, 'stale');
+    writeHandoffFile(stale, 'document');
+
+    const kept = readdirSync(join(data, 'handoff')).sort();
+    expect(kept).toHaveLength(HANDOFF_KEPT_FILES);
+    expect(kept).toContain('codex-stale.md');
+    expect(kept).not.toContain('codex-session-05.md');
+    expect(kept).toContain('codex-session-06.md');
   });
 });

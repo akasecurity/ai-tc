@@ -32,12 +32,24 @@ function git(dir: string, args: readonly string[], deps: BareCommandDeps): strin
 }
 
 /**
+ * The path `git rev-parse --show-toplevel` printed, with the platform's own
+ * separators; git prints forward slashes on every platform. `undefined` when
+ * git printed nothing.
+ */
+export function gitRootFromOutput(
+  output: string | undefined,
+  toNative: (path: string) => string = resolve,
+): string | undefined {
+  const root = output?.trim();
+  return root === undefined || root === '' ? undefined : toNative(root);
+}
+
+/**
  * The root of the git checkout `dir` is in, with the platform's own path
  * separators, or `undefined` when it is in none.
  */
 export function gitTopLevel(dir: string, deps: BareCommandDeps = {}): string | undefined {
-  const root = git(dir, ['rev-parse', '--show-toplevel'], deps)?.trim();
-  return root === undefined || root === '' ? undefined : resolve(root);
+  return gitRootFromOutput(git(dir, ['rev-parse', '--show-toplevel'], deps));
 }
 
 /**

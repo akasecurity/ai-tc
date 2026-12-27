@@ -201,4 +201,47 @@ describe('codexHandoffSession', () => {
   it('returns nothing for a file with no session header', () => {
     expect(codexHandoffSession(jsonl([message('user', 'input_text', 'hi')]))).toBeUndefined();
   });
+
+  it('leaves out the files of a patch that failed', () => {
+    const failed = codexHandoffSession(
+      jsonl([
+        rollout('session_meta', { id: CODEX_SESSION, cwd: '/work/ledger' }),
+        rollout('event_msg', {
+          type: 'patch_apply_begin',
+          call_id: 'call_1',
+          changes: { '/work/ledger/declined.ts': { update: {} } },
+        }),
+        rollout('event_msg', {
+          type: 'patch_apply_end',
+          call_id: 'call_1',
+          success: false,
+          changes: { '/work/ledger/declined.ts': { update: {} } },
+        }),
+        rollout('event_msg', {
+          type: 'patch_apply_begin',
+          call_id: 'call_2',
+          changes: { '/work/ledger/applied.ts': { update: {} } },
+        }),
+        rollout('event_msg', { type: 'patch_apply_end', call_id: 'call_2', success: true }),
+        rollout('event_msg', {
+          type: 'patch_apply_begin',
+          call_id: 'call_3',
+          changes: { '/work/ledger/in-flight.ts': { update: {} } },
+        }),
+      ]),
+    );
+    expect(failed?.filesChanged).toEqual(['/work/ledger/applied.ts', '/work/ledger/in-flight.ts']);
+  });
+
+  it('keeps the session and its directory when a later session_meta names neither', () => {
+    const resumed = codexHandoffSession(
+      jsonl([
+        rollout('session_meta', { id: CODEX_SESSION, cwd: '/work/ledger' }),
+        rollout('session_meta', { cli_version: '0.0.1' }),
+        message('user', 'input_text', 'Carry on'),
+      ]),
+    );
+    expect(resumed?.sessionId).toBe(CODEX_SESSION);
+    expect(resumed?.cwd).toBe('/work/ledger');
+  });
 });

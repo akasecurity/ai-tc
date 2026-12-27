@@ -1,12 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix, win32 } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { removeTree } from '../../../../test/helpers/remove-tree.ts';
-import { gitTopLevel, readHandoffGitState } from '../../src/handoff/git.ts';
+import { gitRootFromOutput, gitTopLevel, readHandoffGitState } from '../../src/handoff/git.ts';
 
 const dirs: string[] = [];
 
@@ -29,6 +29,20 @@ afterEach(() => {
 // A machine where `git` resolves to nothing an interpreter-free spawn can run,
 // so the planner's only offer is a cmd.exe line.
 const shellOnly = { platform: 'win32' as const, resolve: () => undefined };
+
+describe('gitRootFromOutput', () => {
+  it("gives a Windows root the platform's separators", () => {
+    expect(gitRootFromOutput('D:/a/_temp/repo\n', win32.resolve)).toBe('D:\\a\\_temp\\repo');
+  });
+
+  it('leaves a POSIX root as git printed it', () => {
+    expect(gitRootFromOutput('/work/repo\n', posix.resolve)).toBe('/work/repo');
+  });
+
+  it.each([undefined, '', '\n'])('is undefined when git printed %j', (output) => {
+    expect(gitRootFromOutput(output, win32.resolve)).toBeUndefined();
+  });
+});
 
 describe('gitTopLevel', () => {
   it('is the root of the checkout a directory is in', () => {

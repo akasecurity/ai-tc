@@ -64,7 +64,7 @@ export { claudeHandoffSession } from './handoff/claude.ts';
 export { codexHandoffSession } from './handoff/codex.ts';
 export type { HandoffDocumentInput } from './handoff/document.ts';
 export { buildHandoffDocument, HANDOFF_MAX_BYTES, HANDOFF_MIN_BYTES } from './handoff/document.ts';
-export { handoffFilePath, writeHandoffFile } from './handoff/file.ts';
+export { HANDOFF_KEPT_FILES, handoffFilePath, writeHandoffFile } from './handoff/file.ts';
 export { gitTopLevel, readHandoffGitState } from './handoff/git.ts';
 export type { HandoffLaunchPlan } from './handoff/launch.ts';
 export { handoffPrompt, planHandoffLaunch } from './handoff/launch.ts';

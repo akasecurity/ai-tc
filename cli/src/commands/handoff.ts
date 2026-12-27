@@ -15,6 +15,7 @@ import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { openLocalDatabase } from '@akasecurity/persistence';
+import { printableForTerminal } from '@akasecurity/plugin-runtime';
 import {
   buildHandoffDocument,
   claudeHandoffSession,
@@ -194,6 +195,10 @@ function readSession(candidate: Candidate): HandoffSession | undefined {
   }
 }
 
+// A value read from a transcript, an argument or the file system, made safe to
+// print: without control characters, and bounded.
+const shown = (text: string): string => printableForTerminal(text, 4096);
+
 const ALL_SOURCES = Object.keys(SOURCES) as HandoffSource[];
 
 // A session file's name without its extension.
@@ -249,7 +254,7 @@ function recordHandoff(dir: string, attributes: HandoffAttributes, at: Date): vo
     }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`aka handoff: could not record the handoff: ${reason}\n`);
+    process.stderr.write(`aka handoff: could not record the handoff: ${shown(reason)}\n`);
   }
 }
 
@@ -346,8 +351,8 @@ export async function runHandoff(argv: string[], deps: HandoffDeps = {}): Promis
   if (session === undefined) {
     process.stderr.write(
       sessionId === undefined
-        ? `aka handoff: no Claude Code or Codex session was found for ${repoRoot}\n`
-        : `aka handoff: no Claude Code or Codex session has the id ${sessionId}\n`,
+        ? `aka handoff: no Claude Code or Codex session was found for ${shown(repoRoot)}\n`
+        : `aka handoff: no Claude Code or Codex session has the id ${shown(sessionId)}\n`,
     );
     process.exitCode = 1;
     return;
@@ -355,7 +360,7 @@ export async function runHandoff(argv: string[], deps: HandoffDeps = {}): Promis
   // A named session is handed off only from the repository it worked in.
   if (sessionId !== undefined && (session.cwd === undefined || !isInside(repoRoot, session.cwd))) {
     process.stderr.write(
-      `aka handoff: session ${sessionId} was working in ${session.cwd ?? 'an unrecorded directory'}, not in ${repoRoot}\n`,
+      `aka handoff: session ${shown(sessionId)} was working in ${shown(session.cwd ?? 'an unrecorded directory')}, not in ${shown(repoRoot)}\n`,
     );
     process.exitCode = 1;
     return;
@@ -369,7 +374,14 @@ export async function runHandoff(argv: string[], deps: HandoffDeps = {}): Promis
     writtenAt: now.toISOString(),
   });
   const file = handoffFilePath(dir, session.source, session.sessionId);
-  writeHandoffFile(file, document.text);
+  try {
+    writeHandoffFile(file, document.text);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`aka handoff: could not write the handoff file: ${shown(reason)}\n`);
+    process.exitCode = 1;
+    return;
+  }
 
   const agent = HANDOFF_AGENTS[target];
   const prompt = handoffPrompt(file);
@@ -382,11 +394,11 @@ export async function runHandoff(argv: string[], deps: HandoffDeps = {}): Promis
   });
   const masked = `${String(document.maskedCount)} ${document.maskedCount === 1 ? 'value' : 'values'} masked`;
   process.stdout.write(
-    `Handoff file for the ${HANDOFF_AGENTS[session.source].label} session ${session.sessionId}:\n  ${file} (${masked})\n`,
+    `Handoff file for the ${HANDOFF_AGENTS[session.source].label} session ${shown(session.sessionId)}:\n  ${shown(file)} (${masked})\n`,
   );
   const printPrompt = (): void => {
     process.stdout.write(
-      `\nStart ${agent.label} in this directory with this prompt:\n  ${prompt}\n`,
+      `\nStart ${agent.label} in this directory with this prompt:\n  ${shown(prompt)}\n`,
     );
   };
   if (target === SOURCE_TOOL.Codex && session.source === SOURCE_TOOL.ClaudeCode) {
@@ -406,7 +418,7 @@ export async function runHandoff(argv: string[], deps: HandoffDeps = {}): Promis
     plan = planHandoffLaunch(target, file, cwd, bareCommand);
   } catch (error) {
     if (!isBareCommandUnsupported(error)) throw error;
-    process.stderr.write(`aka handoff: could not start ${agent.command}: ${error.reason}\n`);
+    process.stderr.write(`aka handoff: could not start ${agent.command}: ${shown(error.reason)}\n`);
     printPrompt();
     recordHandoff(dir, attributes(false), now);
     process.exitCode = 1;

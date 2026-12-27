@@ -47,6 +47,8 @@ export function codexHandoffSession(jsonl: string): HandoffSession | undefined {
   const prompts: string[] = [];
   const replies: string[] = [];
   const filesChanged = new Set<string>();
+  // The files of each patch that has begun and not yet ended, by its call id.
+  const begun = new Map<string, string[]>();
   let todos: HandoffTodo[] = [];
 
   for (const record of jsonLines(jsonl)) {
@@ -54,8 +56,8 @@ export function codexHandoffSession(jsonl: string): HandoffSession | undefined {
     if (!isRecord(payload)) continue;
 
     if (record.type === 'session_meta') {
-      sessionId = nonEmptyString(payload.session_id) ?? nonEmptyString(payload.id);
-      cwd = nonEmptyString(payload.cwd);
+      sessionId ??= nonEmptyString(payload.session_id) ?? nonEmptyString(payload.id);
+      cwd = nonEmptyString(payload.cwd) ?? cwd;
       continue;
     }
     if (record.type === 'turn_context') {
@@ -64,8 +66,16 @@ export function codexHandoffSession(jsonl: string): HandoffSession | undefined {
     }
     if (record.type === 'event_msg') {
       if (payload.type !== 'patch_apply_begin' && payload.type !== 'patch_apply_end') continue;
-      if (!isRecord(payload.changes)) continue;
-      for (const path of Object.keys(payload.changes)) filesChanged.add(path);
+      const changes = isRecord(payload.changes) ? Object.keys(payload.changes) : [];
+      const callId = nonEmptyString(payload.call_id) ?? '';
+      if (payload.type === 'patch_apply_begin') {
+        begun.set(callId, [...(begun.get(callId) ?? []), ...changes]);
+        continue;
+      }
+      // A patch that failed or was declined changed nothing.
+      const named = [...(begun.get(callId) ?? []), ...changes];
+      begun.delete(callId);
+      if (payload.success !== false) for (const path of named) filesChanged.add(path);
       continue;
     }
     if (record.type !== 'response_item') continue;
@@ -81,6 +91,8 @@ export function codexHandoffSession(jsonl: string): HandoffSession | undefined {
     else if (payload.role === 'user' && !HOST_WRITTEN_PROMPT.test(text)) prompts.push(text);
   }
 
+  // A patch still being applied when the file was read counts as a change.
+  for (const paths of begun.values()) for (const path of paths) filesChanged.add(path);
   if (sessionId === undefined) return undefined;
   return {
     source: SOURCE_TOOL.Codex,

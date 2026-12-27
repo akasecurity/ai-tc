@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   statSync,
   utimesSync,
   writeFileSync,
@@ -318,6 +319,19 @@ describe('aka handoff', () => {
     expect(existsSync(handoffFile(SOURCE_TOOL.Codex, CODEX_SESSION))).toBe(true);
   });
 
+  it('finds a session by the whole name of its file when its records carry another id', async () => {
+    const recorded = 'cccccccc-0000-4000-8000-000000000003';
+    const dirOf = join(userHome, '.claude', 'projects', '-work');
+    renameSync(
+      claudeTranscript(recorded, repo, 'resumed ask'),
+      join(dirOf, `${CLAUDE_SESSION}.jsonl`),
+    );
+
+    await runHandoff(['codex', '--session', CLAUDE_SESSION, '--print', '--home', base], deps());
+
+    expect(handoffEvents().map((e) => e.session_id)).toEqual([recorded]);
+  });
+
   it('refuses a named session that was working in another repository', async () => {
     const elsewhere = join(root, 'elsewhere');
     claudeTranscript(CLAUDE_SESSION, elsewhere, 'other repo');
@@ -552,5 +566,34 @@ describe('aka handoff', () => {
     expect(process.exitCode).toBe(0);
     expect(err()).toContain('aka handoff: could not record the handoff: ');
     expect(existsSync(handoffFile(SOURCE_TOOL.ClaudeCode, CLAUDE_SESSION))).toBe(true);
+  });
+  it('prints a session id and directory from a transcript without control characters', async () => {
+    const elsewhere = `${join(root, 'else')}\u001b[2J\nwhere`;
+    const named = `${CLAUDE_SESSION}\u001b[31m`;
+    claudeTranscript(named, elsewhere, 'other repo');
+    const dirOf = join(userHome, '.claude', 'projects', '-work');
+    renameSync(join(dirOf, `${named}.jsonl`), join(dirOf, `${CLAUDE_SESSION}.jsonl`));
+
+    await runHandoff(['codex', '--session', CLAUDE_SESSION, '--home', base], deps());
+
+    expect(process.exitCode).toBe(1);
+    expect(err()).toBe(
+      `aka handoff: session ${CLAUDE_SESSION} was working in ${join(root, 'else')}[2Jwhere, not in ${repo}\n`,
+    );
+  });
+
+  it('says so and starts nothing when the handoff file cannot be written', async () => {
+    claudeTranscript(CLAUDE_SESSION, repo, 'Add retry');
+    // A file where the handoff directory belongs.
+    mkdirSync(dataDir(base), { recursive: true });
+    writeFileSync(join(dataDir(base), 'handoff'), '');
+    const { spawn, calls } = fakeSpawn();
+
+    await runHandoff(['codex', '--home', base], deps({ spawn }));
+
+    expect(process.exitCode).toBe(1);
+    expect(err()).toContain('aka handoff: could not write the handoff file: ');
+    expect(calls).toEqual([]);
+    expect(handoffEvents()).toEqual([]);
   });
 });

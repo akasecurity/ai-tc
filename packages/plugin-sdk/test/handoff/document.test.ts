@@ -7,6 +7,7 @@ import {
   HANDOFF_MAX_BYTES,
   HANDOFF_MIN_BYTES,
 } from '../../src/handoff/document.ts';
+import { scanText } from '../../src/mask.ts';
 
 // Assembled at run time so this file holds no literal secret.
 const AWS_KEY = ['AKIA', 'IOSFODNN7', 'EXAMPLE'].join('');
@@ -206,5 +207,41 @@ describe('buildHandoffDocument', () => {
   it('refuses a cap too small to hold the closing instruction', () => {
     expect(() => build({ maxBytes: HANDOFF_MIN_BYTES - 1 })).toThrow(RangeError);
     expect(() => build({ maxBytes: 10 })).toThrow(RangeError);
+  });
+  it('counts only the values masked in the text it returns', () => {
+    const prompt = (lead: number): string => `${'y'.repeat(lead)} the key is ${AWS_KEY}`;
+    const past = build({
+      maxBytes: 4000,
+      session: { ...session, prompts: [prompt(50_000)], replies: [] },
+    });
+    expect(past.maskedCount).toBe(0);
+
+    const within = build({
+      maxBytes: 4000,
+      session: { ...session, prompts: [`${prompt(100)} ${'y'.repeat(50_000)}`], replies: [] },
+    });
+    expect(within.maskedCount).toBe(1);
+    expect(within.text).toContain(scanText(AWS_KEY).masked);
+  });
+
+  it('never leaves part of a value where the cut falls', () => {
+    const maskedKey = scanText(AWS_KEY).masked;
+    const lead = `${'y'.repeat(280)} ${AWS_KEY}`;
+    const whole = build({ session: { ...session, prompts: [lead], replies: [] } }).text;
+    // Where the value starts in the document, in bytes.
+    const keyAt = Buffer.byteLength(whole.slice(0, whole.indexOf(maskedKey)));
+    const cutInside: number[] = [];
+    for (let extra = -5; extra < AWS_KEY.length + 20; extra += 1) {
+      const { text, maskedCount } = build({
+        maxBytes: HANDOFF_MIN_BYTES + keyAt + extra,
+        session: { ...session, prompts: [`${lead} ${'z'.repeat(40_000)}`], replies: [] },
+      });
+      expect(text).not.toContain(AWS_KEY.slice(0, 8));
+      expect(maskedCount).toBe(text.includes(maskedKey) ? 1 : 0);
+      if (maskedCount === 0) cutInside.push(extra);
+    }
+    // Some caps end inside the value and some past it, so both sides are covered.
+    expect(cutInside.length).toBeGreaterThan(AWS_KEY.length - 2);
+    expect(cutInside.length).toBeLessThan(AWS_KEY.length + 25);
   });
 });

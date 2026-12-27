@@ -569,10 +569,12 @@ describe('aka handoff', () => {
   });
   it('prints a session id and directory from a transcript without control characters', async () => {
     const elsewhere = `${join(root, 'else')}\u001b[2J\nwhere`;
-    const named = `${CLAUDE_SESSION}\u001b[31m`;
-    claudeTranscript(named, elsewhere, 'other repo');
-    const dirOf = join(userHome, '.claude', 'projects', '-work');
-    renameSync(join(dirOf, `${named}.jsonl`), join(dirOf, `${CLAUDE_SESSION}.jsonl`));
+    // The id the records carry holds an escape; the file keeps a plain name.
+    const path = claudeTranscript(CLAUDE_SESSION, elsewhere, 'other repo');
+    writeFileSync(
+      path,
+      readFileSync(path, 'utf8').replaceAll(CLAUDE_SESSION, `${CLAUDE_SESSION}\\u001b[31m`),
+    );
 
     await runHandoff(['codex', '--session', CLAUDE_SESSION, '--home', base], deps());
 

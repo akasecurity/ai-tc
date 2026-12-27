@@ -1,11 +1,14 @@
 export type { ApplyMode, ApplyResult } from './apply.ts';
 export { applyCliUpdate, applyPluginUpdate, installAgentPlugin } from './apply.ts';
-export type { BackgroundScheduleDeps } from './background-schedule.ts';
+export type { BackgroundScheduleDeps, LaunchctlAnswer } from './background-schedule.ts';
 export {
+  akaCommandReinvocation,
   BACKGROUND_SYNC_INTERVAL_SECONDS,
   backgroundSyncLabel,
   COWORK_IMPORT_INTERVAL_SECONDS,
+  coworkImportInstalled,
   coworkImportLabel,
+  coworkImportRefused,
   installBackgroundSync,
   installCoworkImport,
   renderPlist,
@@ -18,7 +21,30 @@ export {
 export { claudeAvailable, installClaudePlugin, updateClaudePlugin } from './claude-plugin.ts';
 export type { CliPluginBin, CliPluginManager } from './cli-plugin-manager.ts';
 export { createCliPluginManager, hostCliVersion, versionTokenFrom } from './cli-plugin-manager.ts';
+export type { CodexHookTrust } from './codex-hook-trust.ts';
+export { codexHookTrust } from './codex-hook-trust.ts';
 export { codexAvailable, installCodexPlugin, updateCodexPlugin } from './codex-plugin.ts';
+export type { CoworkRunResult } from './cowork-last-run.ts';
+export {
+  COWORK_LAST_RUN_FILE,
+  coworkLastRunOf,
+  readCoworkLastRun,
+  writeCoworkLastRun,
+} from './cowork-last-run.ts';
+export type {
+  CoworkDisableResult,
+  CoworkJobInstall,
+  CoworkStepFailure,
+  CoworkToggleDeps,
+} from './cowork-toggle.ts';
+export {
+  coworkJobApplies,
+  coworkJobBase,
+  coworkJobInstalled,
+  coworkJobRefused,
+  disableCoworkImport,
+  enableCoworkImport,
+} from './cowork-toggle.ts';
 export type { EgressRecordResult } from './egress-record.ts';
 export { recordProjectEgress } from './egress-record.ts';
 export type { EnrollmentDeps, ScopedAttachment, ScopeEdit } from './enrollment.ts';
@@ -105,6 +131,7 @@ export type {
 export { FORWARD_FAILURE_LINES, forwardProjectEgress } from './shares-forward.ts';
 export type { ScanSightingsDeps } from './sightings-forward.ts';
 export { forwardScanSightings } from './sightings-forward.ts';
+export { TRANSCRIPT_MASKED_CATEGORIES, transcriptMask } from './transcript-mask.ts';
 export {
   cachePath,
   CHECK_TTL_MS,
@@ -136,3 +163,5 @@ export {
   managedPluginInstall,
   npmViewDistTags,
 } from './updates.ts';
+// For the dashboard, which reaches plugin-sdk only through this package.
+export { shippedRegexMatchers } from '@akasecurity/plugin-sdk';

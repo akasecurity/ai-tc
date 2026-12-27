@@ -17,4 +17,4 @@ import { runUserPromptSubmit } from './user-prompt-submit-run.ts';
 
 // No fail-open payload: a body that threw, declined or outran the watchdog has
 // scanned nothing, and saying nothing is how a hook declines on both hosts.
-await runHookEntry(runUserPromptSubmit);
+await runHookEntry(runUserPromptSubmit, 'user-prompt-submit-threw');

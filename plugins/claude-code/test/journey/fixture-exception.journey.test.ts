@@ -10,7 +10,7 @@
  * and the checker (eval/prompt-contract.ts) do — it just drives the shipped
  * backfill -> apply-suppressions chain in wizard order and asserts the emitted
  * frame JSON and the checker's grounding over it. The exception-write-through,
- * decline, collision, and duration-picker legs are proven by the writer's own
+ * decline, collision, and duration legs are proven by the writer's own
  * unit and real-store tests; this file proves only the FP-signal producer ->
  * checker leg plus its fail-open twin.
  */

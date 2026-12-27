@@ -356,3 +356,64 @@ describe('scanBounded stderr line', () => {
     }
   });
 });
+
+describe('scanBoundedForMasking', () => {
+  const key = ['AK', 'IA', 'Z'.repeat(16)].join('');
+  const pointer = `[[aka:secret:AE.${'A'.repeat(26)}.${'B'.repeat(16)}]]`;
+  const bound = { budgetMs: 10_000, startBudgetMs: START_MS };
+
+  it('scans the whole ruleset for masking in the worker', async () => {
+    const pulled = regexRule('pulled/marker', 'MARK[0-9]{6}', { category: 'secret' });
+    const scanner = createGuardedScanner(
+      { verified: [VERIFIED_SECRET], unverified: [pulled] },
+      fakeGateway(),
+      { startBudgetMs: START_MS },
+    );
+    try {
+      const marker = ['MARK', '123456'].join('');
+      const text = `${'.'.repeat(216_000)} ${key} ${pointer} ${marker}`;
+      const outcome = await scanner.scanBoundedForMasking(text, bound);
+      expect(outcome.status).toBe('ok');
+      if (outcome.status !== 'ok') return;
+      expect(outcome.findings.map((f) => f.rawMatch)).toEqual([key, marker]);
+      expect(scanner.degraded()).toBe(false);
+    } finally {
+      await scanner.close();
+    }
+  });
+
+  it('answers timeout without a worker when no time is left', async () => {
+    const stderr = captureStderr();
+    const scanner = createGuardedScanner(
+      { verified: [VERIFIED_SECRET], unverified: [] },
+      fakeGateway(),
+      {
+        workerUrl: CRASHING_WORKER,
+        startBudgetMs: START_MS,
+      },
+    );
+    try {
+      const outcome = await scanner.scanBoundedForMasking('field', { ...bound, remainingMs: 0 });
+      expect(outcome.status).toBe('timeout');
+      expect(stderr.lines()).toBe(
+        '[aka] a large input could not be scanned within its time limit and was refused.\n',
+      );
+    } finally {
+      await scanner.close();
+    }
+  });
+
+  it('answers unavailable once closed', async () => {
+    const scanner = createGuardedScanner(
+      { verified: [VERIFIED_SECRET], unverified: [] },
+      fakeGateway(),
+      {
+        workerUrl: CRASHING_WORKER,
+        startBudgetMs: START_MS,
+      },
+    );
+    await scanner.close();
+    const outcome = await scanner.scanBoundedForMasking('field', { ...bound, refuses: false });
+    expect(outcome.status).toBe('unavailable');
+  });
+});

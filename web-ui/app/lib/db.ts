@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { shippedRegexMatchers } from '@akasecurity/local-ops';
 import {
   dataDir,
   type LocalDatabase,
@@ -20,7 +21,9 @@ const store = globalThis as unknown as { __akaDb?: LocalDatabase };
 
 export function db(): LocalDatabase {
   if (store.__akaDb) return store.__akaDb;
-  const database = openLocalDatabase(dataDir());
+  // The regexes this build ships go into the Claude Code mod's policy snapshot
+  // without a timing verdict, so a pack switched on or updated here keeps them.
+  const database = openLocalDatabase(dataDir(), { shippedRegexMatchers: shippedRegexMatchers() });
   // Purge the RETIRED demo/sample dataset once, when the singleton is first
   // created — stores from previously shipped builds may still carry sample rows;
   // the product no longer seeds any. Once per process (not per force-dynamic

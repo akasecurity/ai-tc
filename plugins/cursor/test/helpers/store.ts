@@ -12,6 +12,7 @@ import { openLocalDatabase } from '@akasecurity/persistence';
 import { bundledDetections } from '@akasecurity/plugin-sdk';
 import type { BuiltinPolicyId } from '@akasecurity/schema';
 
+import { CUSTOM_PACK } from '../../../../test/helpers/custom-pack.ts';
 import { ISSUED_TWILIO_SID } from '../../../../test/helpers/issued-secret.ts';
 import { removeTrees } from '../../../../test/helpers/remove-tree.ts';
 import { ruleExample } from './rule-example.ts';
@@ -38,6 +39,8 @@ export interface TempStore {
   akaHome: string;
   cwd: string;
   seedPolicy(policy: BuiltinPolicyId): void;
+  /** The bundled packs plus {@link CUSTOM_PACK}; it and the fixture rule block. */
+  seedCustomPack(): void;
   corrupt(): void;
   findingRules(): unknown[];
   eventTypes(): unknown[];
@@ -73,6 +76,16 @@ export function tempStore(prefix = 'aka-cursor-run-'): TempStore {
       try {
         db.installedPacks.recordInventory(bundledDetections());
         db.installedPacks.setPolicy(FIXTURE.namespace, FIXTURE.packId, policy);
+      } finally {
+        db.close();
+      }
+    },
+    seedCustomPack() {
+      const db = openLocalDatabase(join(akaHome, 'data'));
+      try {
+        db.installedPacks.recordInventory([...bundledDetections(), CUSTOM_PACK]);
+        db.installedPacks.setPolicy(CUSTOM_PACK.namespace, CUSTOM_PACK.packId, 'block');
+        db.installedPacks.setPolicy(FIXTURE.namespace, FIXTURE.packId, 'block');
       } finally {
         db.close();
       }

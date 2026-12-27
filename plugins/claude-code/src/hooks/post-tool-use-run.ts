@@ -127,7 +127,7 @@ export async function runPostToolUse(
   // transcript record is guaranteed to belong to the running host.
   warnIfHostBelowFloor(config, getString(input, 'session_id'), getString(input, 'transcript_path'));
   const sessionId = getString(input, 'session_id');
-  const opened = openGateway(config);
+  const opened = openGateway(config, { readWhileLocked: true });
   // Opening the store is part of the hook: a store that will not open fails the
   // call open, as it always has.
   if (opened.gateway === null) throw opened.error;
@@ -219,7 +219,15 @@ export async function runPostToolUse(
   // passed through, so count it like any fail-open.
   // A field that was reached but whose bounded scan did not finish is not
   // counted here: it was withheld, not passed (outcome.tooLargeFields).
-  if (outcome.unscannedFields > 0 || truncated) countFailOpen();
+  if (outcome.unscannedFields > 0 || truncated) {
+    countFailOpen('response-unscanned');
+  } else if (
+    // Fields are withheld one by one, so the rest of a flagged result still passes.
+    capturedFields.some(({ result }) => result.action !== 'block') &&
+    runtime.ranWithoutRules()
+  ) {
+    countFailOpen('rules-skipped');
+  }
 
   // The model note + user disclosure ride only on a tokenized outcome; a
   // narration fault drops the notes, never the rewrite.

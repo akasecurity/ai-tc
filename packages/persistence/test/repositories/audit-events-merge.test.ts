@@ -52,6 +52,43 @@ describe('mergeSessionAttributes', () => {
     expect(attributesOf(ROOT)).toEqual({ [COWORK_GRANTS_ATTRIBUTE]: { folders: ['/a'] } });
   });
 
+  it('lets a real root fill a stub that only carries merged grants, keeping the grants', () => {
+    db.auditEvents.ensureSessionRoot(ROOT, '2026-06-01T00:00:01.000Z');
+    db.auditEvents.mergeSessionAttributes(ROOT, { [COWORK_GRANTS_ATTRIBUTE]: { folders: ['/a'] } });
+    db.auditEvents.insertAuditEvent({
+      id: ROOT,
+      eventType: 'session',
+      startedAt: '2026-06-01T00:00:00.000Z',
+      attributes: { provider: 'anthropic', harness: 'claudedesktop' },
+    });
+    expect(attributesOf(ROOT)).toEqual({
+      provider: 'anthropic',
+      harness: 'claudedesktop',
+      [COWORK_GRANTS_ATTRIBUTE]: { folders: ['/a'] },
+    });
+    expect(db.auditEvents.findById(ROOT)?.started_at).toBe(Date.parse('2026-06-01T00:00:00.000Z'));
+  });
+
+  it('keeps a populated root first-write-wins after a merge', () => {
+    db.auditEvents.insertAuditEvent({
+      id: ROOT,
+      eventType: 'session',
+      startedAt: '2026-06-01T00:00:00.000Z',
+      attributes: { provider: 'first' },
+    });
+    db.auditEvents.mergeSessionAttributes(ROOT, { [COWORK_GRANTS_ATTRIBUTE]: { folders: ['/a'] } });
+    db.auditEvents.insertAuditEvent({
+      id: ROOT,
+      eventType: 'session',
+      startedAt: '2026-06-01T00:00:00.000Z',
+      attributes: { provider: 'second' },
+    });
+    expect(attributesOf(ROOT)).toEqual({
+      provider: 'first',
+      [COWORK_GRANTS_ATTRIBUTE]: { folders: ['/a'] },
+    });
+  });
+
   it('is a no-op for a missing root', () => {
     db.auditEvents.mergeSessionAttributes('nope', { [COWORK_GRANTS_ATTRIBUTE]: { folders: [] } });
     expect(db.auditEvents.findById('nope')).toBeUndefined();

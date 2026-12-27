@@ -1,8 +1,12 @@
 {
   "agent-harness-tamper/mcp-server-launcher": "MCP server launcher",
   "agent-harness-tamper/agent-endpoint-redirect": "Agent endpoint redirect",
+  "agent-harness-tamper/git-exec-config": "Git config runs code",
   "agent-harness-tamper/agent-approval-bypass": "Agent approval bypass",
   "agent-harness-tamper/launchctl-submit": "launchctl submit",
   "agent-harness-tamper/known-malicious-npm-package": "Malicious npm package",
-  "agent-harness-tamper/tool-output-outbound-call": "Outbound call after MCP output"
+  "agent-harness-tamper/known-malicious-pip-package": "Malicious Python package",
+  "agent-harness-tamper/tool-output-outbound-call": "Outbound call after MCP output",
+  "agent-harness-tamper/harness-config-write": "Harness config write",
+  "agent-harness-tamper/mcp-tool-flag-argument": "Gemini model arg is a flag"
 }

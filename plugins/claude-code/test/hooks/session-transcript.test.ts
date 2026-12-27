@@ -148,5 +148,6 @@ describe('locateSessionTranscript', () => {
     walk.faults = true;
     expect(locateSessionTranscript(dev.config(), t.sessionId)).toBeUndefined();
     expect(failOpen.count).toHaveBeenCalledTimes(1);
+    expect(failOpen.count).toHaveBeenCalledWith('account-check');
   });
 });

@@ -45,7 +45,7 @@ import {
   sightingSharingLine,
   SimpleDetectionPolicy,
 } from '@akasecurity/schema';
-import { parsePosture } from '@akasecurity/setup-wizard';
+import { keptPacksNote, parsePosture } from '@akasecurity/setup-wizard';
 
 import { show } from './present.ts';
 import { renderCategoriesTuned } from './render.ts';
@@ -224,14 +224,14 @@ if (rawPosture !== undefined || useFloor) {
       shippedRegexMatchers: shippedRegexMatchers(),
     });
     try {
-      applyCategoryPosture(posture, db.policies, mode);
+      const keptPacks = applyCategoryPosture(posture, db.policies, mode);
       // The applying confirmation — the "tuned" segment reports the
       // categories the applied posture covers (the 8-pack matrix, or the
       // severity-floor fallback), never a literal.
       const categoryCount = Object.keys(posture).length;
-      process.stdout.write(
-        show(renderCategoriesTuned(categoryCount) + (useFloor ? ' — safe defaults' : '')),
-      );
+      const tuned = renderCategoriesTuned(categoryCount) + (useFloor ? ' — safe defaults' : '');
+      const note = keptPacksNote(keptPacks);
+      process.stdout.write(show(note === '' ? tuned : `${tuned}\n${note}`));
     } finally {
       db.close();
     }

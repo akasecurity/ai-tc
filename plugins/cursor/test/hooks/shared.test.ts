@@ -35,6 +35,7 @@ interface WrapperRun {
   writes: string[];
   exits: (number | undefined)[];
   counts: number;
+  reasons: string[];
 }
 
 async function driveWrapper(
@@ -45,6 +46,7 @@ async function driveWrapper(
   const writes: string[] = [];
   const exits: (number | undefined)[] = [];
   let counts = 0;
+  const reasons: string[] = [];
   const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((
     code?: string | number | null,
   ): undefined => {
@@ -60,7 +62,8 @@ async function driveWrapper(
     });
   const listenersBefore = new Set(process.stdout.listeners('error'));
   try {
-    await runHookFailOpen(main, failOpen, watchdogMs, () => {
+    await runHookFailOpen(main, 'stop-threw', failOpen, watchdogMs, (reason) => {
+      reasons.push(reason);
       counts += 1;
     });
   } finally {
@@ -72,7 +75,7 @@ async function driveWrapper(
       }
     }
   }
-  return { writes, exits, counts };
+  return { writes, exits, counts, reasons };
 }
 
 afterEach(() => {
@@ -99,6 +102,7 @@ describe('runHookFailOpen', () => {
     expect(run.writes).toEqual([]);
     expect(run.exits).toEqual([0]);
     expect(run.counts).toBe(1);
+    expect(run.reasons).toEqual(['stop-threw']);
   });
 
   it('writes nothing, exits 0 and counts a fail-open when the body outruns the watchdog', async () => {
@@ -110,6 +114,7 @@ describe('runHookFailOpen', () => {
     expect(run.writes).toEqual([]);
     expect(run.exits).toEqual([0]);
     expect(run.counts).toBe(1);
+    expect(run.reasons).toEqual(['stop-threw']);
   });
 
   it('writes the given fail-open payload when the body throws', async () => {
@@ -128,6 +133,7 @@ describe('runHookFailOpen', () => {
     });
     await runHookFailOpen(
       () => Promise.resolve(DENY),
+      'stop-threw',
       undefined,
       undefined,
       () => {
@@ -172,7 +178,7 @@ describe('writeNotice', () => {
 describe('the fail-open tally', () => {
   it('countFailOpen swallows a counter that throws', () => {
     expect(() => {
-      countFailOpen(() => {
+      countFailOpen('response-unscanned', () => {
         throw new Error('no');
       });
     }).not.toThrow();
@@ -182,7 +188,7 @@ describe('the fail-open tally', () => {
     const root = mkdtempSync(join(tmpdir(), 'aka-cursor-count-'));
     try {
       expect(() => {
-        spawnFailOpenCount(pathToFileURL(join(root, 'missing.js')));
+        spawnFailOpenCount('stop-threw', pathToFileURL(join(root, 'missing.js')));
       }).not.toThrow();
     } finally {
       removeTrees([root]);

@@ -488,3 +488,30 @@ describe('setup.md redact-fallback disclosure', () => {
     expect(dataFields).not.toMatch(/MCP/i);
   });
 });
+
+describe('the false positives the confirm step suppresses', () => {
+  const doc = setupMd.replace(/\s+/g, ' ');
+
+  it('says they are suppressed for 30 days before asking to apply', () => {
+    const said = doc.indexOf('above **for 30 days**');
+    expect(said).toBeGreaterThan(-1);
+    expect(said).toBeLessThan(doc.indexOf('Want me to apply this?'));
+    expect(doc).toContain('positives above for 30 days."');
+  });
+
+  it('offers no duration that no script can store', () => {
+    expect(doc).not.toContain('Make an exception for');
+    expect(doc).not.toMatch(/\*\*(Once|Temporary|Permanent)\*\*/);
+  });
+});
+
+describe('a user who says a masked value is a real secret', () => {
+  it('still gets the counts that offer the leaked-key review', () => {
+    const doc = readFileSync(new URL('../commands/setup.md', import.meta.url), 'utf8');
+    const start = doc.indexOf('real secret, do **not** apply');
+    expect(start).toBeGreaterThan(-1);
+    const branch = doc.slice(start, doc.indexOf('\n\n', start));
+    expect(branch).toContain('`--surfaced` and `--live-keys`');
+    expect(branch).not.toContain('no `--surfaced`');
+  });
+});

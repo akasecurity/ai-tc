@@ -1,5 +1,5 @@
 import { closeSync, openSync, readSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 
 import type { DataGateway, PluginRuntime, SessionCommand } from '@akasecurity/plugin-sdk';
 import {
@@ -42,7 +42,7 @@ import { parseAuditInit } from './audit-init.ts';
 import type { CoworkCursor } from './cursor.ts';
 import { readCoworkCursor, writeCoworkCursor } from './cursor.ts';
 import type { CoworkSessionFiles } from './discover.ts';
-import { toHostPath } from './paths.ts';
+import { isWithin, toHostPath } from './paths.ts';
 import type { CoworkSessionMeta } from './session-meta.ts';
 import { readCoworkSessionMeta } from './session-meta.ts';
 
@@ -113,13 +113,15 @@ const EMPTY: CoworkSessionResult = {
  * use with its target masked and scanned, commits made by its shell commands,
  * and a capture of every message that carries a finding. Every row is keyed
  * by the session's `local_<id>` and written idempotently. The cursor advances
- * only after every write succeeded. Cowork's own files are only read.
+ * only after every write succeeded. Cowork's own files are only read. `known`
+ * is the session record when the caller has already read it.
  */
 export async function importCoworkSession(
   deps: CoworkImportDeps,
   files: CoworkSessionFiles,
+  known?: CoworkSessionMeta,
 ): Promise<CoworkSessionResult> {
-  const meta = readCoworkSessionMeta(files.metaPath);
+  const meta = known ?? readCoworkSessionMeta(files.metaPath);
   if (meta === undefined) return { ...EMPTY, failed: true };
   const sessionId = files.localId;
   const cursor = readCoworkCursor(deps.dataDir, sessionId);
@@ -202,7 +204,7 @@ export async function importCoworkSession(
         {
           kind: message.kind,
           sourceTool: SOURCE_TOOL.ClaudeDesktop,
-          text: message.text,
+          text: redactCoworkText(message.text, deps.coworkRoot, sessionDirOf(files)),
           occurredAt: message.occurredAt,
           metadata: { sessionId },
           ...(scopeKey !== undefined ? { scopeKey } : {}),
@@ -536,7 +538,8 @@ function hostCallKey(
   return toolCallScopeKey(
     {
       cwd: host(tc.cwd),
-      filePaths: tc.filePaths?.map((path) => host(path) ?? path),
+      // Every named path is a host path here, which toHostPath returns unchanged.
+      filePaths: tc.filePaths,
       searchRoot: host(tc.searchRoot),
       keyless: tc.keyless,
     },
@@ -584,15 +587,42 @@ function withCoworkTarget(tc: ToolCallRecord, root: string, sessionDir: string):
 // a separator), or undefined when what remains still names `root` or one of
 // the directories between it and `sessionDir`.
 function redactCoworkPaths(text: string, root: string, sessionDir: string): string | undefined {
+  const rewritten = relativiseSessionDir(text, sessionDir);
+  const lower = rewritten.toLowerCase();
+  const named = coworkNames(root, sessionDir).map((part) => part.toLowerCase());
+  return named.some((part) => lower.includes(part)) ? undefined : rewritten;
+}
+
+// What a captured message names in place of a Cowork root, org or user directory.
+const COWORK_PATH_PLACEHOLDER = '<cowork>';
+
+// A captured message's text with no Cowork location in it: each spelling of
+// the session's own directory becomes `.` as in a target, and every remaining
+// occurrence of the Cowork root or of an account directory between it and the
+// session becomes COWORK_PATH_PLACEHOLDER. Unlike a target, the message is
+// always kept, since its text is what a finding on it is about.
+function redactCoworkText(text: string, root: string, sessionDir: string): string {
+  let rewritten = relativiseSessionDir(text, sessionDir);
+  for (const part of coworkNames(root, sessionDir)) {
+    rewritten = rewritten.replace(new RegExp(escapeRegExp(part), 'gi'), COWORK_PATH_PLACEHOLDER);
+  }
+  return rewritten;
+}
+
+// `text` with every occurrence of `sessionDir` rewritten to `.` (`./` before a
+// separator), matched without regard to case.
+function relativiseSessionDir(text: string, sessionDir: string): string {
   const dir = resolve(sessionDir);
   const own = new RegExp(`${escapeRegExp(dir)}(?:[\\\\/]|(?![\\w.-]))`, 'gi');
-  const rewritten = text.replace(own, (match) => (match.length > dir.length ? './' : '.'));
-  const lower = rewritten.toLowerCase();
-  const account = relative(resolve(root), dirname(dir))
+  return text.replace(own, (match) => (match.length > dir.length ? './' : '.'));
+}
+
+// The Cowork root, then each account directory between it and `sessionDir`.
+function coworkNames(root: string, sessionDir: string): string[] {
+  const account = relative(resolve(root), dirname(resolve(sessionDir)))
     .split(/[\\/]/)
     .filter((segment) => segment !== '' && segment !== '..');
-  const named = [resolve(root), ...account].map((part) => part.toLowerCase());
-  return named.some((part) => lower.includes(part)) ? undefined : rewritten;
+  return [resolve(root), ...account];
 }
 
 function escapeRegExp(text: string): string {
@@ -630,8 +660,7 @@ function commitEvents(
 
 // Whether `path` equals or sits inside `dir`, compared without regard to case.
 function isUnder(dir: string, path: string): boolean {
-  const rel = relative(resolve(dir).toLowerCase(), resolve(path).toLowerCase());
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+  return isWithin(dir.toLowerCase(), path.toLowerCase());
 }
 
 // A connector URL as stored: credentials, query and fragment dropped, then

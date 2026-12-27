@@ -6,27 +6,30 @@ import type { MatchResult, RuleTimingVerdict, ScanContext } from '@akasecurity/d
 import type { Rule } from '@akasecurity/schema';
 
 import type {
+  MaskScanJob,
   ProbeJob,
   ScanJob,
   ScanWorkerData,
   ScanWorkerMessage,
 } from './isolated-scan-protocol.ts';
+import { otherThreadsWorkMs } from './work-clock.ts';
 
 /**
  * The parent side of the isolated scan: a pooled worker thread plus a wall-clock
  * deadline, so work that never returns is killed instead of eating the hook's
  * whole budget.
  *
- * Two things run out here, and both are unbounded calls on an untrusted pattern:
+ * Three things run out here, and each is an unbounded call on an untrusted pattern:
  *
  *   - `probe` — the timing battery for ONE rule. The battery decides whether a
  *     pulled rule is safe by driving its pattern into backtracking, so running
  *     it is itself a way to hang on the rule. Measuring in-process would leave
  *     the pre-flight as the unbounded call the scan bound exists to remove.
  *   - `scan` — the ruleset against one field.
+ *   - `scanForMasking` — the ruleset against one text, scanned for masking.
  *
  * `worker.terminate()` reaches V8's execution terminator, which interrupts a
- * running regex. Nothing on the calling thread can, which is why either call
+ * running regex. Nothing on the calling thread can, which is why any call
  * alone has no upper bound at all.
  *
  * No `SharedArrayBuffer` and no `Atomics.wait`. Every caller on the capture path
@@ -82,7 +85,8 @@ export const ISOLATED_SCAN_BUDGET_MS = 2_000;
 // so a rule that returns at all is done in well under a second — the 90 bundled
 // regex rules measure 0.2ms mean and 2.1ms worst for a whole battery on an arm64
 // Mac, ~100x under this even at the Windows runner's 4-5x backtracking penalty.
-// Only a pattern that never returns reaches this deadline.
+// Only a pattern that never returns reaches this deadline, or a worker that the
+// machine did not run; the work reading on the outcome tells the two apart.
 export const ISOLATED_PROBE_BUDGET_MS = 1_000;
 
 // How long the worker has to load its module and announce itself. Charged
@@ -116,12 +120,31 @@ export type IsolatedFailure =
   // `ScanWorkerData.unverified`, and is set only on an attributing scan that
   // was inside a single rule long enough to blame it. A probe never sets it:
   // the rule under measurement is the culprit and the caller already knows it.
-  | { status: 'timeout'; culpritIndex: number | undefined; elapsedMs: number }
+  //
+  // `workMs` is set on a probe only: the CPU used beside the calling thread while
+  // the probe ran (see `otherThreadsWorkMs`), or undefined where Node cannot say.
+  // `othersMs` is set with it: an estimate, not an upper limit, of what the other scan
+  // workers of this process added to `workMs`.
+  | {
+      status: 'timeout';
+      culpritIndex: number | undefined;
+      elapsedMs: number;
+      workMs?: number | undefined;
+      othersMs?: number | undefined;
+    }
   // No verdict: the worker could not be started, died, or the job threw inside
   // it. Callers must NOT read this as "nothing was found".
   | { status: 'unavailable'; reason: string };
 
 export type IsolatedScanOutcome = { status: 'ok'; findings: MatchResult[] } | IsolatedFailure;
+
+/**
+ * A mask job's outcome. `redactions` is every span to redact and `findings`
+ * the whole matches among them, as `scanForMasking` returns them. A text the
+ * scan could not cover whole answers `unavailable`.
+ */
+export type IsolatedMaskOutcome =
+  { status: 'ok'; redactions: MatchResult[]; findings: MatchResult[] } | IsolatedFailure;
 
 export type IsolatedProbeOutcome =
   | { status: 'ok'; verdict: RuleTimingVerdict; worstMs: number; corroboratedMs: number }
@@ -236,6 +259,8 @@ export interface IsolatedScanner {
     context?: ScanContext,
     opts?: IsolatedScanJobOptions,
   ): Promise<IsolatedScanOutcome>;
+  /** Scan one text for masking under the deadline; see {@link IsolatedMaskOutcome}. */
+  scanForMasking(text: string, opts?: IsolatedScanJobOptions): Promise<IsolatedMaskOutcome>;
   /** Measure one rule against the adversarial timing battery, under the deadline. */
   probe(rule: Rule): Promise<IsolatedProbeOutcome>;
   close(): Promise<void>;
@@ -274,12 +299,14 @@ export function buildIsolatedScanner(
     };
     return {
       scan: () => Promise.resolve(failure),
+      scanForMasking: () => Promise.resolve(failure),
       probe: () => Promise.resolve(failure),
       close: () => Promise.resolve(),
     };
   }
   return {
     scan: (text, context, jobOpts) => settleOutcome(() => built.scan(text, context, jobOpts)),
+    scanForMasking: (text, jobOpts) => settleOutcome(() => built.scanForMasking(text, jobOpts)),
     probe: (rule) => settleOutcome(() => built.probe(rule)),
     async close() {
       try {
@@ -297,7 +324,10 @@ const OUTCOME_STATUSES = {
   ok: true,
   timeout: true,
   unavailable: true,
-} satisfies Record<(IsolatedScanOutcome | IsolatedProbeOutcome)['status'], true>;
+} satisfies Record<
+  (IsolatedScanOutcome | IsolatedMaskOutcome | IsolatedProbeOutcome)['status'],
+  true
+>;
 
 async function settleOutcome<T extends { status: string }>(
   run: () => Promise<T>,
@@ -392,6 +422,36 @@ export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+// The workers of every scanner in this process that may be using CPU: from the start
+// of a job until its end, or until the thread has exited if it was killed or crashed.
+// A thread that is compiling a large regex goes on for seconds after `terminate()`.
+// The value is an estimate of how many CPUs the worker can keep busy: its own thread,
+// and V8's helper threads while it compiles its modules or allocates in a scan. A
+// probe and a killed worker give the helpers next to nothing to do.
+const busy = new Map<Worker, number>();
+const CPUS_ALONE = 1;
+const CPUS_WITH_HELPERS = 2;
+let busyMs = 0;
+let busyReadAt = 0;
+
+/**
+ * A running total, up to `now`, of an estimate of the CPU time of the busy workers. The
+ * difference between two readings estimates what they used meanwhile. It takes no
+ * account of how much of the machine they got, and is not an upper limit: V8 can run
+ * more helper threads than `busy` counts.
+ */
+function busyWorkersMs(now: number): number {
+  for (const cpus of busy.values()) busyMs += cpus * (now - busyReadAt);
+  busyReadAt = now;
+  return busyMs;
+}
+
+function setBusy(worker: Worker, cpus: number): void {
+  busyWorkersMs(performance.now());
+  if (cpus > 0) busy.set(worker, cpus);
+  else busy.delete(worker);
+}
+
 interface PendingJob {
   id: number;
   // The worker this job was posted to. Every worker event is checked against
@@ -407,6 +467,11 @@ interface PendingJob {
   // one, or a job that never attributes at all.
   progressIndex: number;
   progressAt: number;
+  // A probe reports the work done during it; other jobs do not. The reading is
+  // taken as the deadline starts, so that loading the worker is not counted.
+  measuresWork: boolean;
+  workAtStart: number | undefined;
+  busyAtStart: number;
   // Runs until the worker says it can take a job; replaced by `timer` on ready.
   startupTimer: ReturnType<typeof setTimeout> | undefined;
   timer: ReturnType<typeof setTimeout> | undefined;
@@ -414,6 +479,11 @@ interface PendingJob {
   reply: (message: ScanWorkerMessage) => boolean;
   /** Ends the job without an answer. */
   fail: (outcome: IsolatedFailure) => void;
+}
+
+/** What a ready worker counts for in `busy` while it works on `job`. */
+function cpusOf(job: PendingJob): number {
+  return job.measuresWork ? CPUS_ALONE : CPUS_WITH_HELPERS;
 }
 
 /**
@@ -459,6 +529,8 @@ export function createIsolatedScanner(
     const job = pending;
     if (!job) return undefined;
     pending = undefined;
+    // A thread that is loading, killed or crashed is not done with the CPU yet.
+    if (readyWorker === job.worker) setBusy(job.worker, 0);
     clearTimers(job);
     // Idle again: the thread must not be what keeps the process alive.
     worker?.unref();
@@ -472,6 +544,7 @@ export function createIsolatedScanner(
   function kill(dead: Worker): void {
     if (worker === dead) worker = undefined;
     if (readyWorker === dead) readyWorker = undefined;
+    setBusy(dead, CPUS_ALONE);
     // terminate() is what makes the bound hard: it reaches V8's execution
     // terminator and interrupts a spinning regex mid-exec.
     const done = dead.terminate().catch(() => undefined);
@@ -496,8 +569,20 @@ export function createIsolatedScanner(
       runningMs >= minAttributionMs &&
       runningMs >= elapsedMs * ATTRIBUTION_MIN_SHARE;
     const culpritIndex = blamed ? job.progressIndex : undefined;
+    const workNow = job.workAtStart === undefined ? undefined : otherThreadsWorkMs();
+    const workMs =
+      workNow === undefined || job.workAtStart === undefined
+        ? undefined
+        : Math.max(0, workNow - job.workAtStart);
+    // This job's own worker counts as one CPU for all of `elapsedMs`.
+    const othersMs = Math.max(0, busyWorkersMs(now) - job.busyAtStart - elapsedMs);
     kill(job.worker);
-    failPending({ status: 'timeout', culpritIndex, elapsedMs });
+    failPending({
+      status: 'timeout',
+      culpritIndex,
+      elapsedMs,
+      ...(job.measuresWork ? { workMs, othersMs } : {}),
+    });
   }
 
   function ensureWorker(): Worker | { error: string } {
@@ -527,7 +612,9 @@ export function createIsolatedScanner(
       if (worker !== started) return;
       if (message.kind === 'ready') {
         readyWorker = started;
-        if (pending?.worker === started) beginDeadline(pending);
+        const waiting = pending?.worker === started ? pending : undefined;
+        setBusy(started, waiting ? cpusOf(waiting) : 0);
+        if (waiting) beginDeadline(waiting);
         return;
       }
       if (message.kind === 'progress') {
@@ -562,6 +649,7 @@ export function createIsolatedScanner(
       failPending({ status: 'unavailable', reason: `the scan worker crashed: ${broken}` });
     });
     started.on('exit', () => {
+      setBusy(started, 0);
       if (worker !== started) return;
       // Reaching here past the identity guard means the thread went on its own:
       // both `kill()` and `close()` clear `worker` before terminating, so a
@@ -589,6 +677,8 @@ export function createIsolatedScanner(
     if (job.timer !== undefined) return;
     job.startedAt = performance.now();
     job.progressAt = job.startedAt;
+    job.busyAtStart = busyWorkersMs(job.startedAt);
+    if (job.measuresWork) job.workAtStart = otherThreadsWorkMs();
     const budget =
       job.deadlineAt === undefined
         ? job.budgetMs
@@ -602,7 +692,8 @@ export function createIsolatedScanner(
     budgetMs: number;
     startBudgetMs?: number | undefined;
     deadlineAt?: number | undefined;
-    build: (id: number) => ScanJob | ProbeJob;
+    measuresWork?: boolean;
+    build: (id: number) => ScanJob | ProbeJob | MaskScanJob;
     reply: (message: ScanWorkerMessage) => boolean;
   }
 
@@ -643,12 +734,16 @@ export function createIsolatedScanner(
       startedAt: now,
       progressIndex: -1,
       progressAt: now,
+      measuresWork: spec.measuresWork === true,
+      workAtStart: undefined,
+      busyAtStart: 0,
       startupTimer: undefined,
       timer: undefined,
       reply: spec.reply,
       fail,
     };
     pending = job;
+    setBusy(started, readyWorker === started ? cpusOf(job) : CPUS_WITH_HELPERS);
     started.ref();
 
     if (readyWorker === started) {
@@ -728,11 +823,34 @@ export function createIsolatedScanner(
         );
       });
     },
+    scanForMasking(text, scanOpts) {
+      return enqueue<IsolatedMaskOutcome>((resolve) => {
+        runOne(
+          {
+            budgetMs: scanOpts?.budgetMs ?? budgetMs,
+            startBudgetMs: scanOpts?.startBudgetMs,
+            deadlineAt: scanOpts?.deadlineAt,
+            build: (id) => ({ kind: 'mask', id, text }),
+            reply: (message) => {
+              if (message.kind !== 'masked') return false;
+              resolve({
+                status: 'ok',
+                redactions: message.redactions,
+                findings: message.findings,
+              });
+              return true;
+            },
+          },
+          resolve,
+        );
+      });
+    },
     probe(rule) {
       return enqueue<IsolatedProbeOutcome>((resolve) => {
         runOne(
           {
             budgetMs: probeBudgetMs,
+            measuresWork: true,
             build: (id) => ({ kind: 'probe', id, rule }),
             reply: (message) => {
               if (message.kind !== 'probed') return false;

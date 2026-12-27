@@ -1154,6 +1154,113 @@ describe('masking', () => {
     });
   });
 
+  // Every attribute a step shows as text, found by what it returns.
+  function shownAttributes(): string[] {
+    const found = new Set<string>();
+    const bag = new Proxy(
+      {},
+      {
+        get: (_, name) =>
+          typeof name === 'string' && !found.has(name) ? `attr-${name}.` : undefined,
+      },
+    );
+    for (;;) {
+      const before = found.size;
+      const rows = TRANSCRIPT_ROW_TYPES.map((eventType, i) => ({
+        id: String(i),
+        eventType,
+        occurredAtMs: T0 + i,
+        content: 'body',
+        expired: false,
+        attributes: bag,
+        findings: [],
+      }));
+      for (const row of rows) {
+        const out = JSON.stringify(
+          assembleTranscript([row], { sourceTool: 'claude-code', textHeld: true }),
+        );
+        for (const [, name] of out.matchAll(/attr-(\w+)\./g)) if (name) found.add(name);
+      }
+      if (found.size === before) return [...found].sort();
+    }
+  }
+
+  it('masks every attribute a step shows', async () => {
+    const names = shownAttributes();
+    expect(names).toEqual([
+      'commit',
+      'detail',
+      'file_path',
+      'kind',
+      'model',
+      'refusal_seam',
+      'target',
+      'tool',
+      'tool_name',
+    ]);
+    seedSession();
+    const rows = names.flatMap((name, n) =>
+      TRANSCRIPT_ROW_TYPES.filter((type) => type !== 'session').map((type, t) => ({
+        id: `${name}-${type}`,
+        type,
+        at: n * 100 + t + 1,
+        content: 'go',
+        bag: { [name]: `see val-000001 ${name}-seen` },
+      })),
+    );
+    seed(...rows);
+    let cursor: string | undefined;
+    let read = '';
+    do {
+      const next = await repo.getTranscript('s', cursor === undefined ? {} : { cursor }, mask);
+      read += JSON.stringify(next);
+      cursor = next?.nextCursor ?? undefined;
+    } while (cursor !== undefined);
+    for (const name of names) expect(read).toContain(`see [REDACTED:SECRET] ${name}-seen`);
+    expect(read).not.toContain('val-');
+    for (const { id } of rows) {
+      expect(JSON.stringify(await repo.getEventText('s', id, mask))).not.toContain('val-');
+    }
+  });
+
+  it('masks an attribute value the cut would split', async () => {
+    seedSession();
+    const target = `${'y'.repeat(TRANSCRIPT_PART_MAX - 6)} val-000001 end`;
+    seed({ id: 'call', type: 'tool_call', at: 1, bag: { target } });
+    expect(JSON.stringify(await repo.getTranscript('s', {}, mask))).not.toContain('val-');
+    expect(await repo.getEventText('s', 'call', mask)).toEqual({
+      text: target.replace('val-000001', '[REDACTED:SECRET]'),
+      absence: null,
+    });
+  });
+
+  it('masks the attributes of a row whose body is gone', async () => {
+    seedSession();
+    seed({ id: 'gone', type: 'hook', at: 1, expiredAt: T0, bag: { detail: 'val-000001' } });
+    seed({ id: 'empty', type: 'hook', at: 2, content: '', bag: { detail: 'val-000002' } });
+    expect(JSON.stringify(await repo.getTranscript('s', {}, mask))).not.toContain('val-');
+  });
+
+  it('pairs and places rows on what was stored', async () => {
+    seedSession();
+    seed(
+      call(1),
+      call(2),
+      result(1, 3, { bag: { tool_use_id: 'toolu_1', origin: 'tool_output' } }),
+      result(2, 4, { bag: { tool_use_id: 'toolu_2', origin: 'tool_output' } }),
+      { id: 'other', type: 'response', at: 5, content: 'x', bag: { tool_name: 'Read' } },
+      { id: 'report', type: 'prompt', at: 6, content: 'x', bag: { origin: 'subagent' } },
+    );
+    const read = await repo.getTranscript('s', {}, () => '[REDACTED]');
+    expect(read?.turns.flatMap(stepsOf).map((s) => [s.id, s.kind, s.sourceEventIds])).toEqual([
+      ['s', 'other', ['s']],
+      ['tc-1', 'tool', ['tc-1', 'res-1']],
+      ['tc-2', 'tool', ['tc-2', 'res-2']],
+      ['other', 'tool', ['other']],
+      ['report', 'subagent_report', ['report']],
+    ]);
+  });
+
   it('never passes a body it does not show', async () => {
     seedSession();
     seed({ id: 'gone', type: 'prompt', at: 1, content: 'val-000001', expiredAt: T0 + 5 });
@@ -1165,6 +1272,176 @@ describe('masking', () => {
     await repo.getTranscript('s', {}, spy);
     await repo.getEventText('s', 'gone', spy);
     expect(passed).toEqual([]);
+  });
+});
+
+describe('a prompt read before it is masked', () => {
+  const mask = (text: string): string => text.replace(/\bval-\d{6}\b/g, '[REDACTED:SECRET]');
+  const faulted = (): string => '[REDACTED]';
+
+  it('keeps a context prompt context when its mask faults', async () => {
+    seedSession();
+    seed({ id: 'c', type: 'prompt', at: 1, content: '<system-reminder>x</system-reminder>' });
+    const read = await repo.getTranscript('s', {}, faulted);
+    expect(read?.turns.flatMap(stepsOf).map((step) => [step.id, step.kind])).toEqual([
+      ['s', 'other'],
+      ['c', 'context'],
+    ]);
+    expect(JSON.stringify(read)).not.toContain('system-reminder');
+  });
+
+  it('keeps a context prompt context when a value sits against its closing tag', async () => {
+    seedSession();
+    const content = '<system-reminder>key val-000001</system-reminder>';
+    seed({ id: 'c', type: 'prompt', at: 1, content });
+    const eatsTag = (text: string): string =>
+      text.replace(/val-\d{6}<\/system-reminder>/g, '[REDACTED:SECRET]');
+    const read = await repo.getTranscript('s', {}, eatsTag);
+    const step = read?.turns.flatMap(stepsOf).find((s) => s.id === 'c');
+    expect(step?.kind).toBe('context');
+    expect(step?.parts.map((part) => part.text)).toEqual([
+      '<system-reminder>key [REDACTED:SECRET]',
+    ]);
+  });
+
+  it('masks each half of a typed prompt after injected context', async () => {
+    seedSession();
+    const content = '<system-reminder>ctx val-000001</system-reminder>\ntyped val-000002';
+    seed({ id: 'p', type: 'prompt', at: 1, content });
+    const read = await repo.getTranscript('s', {}, mask);
+    const opener = read?.turns.find((turn) => turn.id === 'p')?.opener;
+    expect(opener?.kind).toBe('user');
+    expect(opener?.parts.map((part) => [part.label, part.text])).toEqual([
+      ['context', '<system-reminder>ctx [REDACTED:SECRET]</system-reminder>'],
+      [null, 'typed [REDACTED:SECRET]'],
+    ]);
+  });
+
+  it('masks a value whose label is in the context and the value in the typed text', async () => {
+    seedSession();
+    const phone = ['555', '867', '5309'].join('-');
+    const content = `<system-reminder>shared a contact number below.\n</system-reminder>\n${phone} call me`;
+    seed({ id: 'p', type: 'prompt', at: 1, content });
+    const nearby = (text: string): string =>
+      text.replace(/(contact number[\s\S]{0,160}?)\d{3}-\d{3}-\d{4}/g, '$1[REDACTED:PII]');
+    const read = await repo.getTranscript('s', {}, nearby);
+    const opener = read?.turns.find((turn) => turn.id === 'p')?.opener;
+    expect(opener?.kind).toBe('user');
+    expect(opener?.parts.map((part) => [part.label, part.text])).toEqual([
+      ['context', '<system-reminder>shared a contact number below.\n</system-reminder>'],
+      [null, '[REDACTED:PII] call me'],
+    ]);
+    expect(JSON.stringify(read)).not.toContain(phone);
+    expect(JSON.stringify(await repo.getEventText('s', 'p', nearby))).not.toContain(phone);
+  });
+
+  it('shows the masked whole as one part when masking moves the split', async () => {
+    seedSession();
+    const content = '<system-reminder>a</system-reminder>\n<system-reminder>b</system-reminder>go';
+    seed({ id: 'p', type: 'prompt', at: 1, content });
+    const eatsFirstClose = (text: string): string =>
+      text.replace('a</system-reminder>', '[REDACTED:SECRET]');
+    const opener = (await repo.getTranscript('s', {}, eatsFirstClose))?.turns.find(
+      (turn) => turn.id === 'p',
+    )?.opener;
+    expect(opener?.kind).toBe('user');
+    expect(opener?.parts.map((part) => [part.label, part.text])).toEqual([
+      [null, eatsFirstClose(content)],
+    ]);
+  });
+
+  it('shows the masked whole as one part when masking adds a context block', async () => {
+    seedSession();
+    seed({ id: 'p', type: 'prompt', at: 1, content: 'typed' });
+    const adds = (text: string): string => `<system-reminder>x</system-reminder>${text}`;
+    const opener = (await repo.getTranscript('s', {}, adds))?.turns.find(
+      (turn) => turn.id === 'p',
+    )?.opener;
+    expect(opener?.parts.map((part) => [part.label, part.text])).toEqual([[null, adds('typed')]]);
+  });
+
+  it('masks a prompt once', async () => {
+    seedSession();
+    seed({
+      id: 'p',
+      type: 'prompt',
+      at: 1,
+      content: '<system-reminder>x</system-reminder>\ntyped',
+    });
+    const passed: string[] = [];
+    await repo.getTranscript('s', {}, (text) => {
+      passed.push(text);
+      return text;
+    });
+    expect(passed).toEqual(['<system-reminder>x</system-reminder>\ntyped']);
+  });
+
+  it('masks and cuts each half on its own', async () => {
+    seedSession();
+    const typed = `${'y'.repeat(TRANSCRIPT_PART_MAX - 6)} val-000002 end`;
+    const content = `<system-reminder>ctx val-000001</system-reminder>${typed}`;
+    seed({ id: 'p', type: 'prompt', at: 1, content });
+    const parts = (await repo.getTranscript('s', {}, mask))?.turns.find((t) => t.id === 'p')?.opener
+      ?.parts;
+    expect(parts?.map((part) => part.label)).toEqual(['context', null]);
+    expect(parts?.[1]?.truncatedFrom).toBe(
+      typed.length + '[REDACTED:SECRET]'.length - 'val-000002'.length,
+    );
+    expect(JSON.stringify(parts)).not.toContain('val-');
+  });
+
+  it('counts turns and continued on the same prompts the page shows', async () => {
+    seedSession();
+    seed(
+      ...Array.from({ length: 25 }, (_, i): Seed[] => [
+        { id: `p-${String(i).padStart(2, '0')}`, type: 'prompt', at: i * 10 + 1, content: 'go' },
+        {
+          id: `c-${String(i).padStart(2, '0')}`,
+          type: 'prompt',
+          at: i * 10 + 2,
+          content: '<system-reminder>x</system-reminder>',
+        },
+      ]).flat(),
+    );
+    const pages: TranscriptPage[] = [];
+    let cursor: string | undefined;
+    do {
+      const read = await repo.getTranscript('s', cursor === undefined ? {} : { cursor }, faulted);
+      if (read === null) throw new Error('no page');
+      pages.push(read);
+      cursor = read.nextCursor ?? undefined;
+    } while (cursor !== undefined);
+    expect(pages.map((read) => read.turns.length)).toEqual([20, 6]);
+    expect(pages.flatMap((read) => read.turns.map((turn) => turn.continued))).toEqual(
+      Array.from({ length: 26 }, () => false),
+    );
+    const turns = pages.flatMap((read) => read.turns).filter((turn) => turn.opener !== null);
+    expect(turns).toHaveLength(25);
+    for (const turn of turns) expect(turn.steps.map((step) => step.kind)).toEqual(['context']);
+  });
+
+  it('continues a turn of context prompts across the cut', async () => {
+    seedSession();
+    seed(
+      { id: 'p', type: 'prompt', at: 1, content: 'go' },
+      ...Array.from({ length: 210 }, (_, i): Seed => ({
+        id: `c-${String(i).padStart(3, '0')}`,
+        type: 'prompt',
+        at: i + 2,
+        content: '<system-reminder>x</system-reminder>',
+      })),
+    );
+    const first = await repo.getTranscript('s', {}, faulted);
+    const cursor = first?.nextCursor ?? undefined;
+    expect(cursor).toBeDefined();
+    const second = await repo.getTranscript('s', { cursor }, faulted);
+    expect(first?.turns.map((turn) => [turn.id, turn.continued])).toEqual([
+      ['s', false],
+      ['p', true],
+    ]);
+    expect(second?.turns.map((turn) => [turn.opener, turn.continued])).toEqual([[null, true]]);
+    const kinds = [first, second].flatMap((read) => read?.turns.flatMap(stepsOf) ?? []);
+    expect(kinds.filter((step) => step.kind === 'context')).toHaveLength(210);
   });
 });
 
@@ -1245,6 +1522,99 @@ describe('the text of one event', () => {
       noCommit: 'not_recorded',
       capture: 'not_recorded',
     });
+  });
+
+  it('is exactly the text of the part asked for, whole', async () => {
+    seedSession('s', { content: 'A title', bag: { harness: 'claudecode' } });
+    const long = (letter: string): string => letter.repeat(TRANSCRIPT_PART_MAX + 1);
+    seed(
+      {
+        id: 'split',
+        type: 'prompt',
+        at: 1,
+        content: `<system-reminder>${long('c')}</system-reminder>\n${long('t')}`,
+      },
+      { id: 'both', type: 'hook', at: 2, content: long('b'), bag: { detail: long('d') } },
+      { id: 'detailOnly', type: 'hook', at: 3, bag: { detail: 'd' } },
+      { id: 'gone', type: 'hook', at: 4, content: 'x', expiredAt: T0, bag: { detail: 'd' } },
+      { id: 'commit', type: 'git_commit', at: 5, bag: { commit: 'abc', kind: long('k') } },
+      { id: 'noKind', type: 'git_commit', at: 6, bag: { commit: 'abc' } },
+      { id: 'refusal', type: 'model_refusal', at: 7, bag: { model: long('m'), refusal_seam: 'r' } },
+      call(8, { id: 'call' }),
+      { id: 'goneBare', type: 'hook', at: 10, content: 'x', expiredAt: T0 },
+      { id: 'goneCommit', type: 'git_commit', at: 11, content: 'x', expiredAt: T0, bag: {} },
+      { id: 'refused', type: 'tool_use', at: 9, content: '', bag: { scan_incomplete: 'x' } },
+    );
+    const parts = allSteps(await allPages()).flatMap((step) => step.parts);
+    expect(parts.length).toBeGreaterThan(12);
+    expect(parts.filter((part) => part.textIndex === -1)).toEqual([
+      expect.objectContaining({ eventId: 'call', role: 'output', text: null }),
+    ]);
+    for (const part of parts) {
+      const read = await repo.getEventText('s', part.eventId, asStored, part.textIndex);
+      if (part.textIndex === -1) {
+        expect(read).toBeNull();
+        continue;
+      }
+      if (part.text === null) {
+        expect(read).toEqual({ text: null, absence: part.absence });
+        continue;
+      }
+      expect(read?.absence).toBeNull();
+      expect(read?.text?.slice(0, TRANSCRIPT_PART_MAX)).toBe(part.text);
+      expect(read?.text).toHaveLength(part.truncatedFrom ?? part.text.length);
+    }
+    const whole = async (id: string, index: number) =>
+      (await repo.getEventText('s', id, asStored, index))?.text;
+    expect(await whole('split', 0)).toBe(`<system-reminder>${long('c')}</system-reminder>`);
+    expect(await whole('split', 1)).toBe(long('t'));
+    expect(await whole('both', 0)).toBe(long('b'));
+    expect(await whole('both', 1)).toBe(long('d'));
+    expect(await whole('commit', 1)).toBe(long('k'));
+    expect(await whole('refusal', 0)).toBe(long('m'));
+    expect(await repo.getEventText('s', 'noKind', asStored, 1)).toEqual({
+      text: null,
+      absence: 'not_recorded',
+    });
+    expect(await repo.getEventText('s', 'gone', asStored, 0)).toEqual({
+      text: null,
+      absence: 'expired',
+    });
+    expect(await repo.getEventText('s', 'gone', asStored, 1)).toEqual({ text: 'd', absence: null });
+    expect(await repo.getEventText('s', 'goneBare', asStored, 1)).toEqual({
+      text: null,
+      absence: 'not_recorded',
+    });
+    expect(await repo.getEventText('s', 'both', asStored, 2)).toBeNull();
+    expect(await repo.getEventText('s', 'split', asStored, 2)).toBeNull();
+  });
+
+  it('splits a prompt’s masked whole the way its page does', async () => {
+    const mask = (text: string): string => text.replace(/\bval-\d{6}\b/g, '[REDACTED:SECRET]');
+    seedSession();
+    const content = '<system-reminder>ctx val-000001</system-reminder>\ntyped val-000002';
+    seed({ id: 'p', type: 'prompt', at: 1, content });
+    const read = async (index: number) => (await repo.getEventText('s', 'p', mask, index))?.text;
+    expect(await read(0)).toBe('<system-reminder>ctx [REDACTED:SECRET]</system-reminder>');
+    expect(await read(1)).toBe('typed [REDACTED:SECRET]');
+    expect((await repo.getEventText('s', 'p', mask))?.text).toBe(mask(content));
+  });
+
+  it('reads a prompt whose mask moves the split as one text', async () => {
+    seedSession();
+    const content = '<system-reminder>a</system-reminder>\n<system-reminder>b</system-reminder>go';
+    seed({ id: 'p', type: 'prompt', at: 1, content });
+    const eatsFirstClose = (text: string): string =>
+      text.replace('a</system-reminder>', '[REDACTED:SECRET]');
+    const shown = await repo.getTranscript('s', {}, eatsFirstClose);
+    const parts = (shown === null ? [] : pageSteps(shown)).flatMap((step) => step.parts);
+    expect(parts).toHaveLength(1);
+    const [part] = parts;
+    expect(part?.textIndex).toBe(0);
+    expect((await repo.getEventText('s', 'p', eatsFirstClose, 0))?.text).toBe(
+      eatsFirstClose(content),
+    );
+    expect(await repo.getEventText('s', 'p', eatsFirstClose, 1)).toBeNull();
   });
 
   it('says why there is none', async () => {

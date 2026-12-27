@@ -2,6 +2,13 @@
 export const MAX_TARGET_LEN = 500;
 
 /**
+ * The most of a tool-call target a reconciler scans, in UTF-16 code units.
+ * Nothing past it is scanned, masked or recorded as a finding; only the first
+ * {@link MAX_TARGET_LEN} characters of the masked value are stored.
+ */
+export const TARGET_SCAN_MAX_CHARS = 65_536;
+
+/**
  * Caps a masked tool-call target at `MAX_TARGET_LEN` and appends `…` when it cut.
  *
  * Callers mask first and cap second, so a secret straddling the cap is redacted whole

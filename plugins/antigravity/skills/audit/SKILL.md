@@ -12,7 +12,7 @@ The fence is required: it is a space-aligned monospace table that Markdown would
 otherwise collapse. Do not reformat or re-narrate the rows.
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/query.js" audit
+node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/query.js" audit
 ```
 
 This is the decision log: the most recent detections from `~/.aka/data/aka.db`

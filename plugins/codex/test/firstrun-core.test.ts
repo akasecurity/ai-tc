@@ -14,6 +14,7 @@ import {
   parseSurfacedCount,
   runFirstRun,
   runFirstRunFailOpen,
+  storeUnavailable,
 } from '../src/firstrun-core.ts';
 import { readPostureBlock } from '../src/posture.ts';
 import { readFrameJsonBlock } from '../src/setup-frame-json.ts';
@@ -67,6 +68,33 @@ describe('parseSurfacedCount', () => {
   });
 });
 
+describe('the note for a store that cannot be read', () => {
+  async function note(hooks: 'running' | 'missing'): Promise<string> {
+    const out: string[] = [];
+    await runFirstRunFailOpen({
+      argv: [],
+      gateway: {
+        healthSummary: () => Promise.reject(new Error('unreadable')),
+        recentFindings: () => Promise.reject(new Error('unreadable')),
+      } as unknown as DataGateway,
+      hooks,
+      readPosture: () => Promise.resolve(''),
+      stdout: (s) => out.push(s),
+    });
+    return out.join('');
+  }
+
+  it('still says when the hooks are not running', async () => {
+    expect(await note('missing')).toContain("Codex left no mark of aka-codex's PreToolUse hook");
+  });
+
+  it('says nothing about them when they are', async () => {
+    const out = await note('running');
+    expect(out).not.toBe('');
+    expect(out).not.toContain('aka-codex');
+  });
+});
+
 describe('parseLiveKeyCount', () => {
   it('reads a non-negative integer from --live-keys', () => {
     expect(parseLiveKeyCount(['--live-keys', '3'])).toBe(3);
@@ -104,6 +132,7 @@ describe('runFirstRun — emits the handoff-offer payload alongside the card', (
     const out: string[] = [];
     try {
       await runFirstRun({
+        hooks: 'running',
         argv,
         gateway,
         readPosture: () => readPostureBlock(() => openLocalDatabase(cfg.dataDir)),
@@ -200,6 +229,7 @@ describe('runFirstRun — emits the handoff-offer payload alongside the card', (
     const out: string[] = [];
     try {
       await runFirstRun({
+        hooks: 'running',
         argv: [],
         gateway,
         readPosture: () => readPostureBlock(() => openLocalDatabase(cfg.dataDir)),
@@ -230,6 +260,7 @@ describe('runFirstRun — emits the handoff-offer payload alongside the card', (
     const out: string[] = [];
     try {
       await runFirstRun({
+        hooks: 'running',
         argv: ['--surfaced', '2'],
         gateway,
         // The posture opener throws (unopenable store). It degrades identically
@@ -294,6 +325,7 @@ describe('runFirstRun — emits the handoff-offer payload alongside the card', (
       // trace (card number === store number), not a hardcoded expectation.
       summaryFindings = (await gateway.healthSummary()).findings;
       await runFirstRun({
+        hooks: 'running',
         argv: [],
         gateway,
         readPosture: () => readPostureBlock(() => openLocalDatabase(cfg.dataDir)),
@@ -368,4 +400,8 @@ describe('runFirstRunFailOpen — degrades to the store-unavailable note on a st
     );
     expect(surface.status).not.toContain("I couldn't check my records just now");
   });
+});
+
+it('the store note does not take the hooks to be running when no state is given', () => {
+  expect(storeUnavailable()).toContain('Could not check whether Codex runs');
 });

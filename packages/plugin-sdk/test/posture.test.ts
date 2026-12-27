@@ -2,13 +2,16 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { LocalDatabase } from '@akasecurity/persistence';
 import { openLocalDatabase } from '@akasecurity/persistence';
 import type { ActionTaken, BuiltinPolicyId, DetectionCategory } from '@akasecurity/schema';
 import { builtinPolicyToAction, severityFloorPosture } from '@akasecurity/schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { removeTree } from '../../../test/helpers/remove-tree.ts';
+import { assignedRulePolicies, createPolicyResolver } from '../src/policy-resolver.ts';
 import { applyCategoryPosture, detectPostureChanges } from '../src/posture.ts';
+import { bundledDetections } from '../src/rule-packs.ts';
 
 function fakeWriter(initial: Partial<Record<DetectionCategory, ActionTaken>> = {}) {
   const store = new Map<DetectionCategory, ActionTaken>(
@@ -101,6 +104,83 @@ describe('applyCategoryPosture against the real policies repository', () => {
     } finally {
       db.close();
     }
+  });
+});
+
+// What setup is for: the level the user confirmed is the one a finding gets. The
+// shipped packs are used as they are, so a pack added later with a policy of its
+// own is covered too.
+describe('applyCategoryPosture and the packs that ship with a policy', () => {
+  let dir: string;
+  let db: LocalDatabase;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'aka-posture-packs-'));
+    db = openLocalDatabase(dir);
+    db.installedPacks.recordInventory(bundledDetections());
+  });
+  afterEach(() => {
+    db.close();
+    removeTree(dir);
+  });
+
+  const withPolicy = bundledDetections().filter((p) => p.defaultPolicyId !== undefined);
+  const actionsOf = async (packId: string): Promise<ActionTaken[]> => {
+    const { assignedRules, ruleActions } = db.installedPacks.installedRuleset();
+    const resolver = createPolicyResolver({
+      version: 'local',
+      policies: [
+        ...(await db.policies.readPolicies()),
+        ...assignedRulePolicies({ ruleActions, assignedRules }),
+      ],
+      rules: [],
+      customKeywords: [],
+      fetchedAt: new Date(0).toISOString(),
+    });
+    const pack = bundledDetections().find((p) => p.packId === packId);
+    return [...new Set((pack?.rules ?? []).map((r) => resolver.actionFor(r.id, r.category)))];
+  };
+
+  it('raises every shipped pack to the confirmed level', async () => {
+    expect(withPolicy.map((p) => p.packId)).toContain('secrets');
+    for (const pack of withPolicy) {
+      const category = pack.rules[0]?.category;
+      if (category === undefined) throw new Error(`${pack.packId} has no rules`);
+      expect(await actionsOf(pack.packId)).toEqual(['warn']);
+      expect(applyCategoryPosture({ [category]: 'block' }, db.policies, 'overwrite')).toEqual([]);
+      expect(await actionsOf(pack.packId)).toEqual(['block']);
+    }
+  });
+
+  it('follows later choices, down to the policy it ships with', async () => {
+    applyCategoryPosture({ secret: 'block' }, db.policies, 'overwrite');
+    applyCategoryPosture({ secret: 'redact' }, db.policies, 'overwrite');
+    expect(await actionsOf('secrets')).toEqual([builtinPolicyToAction('redact')]);
+    expect(applyCategoryPosture({ secret: 'monitor' }, db.policies, 'overwrite')).toEqual([]);
+    expect(await actionsOf('secrets')).toEqual(['warn']);
+  });
+
+  it('shows the level on the pack itself', async () => {
+    applyCategoryPosture({ secret: 'block' }, db.policies, 'overwrite');
+    expect((await db.detections.getDetectionDetail('aka/secrets'))?.policyId).toBe('block');
+  });
+
+  it('keeps a policy the user set on the pack, and names the pack', async () => {
+    db.installedPacks.setPolicy('aka', 'secrets', 'monitor');
+    const name = withPolicy.find((p) => p.packId === 'secrets')?.name;
+    expect(applyCategoryPosture({ secret: 'block' }, db.policies, 'overwrite')).toEqual([name]);
+    expect(await actionsOf('secrets')).toEqual(['log']);
+  });
+
+  it('names no pack that is switched off', () => {
+    db.installedPacks.setPolicy('aka', 'secrets', 'monitor');
+    db.installedPacks.setEnabled('aka', 'secrets', false);
+    expect(applyCategoryPosture({ secret: 'block' }, db.policies, 'overwrite')).toEqual([]);
+  });
+
+  it('changes no pack for a category fill-gaps leaves alone', async () => {
+    db.policies.upsertCategoryAction('secret', 'block');
+    applyCategoryPosture({ secret: 'block' }, db.policies);
+    expect(await actionsOf('secrets')).toEqual(['warn']);
   });
 });
 

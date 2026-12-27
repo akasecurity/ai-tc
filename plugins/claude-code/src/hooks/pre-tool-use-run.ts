@@ -40,7 +40,14 @@ import {
   MCP_OUTPUT_SESSION_MARKER,
   mcpOutputSessionField,
 } from './decoded-content.ts';
-import { callScanBudgetSpent, HOOK_SCAN_DEADLINE_MS, largeInputBound } from './large-input.ts';
+import {
+  DOWNLOADED_FILE_MARKER,
+  downloadedFileKey,
+  downloadedFileSessionField,
+  downloadTargets,
+  executedTargets,
+} from './downloaded-file.ts';
+import { HOOK_SCAN_DEADLINE_MS, largeInputBound } from './large-input.ts';
 import { handleSubagentSpawn } from './model-guard.ts';
 import { replaceAtPath, stringAtPath } from './paths.ts';
 import type { PointerDenyField, PointerField } from './pointer-substitution.ts';
@@ -52,6 +59,7 @@ import {
 } from './pointer-substitution.ts';
 import type { PreToolUseOutput, ScannedField } from './pre-tool-use-decision.ts';
 import { decidePreToolUse, REMOTE_PROTECTED_PATH_NOTE } from './pre-tool-use-decision.ts';
+import type { ScannableField } from './pre-tool-use-fields.ts';
 import {
   fieldText,
   inputEventKind,
@@ -66,12 +74,14 @@ import {
   protectedPathFields,
 } from './protected-path-fields.ts';
 import { isRemoteControlSession } from './remote-session.ts';
+import type { ScanDeadline } from './scan-response.ts';
 import type { HookOutput } from './shared.ts';
-import { baseMetadata, captureScopeKey, getString } from './shared.ts';
+import { baseMetadata, captureScopeKey, countFailOpen, getString } from './shared.ts';
 import { captureStamped } from './stamped-capture.ts';
 import {
   claimStoreDegradedWarning,
   isSessionMarked,
+  markSession,
   openGateway,
   openGatewayOrNull,
   storeDegradedMessage,
@@ -95,6 +105,20 @@ export interface PreToolUseRunOptions {
    * detections it let through in a note). Never throws into the run.
    */
   onScanned?: (scanned: readonly ScannedField[], vaulted: PointersByText) => void;
+  /**
+   * The call's one scan deadline: the large-input bound, the Bash payload loop
+   * and the loop over the call's fields all stop on it. Measured from this call's start when omitted.
+   */
+  scanDeadline?: ScanDeadline;
+}
+
+// How long past the scan deadline the found values are still recorded for the
+// mod's widgets.
+const FINDINGS_LOG_GRACE_MS = 1_000;
+
+/** A large-input scan deadline measured from now, for a process that outlives one call. */
+export function toolCallScanDeadline(now: () => number = () => performance.now()): ScanDeadline {
+  return { at: now() + HOOK_SCAN_DEADLINE_MS, now };
 }
 
 export async function runPreToolUse(
@@ -102,7 +126,12 @@ export async function runPreToolUse(
   emit: (output: HookOutput) => Promise<void>,
   options: PreToolUseRunOptions,
 ): Promise<PreToolUseRun> {
-  const callStartedAt = performance.now();
+  // Measured from THIS call, never from the process clock: an absolute
+  // HOOK_SCAN_DEADLINE_MS is already spent in any caller that has been up for
+  // longer than that, which turns every Bash payload scan into a silent no-op
+  // there (regionsOk false, no code_change row). toolCallScanDeadline() exists
+  // for exactly this default.
+  const scanDeadline = options.scanDeadline ?? toolCallScanDeadline();
   const toolName = getString(input, 'tool_name') ?? '';
   const sessionId = getString(input, 'session_id');
 
@@ -145,7 +174,7 @@ export async function runPreToolUse(
   if (
     options.mode === 'hook' &&
     (await handleSubagentSpawn(
-      () => openGatewayOrNull(loadConfigOnce()),
+      () => openGatewayOrNull(loadConfigOnce(), { readWhileLocked: true }),
       toolName,
       toolInput,
       sessionId,
@@ -179,6 +208,13 @@ export async function runPreToolUse(
     isSessionMarked(loadConfigOnce().dataDir, MCP_OUTPUT_SESSION_MARKER, sessionId)
       ? [mcpOutputSessionField(toolName, toolInput)]
       : []),
+    ...downloadedFileFields(
+      toolName,
+      toolInput,
+      getString(input, 'cwd'),
+      sessionId,
+      loadConfigOnce,
+    ),
   ];
   if (fields.length === 0) return 'nothing-to-scan';
 
@@ -299,7 +335,8 @@ export async function runPreToolUse(
   // A store that cannot open means NOTHING is scanned or enforced for this
   // call. Still allow — fail-open — but say so once per session instead of
   // silently passing everything through.
-  const opened = openGateway(config);
+  // The mod's helper leaves a locked store to the command hook, which records.
+  const opened = openGateway(config, { readWhileLocked: options.mode === 'hook' });
   if (opened.gateway === null) {
     if (
       options.mode === 'hook' &&
@@ -324,7 +361,7 @@ export async function runPreToolUse(
   const remote = isRemoteControlSession();
   const runtime = createPluginRuntime(gateway, config.settings, {
     dataDir: config.dataDir,
-    largeInput: largeInputBound(HOOK_SCAN_DEADLINE_MS),
+    largeInput: largeInputBound(scanDeadline.at, scanDeadline.now),
     blockRules: remote ? new Set([PROTECTED_PATH_RULE_ID]) : undefined,
   });
 
@@ -368,6 +405,7 @@ export async function runPreToolUse(
   const scanned: ScannedField[] = [];
   const vaulted: PointersByText = new Map();
   const payloadScans: ScannedField[] = [];
+  let unscanned = false;
   try {
     // What a Bash command writes to a file is code: scan it as a code_change
     // under that file, where code_flaw rules apply. Not rewritable: it sits
@@ -377,7 +415,7 @@ export async function runPreToolUse(
     // rules, and a payload scan that did not finish refuses the call.
     let regionsOk = bashPayloads.length > 0;
     for (const payload of bashPayloads) {
-      if (callScanBudgetSpent(callStartedAt)) {
+      if (scanDeadline.now() >= scanDeadline.at) {
         regionsOk = false;
         break;
       }
@@ -423,6 +461,13 @@ export async function runPreToolUse(
       const text = fieldText(spec, effectiveInput);
       if (text === undefined || text === '') continue;
 
+      // The host runs a call whose hook timed out, even one with a finding already
+      // made, and an MCP call can carry thousands of fields. The first field
+      // always runs: a large one has its own bound on the same deadline.
+      if (scanned.length > 0 && scanDeadline.now() >= scanDeadline.at) {
+        unscanned = true;
+        break;
+      }
       const result = await captureStamped(
         runtime,
         {
@@ -502,9 +547,19 @@ export async function runPreToolUse(
         }
       : undefined,
     remote ? new Map([[PROTECTED_PATH_RULE_ID, REMOTE_PROTECTED_PATH_NOTE]]) : undefined,
+    unscanned
+      ? {
+          chars: fields.reduce(
+            (sum, spec) => sum + (fieldText(spec, effectiveInput)?.length ?? 0),
+            0,
+          ),
+        }
+      : undefined,
   );
   if (options.mode === 'hook' && sessionId !== undefined) {
     for (const { text, result } of scanned) {
+      // The widgets can miss a finding; the answer below cannot be late.
+      if (scanDeadline.now() > scanDeadline.at + FINDINGS_LOG_GRACE_MS) break;
       recordModFindings(config.dataDir, sessionId, {
         sessionId,
         kind,
@@ -516,6 +571,11 @@ export async function runPreToolUse(
       });
     }
   }
+  const denied =
+    decision !== null &&
+    'hookSpecificOutput' in decision.output &&
+    decision.output.hookSpecificOutput.permissionDecision === 'deny';
+  if (!denied && runtime.ranWithoutRules()) countFailOpen('rules-skipped');
   const revealNote = `${REVEAL_DISCLOSURE_LEAD} to this ${toolName} call — the reveal exception you approved authorized it.`;
   if (decision) {
     const output = withProtocolNotes(
@@ -556,6 +616,50 @@ export async function runPreToolUse(
     });
   }
   return 'finished';
+}
+
+// The longest Bash command read for downloads and runs; a longer one is a script body
+// the other rules already scan, and parsing it here would cost the fast path.
+const DOWNLOAD_PARSE_MAX_CHARS = 8192;
+const DOWNLOADS_RECORDED_PER_CALL = 4;
+
+// A Bash call that runs a file an earlier call in this session downloaded carries a
+// synthetic unit for the command-risk rule; every download this call makes is
+// remembered afterwards, so the same call never reports its own download.
+function downloadedFileFields(
+  toolName: string,
+  toolInput: Record<string, unknown>,
+  cwd: string | undefined,
+  sessionId: string | undefined,
+  loadConfigOnce: () => PluginConfig,
+): ScannableField[] {
+  const command = toolInput.command;
+  if (toolName !== 'Bash' || typeof command !== 'string' || sessionId === undefined) return [];
+  if (
+    command.length > DOWNLOAD_PARSE_MAX_CHARS ||
+    !/curl|wget|\/|\.|chmod|source|sh\b|node|perl|ruby|python/.test(command)
+  ) {
+    return [];
+  }
+  try {
+    const runs = executedTargets(command, cwd);
+    const downloads = downloadTargets(command, cwd);
+    if (runs.length === 0 && downloads.length === 0) return [];
+    const { dataDir } = loadConfigOnce();
+    const marked = (path: string): boolean =>
+      isSessionMarked(dataDir, DOWNLOADED_FILE_MARKER, downloadedFileKey(sessionId, path));
+    const hit = runs.find((r) => marked(r.path));
+    // The marker keeps the newest few entries, so one call records only a handful
+    // and never a path it already holds.
+    for (const path of downloads.slice(0, DOWNLOADS_RECORDED_PER_CALL)) {
+      if (!marked(path)) {
+        markSession(dataDir, DOWNLOADED_FILE_MARKER, downloadedFileKey(sessionId, path));
+      }
+    }
+    return hit === undefined ? [] : [downloadedFileSessionField(hit.kind)];
+  } catch {
+    return [];
+  }
 }
 
 // The fields for the paths this call names that the user protected. A fault here
@@ -623,7 +727,7 @@ async function noteStillHolds(
       texts.push(text);
     }
     if (texts.length === 0) return true;
-    const opened = openGateway(config);
+    const opened = openGateway(config, { readWhileLocked: true });
     if (opened.gateway === null) return true;
     const runtime = createPluginRuntime(opened.gateway, config.settings, {
       dataDir: config.dataDir,

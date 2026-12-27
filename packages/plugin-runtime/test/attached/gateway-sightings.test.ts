@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -6,13 +6,20 @@ import type { SightingKey } from '@akasecurity/persistence';
 import {
   captureWireId,
   dataDir as dataDirOf,
+  FileKeyProvider,
+  keysDir as keysDirOf,
   loadOrCreateCaptureIdKey,
+  loadOrCreateFingerprintKey,
+  openLocalDatabase,
+  SecretVault,
 } from '@akasecurity/persistence';
 import type { CaptureRecord } from '@akasecurity/plugin-sdk';
 import { contentHashOf } from '@akasecurity/plugin-sdk';
 import type { IngestBatch, IngestEvent, PolicyBundle, Rule } from '@akasecurity/schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { removeTree } from '../../../../test/helpers/remove-tree.ts';
+import { lockStore } from '../../../persistence/test/helpers/fault-injection.ts';
 import type { ForwardPolicy, ForwardResult } from '../../src/attached/forward-policy.ts';
 import { DECISION_PATH_BUDGET_MS } from '../../src/attached/forward-policy.ts';
 import type { AttachedClient, AttachedDataGatewayDeps } from '../../src/attached/gateway.ts';
@@ -79,7 +86,7 @@ beforeEach(() => {
   base = mkdtempSync(join(tmpdir(), 'aka-sightings-'));
 });
 afterEach(() => {
-  rmSync(base, { recursive: true, force: true });
+  removeTree(base);
 });
 
 function storeKey(key: SightingKey, opts: { issuedBy?: string } = {}): void {
@@ -164,6 +171,48 @@ describe('attached gateway: secrets leave only as sighting tokens', () => {
     expect(seen.local[0]?.content).toContain(value);
     expect(record.event.content).toContain(value);
     expect(seen.delivered).toBe(1);
+  });
+
+  it.each([
+    ['not tried again on a gateway whose store opened past a held lock', true],
+    ['tried again on any other gateway', false],
+  ])('a vault that did not open is %s', async (_name, openedWhileLocked) => {
+    const key = keyOf(5, 6);
+    storeKey(key);
+    const db = openLocalDatabase(dataDirOf(base));
+    let pointer: string;
+    try {
+      const minted = await new SecretVault({
+        repo: db.secretVault,
+        keys: new FileKeyProvider(keysDirOf(base)),
+        isConsented: () => true,
+      }).tokenize(
+        value,
+        { ruleId: 'secrets/github-pat', category: 'secret', maskedMatch: 'gh****' },
+        () => loadOrCreateFingerprintKey(dataDirOf(base)),
+      );
+      if (typeof minted !== 'string') throw new Error('expected a pointer');
+      pointer = minted;
+    } finally {
+      db.close();
+    }
+    const seen = emptySeen();
+    const gateway = build(seen, { local: { ...quietLocal(seen), openedWhileLocked } });
+    const releases: (() => void)[] = [];
+    try {
+      const lock = lockStore(join(dataDirOf(base), 'aka.db'), {
+        onCleanup: (release) => releases.push(release),
+      });
+      await gateway.recordCapture(capture(`one ${pointer}`));
+      lock.release();
+      await gateway.recordCapture(capture(`two ${pointer}`));
+    } finally {
+      for (const release of releases) release();
+    }
+    const sent = (JSON.parse(seen.bodies[1] ?? '{}') as IngestBatch).events[0];
+    expect(sent?.content).toBe(
+      `two ${openedWhileLocked ? FAIL_CLOSED_MARKER : expectedToken(key, value)}`,
+    );
   });
 
   it('encodes the scoped copy too', async () => {

@@ -152,8 +152,7 @@ export async function pullDetectionUpdate(id: string): Promise<void> {
 /**
  * Re-read the update state ("Check again" on the unknown provenance state).
  * In OSS, "checking" means RE-READING THE STORE — nothing more: the web-ui
- * bundles no rules and may not import the plugin SDK (boundary), so it cannot
- * source an inventory itself. Inventories are recorded by the binaries that
+ * records no inventory itself. Inventories are recorded by the binaries that
  * ship rules: a plugin hook (any Claude Code session), `aka init`,
  * `aka detections`, or `aka dashboard` on launch. If one of those ran since
  * the page rendered, the revalidated read picks its recording up.

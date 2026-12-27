@@ -18,6 +18,7 @@ import { dataDir, dbPath, hostFloorGaps, requiredHostVersion } from '@akasecurit
 import { MANAGED_PLUGIN_ADVICE } from '@akasecurity/schema';
 
 import { HOME_OPTION, homeBase } from '../lib/args.ts';
+import { hookTrustStep } from '../lib/hook-trust.ts';
 import type { Prompter } from '../lib/prompter.ts';
 import { terminalPrompter } from '../lib/prompter.ts';
 
@@ -230,6 +231,8 @@ async function installPlugin(argv: string[], deps: InstallDeps): Promise<void> {
         `  ↻ Restart ${agent.name} to load it.\n` +
         `  Run \`aka init\` to scaffold your local store (if you haven't already).\n`,
     );
+    // Last, because Codex can take seconds to answer.
+    process.stdout.write(await hookTrustStep(agent, 'install'));
     return;
   }
   // Asked once more after a failure, so the fallback recipe below, which opens

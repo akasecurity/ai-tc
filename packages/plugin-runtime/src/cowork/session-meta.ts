@@ -15,6 +15,9 @@ export interface CoworkSessionMeta {
   allowedDomains: string[];
 }
 
+/** The longest session title kept, in characters; a longer one is cut. */
+export const COWORK_TITLE_MAX = 200;
+
 type Json = Record<string, unknown>;
 
 const isRecord = (v: unknown): v is Json =>
@@ -24,6 +27,13 @@ const num = (v: unknown): number | undefined =>
   typeof v === 'number' && Number.isFinite(v) ? v : undefined;
 const strings = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+
+// `value` cut to `max` characters, counting a surrogate pair as one.
+function capped(value: string | undefined, max: number): string | undefined {
+  if (value === undefined || value.length <= max) return value;
+  const chars = Array.from(value);
+  return chars.length <= max ? value : chars.slice(0, max).join('');
+}
 
 function connectorsOf(v: unknown): CoworkSessionMeta['connectors'] {
   if (!Array.isArray(v)) return [];
@@ -63,7 +73,7 @@ export function readCoworkSessionMeta(path: string): CoworkSessionMeta | undefin
     cwd: str(raw.cwd),
     createdAt: num(raw.createdAt),
     lastActivityAt: num(raw.lastActivityAt),
-    title: str(raw.title),
+    title: capped(str(raw.title), COWORK_TITLE_MAX),
     model: str(raw.model),
   };
   for (const [key, value] of Object.entries(optional)) {

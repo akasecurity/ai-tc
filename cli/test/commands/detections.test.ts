@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import type * as Persistence from '@akasecurity/persistence';
-import { DB_FILENAME, openLocalDatabase } from '@akasecurity/persistence';
-import { dataDir } from '@akasecurity/plugin-sdk';
+import { DB_FILENAME, openLocalDatabase, readModPolicySnapshot } from '@akasecurity/persistence';
+import { bundledDetections, dataDir } from '@akasecurity/plugin-sdk';
 import type { DetectionListItem } from '@akasecurity/schema';
 import { BUILTIN_POLICIES, KNOWN_BUILTIN_IDS } from '@akasecurity/schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,9 +15,8 @@ import { renderDetectionsTable, runDetections } from '../../src/commands/detecti
 
 // The refusal itself is proven against a real contended store one layer down
 // (packages/persistence/test/repositories/rule-probe-cache.test.ts, via
-// lockStore). That helper does not cross the package wall, and what is left to
-// prove here is the CLI's three-way branch — so this forces the shape the
-// repository returns on a swallowed write instead of re-rolling the harness.
+// lockStore). What is left to prove here is the CLI's three-way branch, so this
+// forces the shape the repository returns on a swallowed write and locks nothing.
 const refuse = vi.hoisted(() => ({ clear: false }));
 vi.mock('@akasecurity/persistence', async (importOriginal) => {
   const actual = await importOriginal<typeof Persistence>();
@@ -304,5 +303,38 @@ describe('rules rejected from the installed snapshot', () => {
     expect(out).toContain('id: invalid_format');
     expect(out).not.toContain(PLANTED);
     expect(out).not.toContain('not a valid id');
+  });
+});
+
+describe('aka detections update and the mod policy snapshot', () => {
+  let home: string;
+
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), 'aka-cli-detections-mod-'));
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    removeTree(home);
+    process.exitCode = undefined;
+  });
+
+  it('keeps a regex rule whose pattern the update changed', async () => {
+    const pack = bundledDetections().find(({ packId }) => packId === 'secrets');
+    const rule = pack?.rules.find(({ matcher }) => matcher.type === 'regex');
+    if (pack === undefined || rule?.matcher.type !== 'regex') throw new Error('no regex rule');
+    const older = { ...rule, matcher: { ...rule.matcher, pattern: 'an-older-pattern' } };
+    const db = openLocalDatabase(dataDir(home));
+    try {
+      db.installedPacks.recordInventory([{ ...pack, version: '0.0.1', rules: [older] }]);
+    } finally {
+      db.close();
+    }
+
+    await runDetections(['update', `${pack.namespace}/${pack.packId}`, '--home', home]);
+
+    const written = readModPolicySnapshot(dataDir(home))?.rules?.find(({ id }) => id === rule.id);
+    expect(written?.matcher).toEqual(rule.matcher);
   });
 });

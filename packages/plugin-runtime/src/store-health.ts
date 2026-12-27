@@ -15,7 +15,11 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import type { SymlinkedStorePath } from '@akasecurity/persistence';
-import { StoreAheadOfBuildError, symlinkedStorePaths } from '@akasecurity/persistence';
+import {
+  LiveStoreRefusedError,
+  StoreAheadOfBuildError,
+  symlinkedStorePaths,
+} from '@akasecurity/persistence';
 import type { DataGateway, PluginConfig } from '@akasecurity/plugin-sdk';
 import { DATA_DIR_MODE, DATA_FILE_MODE } from '@akasecurity/plugin-sdk';
 
@@ -43,19 +47,24 @@ export type GatewayOpen =
 
 /**
  * Open the data gateway, fail-open: any store-open failure (corrupt aka.db,
- * bad permissions, a held lock, a store written by a NEWER AKA build) yields a
- * null gateway instead of a throw, so the caller can both keep the session
- * alive AND know that detection is off — a silent catch at the hook entry
- * can't tell those apart.
+ * bad permissions, a lock that keeps the rules from being read, a store
+ * written by a NEWER AKA build) yields a null gateway instead of a throw, so
+ * the caller can both keep the session alive AND know that detection is off —
+ * a silent catch at the hook entry can't tell those apart.
  *
  * The reason is carried out rather than swallowed, because it decides what the
  * user is told: see `storeDegradedMessage`. A bare catch made every cause read
  * as the same one, and the advice that generic message gives is wrong — and
  * destructive — for the newer-store case.
+ *
+ * The open sets `readWhileLocked`, so it is for one hook: past another
+ * connection's lock, the writes of this gateway hardly wait for as long as it is
+ * open. A process that runs more than one hook closes it after each, and a caller
+ * that keeps a gateway longer calls `resolveDataGateway` without the flag.
  */
 export function openGateway(config: PluginConfig): GatewayOpen {
   try {
-    return { gateway: resolveDataGateway(config) };
+    return { gateway: resolveDataGateway(config, { readWhileLocked: true }) };
   } catch (error) {
     return { gateway: null, error };
   }
@@ -108,6 +117,15 @@ export function claimStoreDegradedWarning(
   sessionId: string | undefined,
   error: unknown,
 ): boolean {
+  // A development build pointed at the live store: say so on stderr only, so
+  // the hook's stdout stays empty, and leave the session claim unspent. The
+  // claim is a marker file written in the refused data directory or its
+  // parent, so spending it would write into the live home this build refuses;
+  // the line repeats on each hook event instead.
+  if (error instanceof LiveStoreRefusedError) {
+    process.stderr.write(`aka: ${error.message}\n`);
+    return false;
+  }
   if (!(error instanceof StoreAheadOfBuildError) && storeOpenCause(error)?.lock !== undefined) {
     return true;
   }

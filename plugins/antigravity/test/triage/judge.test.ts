@@ -19,12 +19,18 @@ import { describe, expect, it } from 'vitest';
 import type { JudgeDeps } from '../../src/triage/judge.ts';
 import {
   cleanupConversation,
+  cleanupNotice,
   judgeEnv,
   parseVerdict,
-  runJudge,
+  runJudge as runJudgeWithWarnings,
   toJudgePayload,
 } from '../../src/triage/judge.ts';
 import { errorFrom, expectNoEchoOf } from '../helpers/no-echo.ts';
+
+// Most cases fake a run that saves no conversation, which the judge reports. The
+// report goes nowhere unless a case passes its own `warn`.
+const runJudge: typeof runJudgeWithWarnings = (hits, deps) =>
+  runJudgeWithWarnings(hits, { warn: () => undefined, ...deps });
 
 const VERDICT_FENCE = [
   '```json',
@@ -691,16 +697,37 @@ describe('runJudge', () => {
       seedConversation(home, 'conv-pre-existing');
       let created = '';
       runJudge([hit], {
-        // No conversation_id anywhere in the stream, and the run creates its
-        // conversation as a real `agy` would — attribution falls back to the diff.
-        spawn: () => {
+        // No conversation_id anywhere in the stream, and the run stores its
+        // prompt as a real `agy` would — attribution falls back to the marker.
+        spawn: (_argv, _env, stdin) => {
           created = seedConversation(home, 'conv-new');
+          writeFileSync(join(created, 'transcript.jsonl'), stdin);
           return streamJsonWithoutId(VERDICT_FENCE);
         },
         loadRubric: () => 'RUBRIC',
         home,
       });
       expect(existsSync(created)).toBe(false);
+    });
+
+    it('leaves a new conversation with the run marker alone when the reported one is stored', () => {
+      const home = tempHome();
+      let reported = '';
+      let other = '';
+      runJudge([hit], {
+        // Both hold the run's prompt, so only the reported id tells them apart.
+        spawn: (_argv, _env, stdin) => {
+          reported = seedConversation(home, 'conv-judge');
+          writeFileSync(join(reported, 'transcript.jsonl'), stdin);
+          other = seedConversation(home, 'conv-other');
+          writeFileSync(join(other, 'transcript.jsonl'), stdin);
+          return streamJson(VERDICT_FENCE);
+        },
+        loadRubric: () => 'RUBRIC',
+        home,
+      });
+      expect(existsSync(reported)).toBe(false);
+      expect(existsSync(other)).toBe(true);
     });
 
     it('leaves an AMBIGUOUS new conversation alone rather than risk deleting the user’s', () => {
@@ -893,10 +920,10 @@ describe('runJudge', () => {
       expect(existsSync(home)).toBe(true);
     });
 
-    it('rejects an unusable id at the delete site too, and still tries the diff', () => {
+    it('rejects an unusable id at the delete site too, and still looks for the marker', () => {
       // Q1, second site. `cleanupConversation` is exported, so its id argument is
       // a caller's to choose. Rejecting there DROPS the id rather than returning,
-      // so the diff still runs — which is what makes this guard observably
+      // so the marker search still runs — which is what makes this guard observably
       // different from the adoption one and keeps each testable on its own.
       const home = tempHome();
       const precious = join(home, '.gemini', 'precious.json');
@@ -904,11 +931,17 @@ describe('runJudge', () => {
       writeFileSync(precious, 'CREDS');
       const appeared = seedConversation(home, 'conv-new');
 
-      cleanupConversation('../../..', new Set(), home);
+      writeFileSync(join(appeared, 'transcript.jsonl'), 'run-marker');
+
+      cleanupConversation('../../..', new Set(), home, 'run-marker');
 
       expect(existsSync(precious)).toBe(true);
-      // ...and the diff attributed the one conversation that did appear.
+      // ...and the marker attributed the conversation that holds it.
       expect(existsSync(appeared)).toBe(false);
+    });
+
+    it('names the conversation in the line about one it could not delete', () => {
+      expect(cleanupNotice('left', 'conv-1')).toContain('the conversation conv-1 of its');
     });
 
     it('adopts the id of the result event that supplied the verdict', () => {
@@ -1033,17 +1066,20 @@ describe('runJudge', () => {
     chmodSync(probeLocked, 0o700);
     rmSync(scratch, { recursive: true, force: true });
 
-    // A brain root the judge cannot unlink from: the conversation subdir
-    // survives the cleanup, so rmSync throws a real EACCES from a real syscall.
+    // The run saves its prompt in a conversation folder that nothing can be
+    // unlinked from, so rmSync throws a real EACCES from a real syscall. The
+    // folder appears during the run and holds the prompt, because with no
+    // reported id cleanup takes only a new conversation that has the run marker.
     const home = tempHome();
-    seedConversation(home, 'conv-judge');
-    const brain = join(home, '.gemini', 'antigravity', 'brain');
-    const conversation = join(brain, 'conv-judge');
-    chmodSync(brain, 0o500);
-
+    const warnings: string[] = [];
+    let conversation = '';
     const threw = errorFrom(() =>
       runJudge([hit], {
-        spawn: () => {
+        warn: (message) => warnings.push(message),
+        spawn: (_argv, _env, stdin) => {
+          conversation = seedConversation(home, 'conv-judge');
+          writeFileSync(join(conversation, 'transcript.jsonl'), stdin);
+          chmodSync(conversation, 0o500);
           throw Object.assign(new Error(`Command failed: agy ... ${hit.rawMatch}`), {
             status: 7,
           });
@@ -1059,11 +1095,15 @@ describe('runJudge', () => {
       expect(threw).toBeDefined();
       expect(threw?.message).toBe('agy judge subprocess failed (exit 7)');
       expectNoEchoOf(threw?.message, hit.rawMatch);
-      // The positive control: the conversation survived, so the cleanup really
+      // The positive control: the transcript survived, so the cleanup really
       // did fail rather than this passing against a removal that quietly worked.
-      expect(existsSync(conversation)).toBe(true);
+      expect(readFileSync(join(conversation, 'transcript.jsonl'), 'utf8')).toContain(hit.rawMatch);
+      // ...and the user is told, without the value that is still in there.
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain('AKA could not delete the conversation');
+      expectNoEchoOf(warnings[0], hit.rawMatch);
     } finally {
-      chmodSync(brain, 0o700);
+      chmodSync(conversation, 0o700);
       rmSync(home, { recursive: true, force: true });
     }
   });

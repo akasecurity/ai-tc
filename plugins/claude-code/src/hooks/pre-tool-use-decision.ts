@@ -4,8 +4,14 @@
 // on import and must NEVER be imported by tests (same split as
 // exception-guidance.ts).
 import type { BlockedDetectionRef, CaptureResult } from '@akasecurity/plugin-sdk';
+import { LARGE_INPUT_THRESHOLD_CHARS } from '@akasecurity/plugin-sdk';
 
-import { blockMessage, exceptionPointer, tooLargeToScanMessage } from '../exception-guidance.ts';
+import {
+  blockMessage,
+  exceptionPointer,
+  outOfTimeMessage,
+  tooLargeToScanMessage,
+} from '../exception-guidance.ts';
 import type { RealizedRewrite } from '../protocol/notes.ts';
 import { replaceAtPath } from './paths.ts';
 import type { ScannableField } from './pre-tool-use-fields.ts';
@@ -82,12 +88,25 @@ function pointerCategory(token: string): string {
   return match?.[1] ?? 'secret';
 }
 
+// Why a call with unscanned texts is refused: for its size when its texts together
+// reach the length at which a single one counts as large, else for the time.
+function unscannedMessage(subject: string, chars: number): string {
+  return chars >= LARGE_INPUT_THRESHOLD_CHARS
+    ? tooLargeToScanMessage(subject)
+    : outOfTimeMessage(subject);
+}
+
 export async function decidePreToolUse(
   toolName: string,
   toolInput: Record<string, unknown>,
   scanned: readonly ScannedField[],
   tokenizeField?: FieldTokenizer,
   ruleNotes?: ReadonlyMap<string, string>,
+  /**
+   * Given when the scan deadline left some fields unscanned: the length of all the
+   * scannable texts of the call together.
+   */
+  unscanned?: { chars: number },
 ): Promise<PreToolUseDecision | null> {
   // Rules grouped by the *field's* worst action — every rule flagged in a
   // blocked/redacted/warned field, not necessarily the single rule that drove
@@ -124,6 +143,13 @@ export async function decidePreToolUse(
       realized: null,
     };
   }
+
+  // Known before the loop: a blocked field or an unscanned one refuses the whole
+  // call. No rewrite of it is ever sent, so none is made. Tokenizing would cost a
+  // vault write for each value it keeps, and leave pointers to a call that never ran.
+  const refused =
+    unscanned !== undefined ||
+    scanned.some(({ result }) => result.action === 'block' && result.findings.length > 0);
 
   for (const { spec, text, result } of scanned) {
     // NEVER rewrite text that executes: rewriting silently changes semantics,
@@ -165,7 +191,7 @@ export async function decidePreToolUse(
       escalatedUnredactable = true;
       for (const finding of result.findings) blockedRules.add(finding.ruleId);
       if (result.blockedReferences) blockedReferences.push(...result.blockedReferences);
-    } else if (action === 'redact') {
+    } else if (action === 'redact' && !refused) {
       // The rewrite covers exactly the ENFORCED spans — warn-level findings in
       // the same field stay in place, matching what the policy decided.
       //
@@ -241,6 +267,21 @@ export async function decidePreToolUse(
                 .filter((n) => n !== undefined)
                 .join(' ') || undefined,
           }),
+        },
+      },
+      realized: null,
+    };
+  }
+
+  // After the findings, which say more, and before anything that lets the call
+  // run: part of it was never looked at.
+  if (unscanned !== undefined) {
+    return {
+      output: {
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse',
+          permissionDecision: 'deny',
+          permissionDecisionReason: unscannedMessage(`${toolName} call`, unscanned.chars),
         },
       },
       realized: null,

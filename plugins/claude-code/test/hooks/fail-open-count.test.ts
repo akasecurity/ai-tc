@@ -107,11 +107,11 @@ describe('every hook entry counts its fail-open exit', () => {
     expect(new Set(entries)).toEqual(new Set(entryShapedFiles()));
   });
 
-  it.each(entries)('%s calls countFailOpen() inside its top-level catch', (name) => {
+  it.each(entries)('%s calls countFailOpen inside its top-level catch', (name) => {
     const source = readFileSync(join(HOOKS_DIR, `${name}.ts`), 'utf8');
     const guard = FAIL_OPEN_GUARD.exec(source);
     expect(guard, `${name}.ts must end in the try { await main() } catch guard`).not.toBeNull();
-    expect(guard?.[1]).toMatch(/\bcountFailOpen\(\);/);
+    expect(guard?.[1]).toContain(`countFailOpen('${name}-threw');`);
   });
 });
 
@@ -134,6 +134,7 @@ describe('every hook entry counts its fail-open exit when main() throws', () => 
   it.each(entries)('%s counts one exit and still exits 0', async (name) => {
     await import(`../../src/hooks/${name}.ts`);
     expect(failOpen.count).toHaveBeenCalledTimes(1);
+    expect(failOpen.count).toHaveBeenCalledWith(`${name}-threw`);
     expect(exit).toHaveBeenCalledWith(0);
   });
 });
@@ -184,5 +185,6 @@ describe('a session check that faults', () => {
     ).toEqual([PERSONAL_KEY]);
     expect(dev.sent.captures).toEqual([]);
     expect(failOpen.count).toHaveBeenCalledTimes(1);
+    expect(failOpen.count).toHaveBeenCalledWith('account-check');
   });
 });

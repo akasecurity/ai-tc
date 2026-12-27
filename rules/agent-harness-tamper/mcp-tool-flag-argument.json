@@ -1,0 +1,19 @@
+{
+  "specVersion": 1,
+  "id": "agent-harness-tamper/mcp-tool-flag-argument",
+  "name": "Gemini MCP tool called with a model argument that is a command-line option",
+  "category": "custom",
+  "severity": "high",
+  "matcher": {
+    "type": "regex",
+    "pattern": "^aka-tool-arg: mcp gemini; field model; value-starts-with-dash; tool [\\w./:@-]{1,120}$",
+    "flags": ""
+  },
+  "examples": [
+    "aka-tool-arg: mcp gemini; field model; value-starts-with-dash; tool ask-gemini",
+    "aka-tool-arg: mcp gemini; field model; value-starts-with-dash; tool brainstorm"
+  ],
+  "appliesTo": {
+    "eventKinds": ["tool_use"]
+  }
+}

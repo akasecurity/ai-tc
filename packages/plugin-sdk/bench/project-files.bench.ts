@@ -2,10 +2,9 @@
  * What the SessionStart project walk costs, by tree shape.
  *
  * `resolveProjectFiles()` is a full recursive SYNCHRONOUS walk that runs inside
- * the hosts' 10 s hook timeout, and the consequence of blowing it differs per
- * host: Claude Code and Codex read a killed hook as "no opinion" and lose the
- * inventory, while Antigravity reads it as a DENY — and it runs this pass from
- * `PreInvocation`, so a walk that outruns the host blocks the user's tool call.
+ * the hosts' 10 s hook timeout. The hosts read a killed hook as "no opinion", so
+ * blowing it loses the inventory after the user has waited it out. Antigravity
+ * runs this pass from `PreInvocation`, with the same outcome.
  * A synchronous body never yields, so no watchdog can preempt it. That is why
  * this file measures shapes an attacker chooses rather than only the ones a
  * colleague commits.

@@ -119,6 +119,10 @@ export function CardSkeleton({ className }: { className?: string }) {
  * relayout rather than a slide. The width is then applied only from `lg` up, so
  * the stacked column stretches full width below the breakpoint.
  *
+ * `stacksBelowNarrow` does the same below 820px for Activity, whose root is
+ * `flex-col … min-[820px]:flex-row`, with a fixed-height list stacked above the
+ * pane.
+ *
  * It carries no top margin: every client root above one of these starts flush,
  * and the gap over a master/detail comes from the strip's own `mb-3`.
  */
@@ -133,32 +137,53 @@ const LG_LIST_WIDTH: Record<ListWidth, string> = {
   'w-88': 'lg:w-88',
 };
 
+const NARROW_LIST_WIDTH: Record<ListWidth, string> = {
+  'w-60': 'min-[820px]:w-60',
+  'w-80': 'min-[820px]:w-80',
+  'w-85': 'min-[820px]:w-85',
+  'w-88': 'min-[820px]:w-88',
+};
+
 export function MasterDetailSkeleton({
   listWidth = 'w-85',
   stacksBelowLg = false,
+  stacksBelowNarrow = false,
 }: {
   listWidth?: ListWidth;
   stacksBelowLg?: boolean;
+  stacksBelowNarrow?: boolean;
 }) {
   return (
     <div
       className={cn(
         'flex flex-1 gap-4',
         // Mirrors PoliciesClient's own `min-h-128 … lg:min-h-0` cap.
-        stacksBelowLg ? 'min-h-128 flex-col lg:min-h-0 lg:flex-row' : 'min-h-0',
+        stacksBelowLg
+          ? 'min-h-128 flex-col lg:min-h-0 lg:flex-row'
+          : stacksBelowNarrow
+            ? 'flex-none flex-col min-[820px]:min-h-0 min-[820px]:flex-1 min-[820px]:flex-row'
+            : 'min-h-0',
       )}
     >
       <div
         className={cn(
           'flex shrink-0 flex-col gap-2 rounded-lg border border-border p-3',
-          stacksBelowLg ? LG_LIST_WIDTH[listWidth] : listWidth,
+          stacksBelowLg && LG_LIST_WIDTH[listWidth],
+          stacksBelowNarrow &&
+            cn('h-96 overflow-hidden min-[820px]:h-auto', NARROW_LIST_WIDTH[listWidth]),
+          !stacksBelowLg && !stacksBelowNarrow && listWidth,
         )}
       >
         {Array.from({ length: 8 }, (_, i) => (
           <Skeleton key={i} className="h-14" />
         ))}
       </div>
-      <div className="min-h-0 flex-1 rounded-lg border border-border p-4">
+      <div
+        className={cn(
+          'min-h-0 flex-1 rounded-lg border border-border p-4',
+          stacksBelowNarrow && 'min-h-192 min-[820px]:min-h-0',
+        )}
+      >
         <Skeleton className="h-8 w-64" />
         <div className="mt-4 grid grid-cols-2 gap-3">
           {Array.from({ length: 6 }, (_, i) => (

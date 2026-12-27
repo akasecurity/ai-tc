@@ -5,11 +5,8 @@ import {
 } from '@akasecurity/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 
-import {
-  callScanBudgetSpent,
-  HOOK_SCAN_DEADLINE_MS,
-  largeInputBound,
-} from '../../src/hooks/large-input.ts';
+import { HOOK_SCAN_DEADLINE_MS, largeInputBound } from '../../src/hooks/large-input.ts';
+import { toolCallScanDeadline } from '../../src/hooks/pre-tool-use-run.ts';
 import { RESPONSE_SCAN_DEADLINE_MS } from '../../src/hooks/scan-response.ts';
 
 describe('largeInputBound', () => {
@@ -44,12 +41,14 @@ describe('largeInputBound', () => {
   });
 });
 
-describe('callScanBudgetSpent', () => {
+describe('toolCallScanDeadline', () => {
   it('counts from the call start, so a long-lived server still scans', () => {
-    const serverUptime = 10 * 60_000;
-    expect(callScanBudgetSpent(serverUptime, () => serverUptime + 5)).toBe(false);
-    expect(callScanBudgetSpent(serverUptime, () => serverUptime + HOOK_SCAN_DEADLINE_MS + 1)).toBe(
-      true,
-    );
+    let clock = 10 * 60_000;
+    const deadline = toolCallScanDeadline(() => clock);
+    const bound = largeInputBound(deadline.at, deadline.now);
+    clock += 5;
+    expect(bound.remainingMs?.()).toBe(HOOK_SCAN_DEADLINE_MS - 5);
+    clock += HOOK_SCAN_DEADLINE_MS;
+    expect(bound.remainingMs?.()).toBe(-5);
   });
 });

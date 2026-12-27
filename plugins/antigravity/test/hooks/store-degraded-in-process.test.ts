@@ -26,8 +26,9 @@
  * This host has no message channel on PreToolUse, so the once-per-session
  * notice goes to STDERR (`process.stderr.write` inside `main()`), while stdout
  * carries the fail-open allow payload `runHookFailOpen` guarantees. Both are
- * asserted: the warning because it is the point, the allow because on a host
- * that fails closed, silence would deny every tool call for the session.
+ * asserted: the warning because it is the point, the allow because
+ * this adapter always prints its answer, so that it does not depend on how a
+ * version of the host reads silence.
  */
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -196,7 +197,7 @@ describe('the store-open branch, driven through the hook entry', () => {
       // The remedy is updating AKA. Advice to move the store aside is data loss
       // here: the corpus is intact and an up-to-date build reads it fine.
       expect(notice).not.toMatch(/aside/i);
-      // Fail-open, with the allow payload the fail-closed host requires —
+      // Fail-open, with an explicit allow payload —
       // asserting on it is the positive control for the stderr write being a
       // side channel and not the whole output.
       const payload = onlyWrite(stdoutWrites);

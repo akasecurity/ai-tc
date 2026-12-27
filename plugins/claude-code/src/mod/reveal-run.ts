@@ -102,7 +102,7 @@ export async function runModReveal(stdin: string): Promise<HelperRun> {
     }
     return { code: 0, stdout: `${JSON.stringify({ v: 1, mode, items: answered })}\n` };
   } catch {
-    countFailOpen();
+    countFailOpen('mod-helper-threw');
     return { code: 1, stdout: '' };
   }
 }

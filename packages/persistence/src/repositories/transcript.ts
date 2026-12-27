@@ -1,6 +1,7 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 
 import type {
+  PromptOrigin,
   SourceTool as SourceToolType,
   TranscriptAssembleOptions,
   TranscriptPage,
@@ -12,7 +13,9 @@ import type {
 import {
   ActionTaken,
   assembleTranscript,
+  CaptureOrigin,
   EventKind,
+  promptOrigin,
   Severity,
   SourceTool,
   TOOL_TO_HARNESS,
@@ -36,6 +39,19 @@ const CAPTURE_TYPES: ReadonlySet<string> = new Set(EventKind.options);
 
 // Rows whose text is in their attributes alone.
 const RECORD_TYPES: ReadonlySet<string> = new Set(['git_commit', 'model_refusal']);
+
+// The attributes a step shows as text.
+const SHOWN_ATTRIBUTES: readonly string[] = [
+  'tool_name',
+  'tool',
+  'file_path',
+  'detail',
+  'target',
+  'commit',
+  'kind',
+  'model',
+  'refusal_seam',
+];
 
 const sqlList = (values: readonly string[]): string =>
   values.map((value) => `'${value}'`).join(', ');
@@ -263,9 +279,45 @@ function toRow(stored: StoredRow): TranscriptRow {
 }
 
 function maskRow(row: TranscriptRow, mask: TranscriptMask): TranscriptRow {
-  return row.content === null || row.content === '' || row.expired
-    ? row
-    : { ...row, content: mask(row.content) };
+  const attributes = { ...row.attributes };
+  for (const name of SHOWN_ATTRIBUTES) {
+    const value = attributes[name];
+    if (typeof value === 'string' && value.trim() !== '') attributes[name] = mask(value);
+  }
+  const { content } = row;
+  return content === null || content === '' || row.expired
+    ? { ...row, attributes }
+    : { ...row, attributes, content: mask(content) };
+}
+
+// A prompt with no captured origin keeps the kind read from its stored text. Its
+// parts are those of the masked text when that reads the same way, else the
+// masked text is one part.
+function shownPrompt(
+  row: TranscriptRow,
+  masked: TranscriptRow,
+  sourceTool: SourceToolType | null,
+): PromptOrigin | undefined {
+  if (row.eventType !== 'prompt' || row.expired || !row.content || masked.content === null) {
+    return undefined;
+  }
+  if (CaptureOrigin.safeParse(row.attributes.origin).success) return undefined;
+  const stored = promptOrigin(row.content, sourceTool);
+  const shown = promptOrigin(masked.content, sourceTool);
+  const agrees =
+    shown.origin === stored.origin &&
+    (shown.contextText === null) === (stored.contextText === null);
+  return agrees ? shown : { origin: stored.origin, contextText: null, typedText: masked.content };
+}
+
+function showRow(
+  row: TranscriptRow,
+  mask: TranscriptMask,
+  sourceTool: SourceToolType | null,
+): TranscriptRow {
+  const masked = maskRow(row, mask);
+  const prompt = shownPrompt(row, masked, sourceTool);
+  return prompt === undefined ? masked : { ...masked, prompt };
 }
 
 interface StoredSession {
@@ -351,6 +403,18 @@ function shownTexts(row: TranscriptRow): (string | null)[] {
   return [body === '' && textOf(row, 'scan_incomplete') !== null ? null : body];
 }
 
+// The texts of a row in the order of its parts' `textIndex`, a prompt split as
+// its page shows it.
+function partTexts(row: TranscriptRow): (string | null)[] {
+  const { prompt } = row;
+  if (prompt?.origin === 'user' && prompt.contextText !== null) {
+    return [prompt.contextText, prompt.typedText];
+  }
+  return shownTexts(row);
+}
+
+type EventText = { text: string | null; absence: TranscriptPart['absence'] } | null;
+
 export class SqliteTranscriptRepository implements TranscriptReadPort {
   constructor(private readonly db: DatabaseSync) {}
 
@@ -378,7 +442,7 @@ export class SqliteTranscriptRepository implements TranscriptReadPort {
     });
     const cut = cutPage(rows, opts, limit);
 
-    const shown = cut.rows.map((row) => maskRow(row, mask));
+    const shown = cut.rows.map((row) => showRow(row, mask, opts.sourceTool));
     this.attachFindings(shown);
     const turns = assembleTranscript(shown, opts);
     const last = turns.length - 1;
@@ -398,7 +462,8 @@ export class SqliteTranscriptRepository implements TranscriptReadPort {
     sessionId: string,
     eventId: string,
     mask: TranscriptMask,
-  ): Promise<{ text: string | null; absence: TranscriptPart['absence'] } | null> {
+    textIndex?: number,
+  ): Promise<EventText> {
     const stored = getRow<StoredRow>(
       this.db.prepare(
         `SELECT ${ROW_COLUMNS}
@@ -410,6 +475,9 @@ export class SqliteTranscriptRepository implements TranscriptReadPort {
       { event: eventId, session: sessionId },
     );
     if (stored === undefined) return Promise.resolve(null);
+    if (textIndex !== undefined) {
+      return Promise.resolve(this.partText(sessionId, stored, mask, textIndex));
+    }
     const row = maskRow(toRow(stored), mask);
     const texts = shownTexts(row);
     // The text asked for is the one that was cut, when one was.
@@ -422,6 +490,22 @@ export class SqliteTranscriptRepository implements TranscriptReadPort {
     return Promise.resolve(
       text === null ? { text, absence: 'not_recorded' } : { text, absence: null },
     );
+  }
+
+  private partText(
+    sessionId: string,
+    stored: StoredRow,
+    mask: TranscriptMask,
+    textIndex: number,
+  ): EventText {
+    const root = getRow<StoredSession>(this.db.prepare(SESSION_SQL), { session: sessionId });
+    const row = showRow(toRow(stored), mask, root === undefined ? null : sourceToolOf(root));
+    const texts = partTexts(row);
+    if (textIndex < 0 || textIndex >= texts.length) return null;
+    const text = texts[textIndex] ?? null;
+    if (text !== null) return { text, absence: null };
+    const bodyExpired = textIndex === 0 && row.expired && !RECORD_TYPES.has(row.eventType);
+    return { text: null, absence: bodyExpired ? 'expired' : 'not_recorded' };
   }
 
   // The prompt that opens one turn more than the page holds, where its window

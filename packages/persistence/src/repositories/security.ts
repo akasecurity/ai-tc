@@ -101,8 +101,8 @@ const ENFORCEMENT_KINDS: readonly EnforcementActionKind[] = ['blocked', 'redacte
 // range, not a measured per-window metric), following the shared contract so
 // read surfaces render identically. Order is the dashboard display order.
 // Codex: prompts, assistant responses, Bash command text, `apply_patch` file
-// writes, and the output of Bash, the web tool and MCP tools are scanned. Web
-// and MCP tool INPUTS are not, and a Codex release that fires hooks for Bash
+// writes, MCP tool arguments, and the output of Bash, the web tool and MCP tools
+// are scanned. Web tool INPUTS are not, and a Codex release that fires hooks for Bash
 // alone leaves file-write content unscanned (see
 // plugins/codex/skills/setup/SKILL.md).
 // Antigravity's hook contract has no prompt-bearing event

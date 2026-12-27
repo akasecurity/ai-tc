@@ -13,6 +13,7 @@
 // of the entity row shapes — the dashboards read these.
 import type {
   ActivitySession,
+  ActivitySessionSparkline,
   AssetDetail,
   DayActivity,
   DetectionDetail,
@@ -354,9 +355,12 @@ export interface ActivityReadPort {
   // The harnesses that actually have sessions (optionally within `fromMs`), so
   // the filter only offers present harnesses rather than the whole enum.
   harnessFacets(fromMs?: number): Promise<Harness[]>;
+  // At most ACTIVITY_SPARKLINE_MAX_SESSIONS distinct ids. A session with no events, or an
+  // unknown id, is absent. Every event of a session is counted, bookkeeping events included.
+  sessionActivity(sessionIds: readonly string[]): Promise<Record<string, ActivitySessionSparkline>>;
 }
 
-/** Returns a stored body with the values that must not be shown masked. */
+/** Returns a stored text with the values that must not be shown masked. */
 export type TranscriptMask = (text: string) => string;
 
 /**
@@ -372,9 +376,9 @@ export type TranscriptMask = (text: string) => string;
  * read twice or not at all. A finished session is read whole.
  *
  * Stored text is redacted only where enforcement reached, so both reads take
- * the caller's `mask` and pass it every stored body they return. A body is
- * masked whole, before it is cut, because a value split by the cut would match
- * no rule. A caller that shows the text to anyone passes a real masker.
+ * the caller's `mask` and pass it every stored body and every attribute text
+ * they return. A text is masked whole, before it is cut. A caller that shows
+ * the text to anyone passes a real masker.
  */
 export interface TranscriptReadPort {
   getTranscript(
@@ -382,10 +386,15 @@ export interface TranscriptReadPort {
     q: { cursor?: string | undefined; limit?: number | undefined },
     mask: TranscriptMask,
   ): Promise<TranscriptPage | null>;
-  /** One row's whole text, masked, or null when the session has no such row. */
+  /**
+   * One row's whole text, masked, or null when the session has no such row. With
+   * `textIndex`, the text of the part with that index, and null when the row
+   * shows no such text.
+   */
   getEventText(
     sessionId: string,
     eventId: string,
     mask: TranscriptMask,
+    textIndex?: number,
   ): Promise<{ text: string | null; absence: TranscriptPart['absence'] } | null>;
 }

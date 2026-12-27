@@ -57,7 +57,17 @@ export interface ProbeJob {
   rule: Rule;
 }
 
-export type ScanWorkerJob = ScanJob | ProbeJob;
+/**
+ * Scan one text for masking with the whole ruleset: every span the engine
+ * would report anywhere in it, vault pointers excluded (see `scanForMasking`).
+ */
+export interface MaskScanJob {
+  kind: 'mask';
+  id: number;
+  text: string;
+}
+
+export type ScanWorkerJob = ScanJob | ProbeJob | MaskScanJob;
 
 export type ScanWorkerMessage =
   // Posted once, as soon as the worker's module has loaded and it can accept a
@@ -67,6 +77,8 @@ export type ScanWorkerMessage =
   // once the attributable stage is over. Only an attributing scan posts these.
   | { kind: 'progress'; index: number }
   | { kind: 'result'; id: number; findings: MatchResult[] }
+  // A mask job's answer: every span to redact, and the whole findings among them.
+  | { kind: 'masked'; id: number; redactions: MatchResult[]; findings: MatchResult[] }
   // The pre-flight's three-way verdict, NOT a boolean. `safe` and
   // `over-budget` are both decisions about the rule; `uncorroborated` is a
   // decision about the machine, and the parent must not cache it. A boolean

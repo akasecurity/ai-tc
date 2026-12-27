@@ -70,6 +70,13 @@ export function tooLargeToScanMessage(subject: string): string {
   return `This ${subject} is too large for AKA to scan within the time limit, so it was blocked. Shorten it or send it in smaller parts.`;
 }
 
+// The refusal for a call whose texts are not large, but for which the time ran
+// out before all of them were scanned. Another run helps when the hook started
+// late. Smaller parts help when a rule is slow on every run.
+export function outOfTimeMessage(subject: string): string {
+  return `AKA did not finish scanning this ${subject} in time, so it was blocked. Running it again may work; if it does not, send it in smaller parts.`;
+}
+
 // One trailing sentence for the redact/warn systemMessage branches: redacted
 // values land in the same ledger as blocked ones, so the same approve flow
 // applies. Empty when nothing was ledgered — the message is only extended when

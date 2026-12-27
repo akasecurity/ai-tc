@@ -22,11 +22,18 @@ import {
   createPluginRuntime,
   LARGE_INPUT_THRESHOLD_CHARS,
   loadConfig,
+  ruleProbeKey,
 } from '@akasecurity/plugin-sdk';
 import type { BuiltinPolicyId } from '@akasecurity/schema';
 import { SOURCE_TOOL } from '@akasecurity/schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  CUSTOM_PACK,
+  CUSTOM_VALUE,
+  trustCustomRule,
+} from '../../../../test/helpers/custom-pack.ts';
+import { ISSUED_TWILIO_SID } from '../../../../test/helpers/issued-secret.ts';
 import { removeTrees } from '../../../../test/helpers/remove-tree.ts';
 import {
   unscannedPastWalkLimitsMessage,
@@ -322,13 +329,13 @@ describe.each(DIALECTS)('runPostToolUse counts a partial scan on the $kind diale
   async function count(
     payload: Record<string, unknown>,
     options: { scanWorkerUrl?: URL } = {},
-  ): Promise<number> {
-    let calls = 0;
+  ): Promise<string[]> {
+    const calls: string[] = [];
     await runPostToolUse(d.event, JSON.stringify(payload), {
       akaHome,
       ...options,
-      countFailOpen: () => {
-        calls += 1;
+      countFailOpen: (reason) => {
+        calls.push(reason);
       },
     });
     return calls;
@@ -336,15 +343,15 @@ describe.each(DIALECTS)('runPostToolUse counts a partial scan on the $kind diale
 
   it('counts nothing for a result scanned in full, finding or not', async () => {
     seedPolicy('warn');
-    expect(await count(d.payload(`TWILIO=${FIXTURE.example}`, cwd))).toBe(0);
-    expect(await count(d.payload('nothing sensitive here', cwd))).toBe(0);
+    expect(await count(d.payload(`TWILIO=${FIXTURE.example}`, cwd))).toEqual([]);
+    expect(await count(d.payload('nothing sensitive here', cwd))).toEqual([]);
     // Positive control: both results really were scanned and recorded.
     expect(findingRows().map((r) => r.rule_id)).toEqual([RULE_ID]);
   });
 
   it('counts one when the walk bounds cut text out of the result', async () => {
     seedPolicy('warn');
-    expect(await count(truncatedPayload())).toBe(1);
+    expect(await count(truncatedPayload())).toEqual(['response-unscanned']);
   });
 
   it('counts one when a field is too large to scan in time', async () => {
@@ -353,7 +360,9 @@ describe.each(DIALECTS)('runPostToolUse counts a partial scan on the $kind diale
       Math.ceil(LARGE_INPUT_THRESHOLD_CHARS / 27),
     );
     const absent = pathToFileURL(join(root, 'no-worker-here', 'scan-worker.js'));
-    expect(await count(d.payload(filler, cwd), { scanWorkerUrl: absent })).toBe(1);
+    expect(await count(d.payload(filler, cwd), { scanWorkerUrl: absent })).toEqual([
+      'response-unscanned',
+    ]);
     // Positive control: the field really was refused rather than scanned.
     const attrs = JSON.parse(String(responseRows()[0]?.attributes)) as Record<string, unknown>;
     expect(['unavailable', 'timeout']).toContain(attrs.scan_incomplete);
@@ -521,5 +530,65 @@ describe('runPostToolUse declines without opening the store', () => {
       await runPostToolUse('postToolUse', cli({ textResultForLlm: 'hello' }), { akaHome }),
     ).toBeUndefined();
     expect(existsSync(join(akaHome, 'data', 'aka.db'))).toBe(true);
+  });
+});
+
+describe.each(DIALECTS)('runPostToolUse without the scan worker on the $kind dialect', (d) => {
+  it('counts a call that ran without a custom rule, once', async () => {
+    const db = openLocalDatabase(join(akaHome, 'data'));
+    try {
+      db.installedPacks.recordInventory([...bundledDetections(), CUSTOM_PACK]);
+      db.installedPacks.setPolicy(CUSTOM_PACK.namespace, CUSTOM_PACK.packId, 'warn');
+    } finally {
+      db.close();
+    }
+    const counted: string[] = [];
+    const drive = (scanWorkerUrl?: URL) =>
+      runPostToolUse(d.event, JSON.stringify(d.payload(`value ${CUSTOM_VALUE}`, cwd)), {
+        akaHome,
+        ...(scanWorkerUrl === undefined ? {} : { scanWorkerUrl }),
+        countFailOpen: (reason) => {
+          counted.push(reason);
+        },
+      });
+    await drive(pathToFileURL(join(root, 'no-worker-here', 'scan-worker.js')));
+    expect(findingRows().map((r) => r.rule_id)).toEqual([]);
+    expect(counted).toEqual(['rules-skipped']);
+
+    // The control: with its worker the rule finds the value, and nothing is counted.
+    const vetted = openLocalDatabase(join(akaHome, 'data'));
+    try {
+      trustCustomRule(vetted, ruleProbeKey);
+    } finally {
+      vetted.close();
+    }
+    await drive();
+    expect(findingRows().map((r) => r.rule_id)).toEqual([CUSTOM_PACK.rules[0]?.id]);
+    expect(counted).toEqual(['rules-skipped']);
+  });
+
+  // Another rule blocks here. Only a hook that can refuse stops the content.
+  it('counts by whether the content went on, not by the policy', async () => {
+    const db = openLocalDatabase(join(akaHome, 'data'));
+    try {
+      db.installedPacks.recordInventory([...bundledDetections(), CUSTOM_PACK]);
+      db.installedPacks.setPolicy(FIXTURE.namespace, FIXTURE.packId, 'block');
+    } finally {
+      db.close();
+    }
+    const counted: string[] = [];
+    await runPostToolUse(
+      d.event,
+      JSON.stringify(d.payload(`value ${CUSTOM_VALUE} ${ISSUED_TWILIO_SID}`, cwd)),
+      {
+        akaHome,
+        scanWorkerUrl: pathToFileURL(join(root, 'no-worker-here', 'scan-worker.js')),
+        countFailOpen: (reason) => {
+          counted.push(reason);
+        },
+      },
+    );
+    expect(findingRows().map((r) => r.rule_id)).toEqual([RULE_ID]);
+    expect(counted).toEqual(['rules-skipped']);
   });
 });

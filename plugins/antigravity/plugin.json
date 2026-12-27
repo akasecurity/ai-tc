@@ -4,7 +4,7 @@
   "version": "0.9.28",
   "description": "AI Traffic Control — inspect and govern AI prompts in Antigravity. Detection runs locally; events are recorded to a local SQLite store on your machine.",
   "hooks": "./hooks.json",
-  "skills": "./skills",
+  "skills": ["./skills"],
   "interface": {
     "displayName": "AKA Security",
     "shortDescription": "Local secret detection for the Antigravity CLI.",

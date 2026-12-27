@@ -1,7 +1,20 @@
 import type { ActionTaken, BuiltinPolicyId, DetectionCategory } from '@akasecurity/schema';
 import { actionRank, builtinPolicyToAction, severityFloorPosture } from '@akasecurity/schema';
 
+import { bundledDetections } from './rule-packs.ts';
+
 export { severityFloorPosture };
+
+// The policies packs ship with, by "namespace/packId".
+function shippedPackPolicies(): Map<string, BuiltinPolicyId> {
+  return new Map(
+    bundledDetections().flatMap((pack) =>
+      pack.defaultPolicyId === undefined
+        ? []
+        : [[`${pack.namespace}/${pack.packId}`, pack.defaultPolicyId] as const],
+    ),
+  );
+}
 
 interface PolicyWriter {
   getCategoryAction(category: DetectionCategory): ActionTaken | undefined;
@@ -10,17 +23,28 @@ interface PolicyWriter {
   // the store seeded it is a gap `fill-gaps` may fill; a writer without the
   // notion treats any row as chosen.
   isCategoryChosen?(category: DetectionCategory): boolean;
+  // Writes the row and brings packs still on the policy they shipped with to the
+  // level; returns the names of the packs that keep a weaker policy of their own.
+  // Used instead of upsertCategoryAction by a writer that has it.
+  applyCategoryLevel?(
+    category: DetectionCategory,
+    level: BuiltinPolicyId,
+    shipped: ReadonlyMap<string, BuiltinPolicyId>,
+  ): string[];
 }
 
 // Persists a per-category posture into the policies table, mapping the
 // {monitor,warn,redact,block} palette to ActionTaken before writing.
 // 'fill-gaps' (default) skips any category that already has a policy row.
 // 'overwrite' replaces the row regardless.
+// Returns the names of the packs a written category does not reach, because each
+// has a weaker policy of its own.
 export function applyCategoryPosture(
   posture: Partial<Record<DetectionCategory, BuiltinPolicyId>>,
   repo: PolicyWriter,
   mode: 'fill-gaps' | 'overwrite' = 'fill-gaps',
-): void {
+): string[] {
+  const keptPacks = new Set<string>();
   for (const category of Object.keys(posture) as DetectionCategory[]) {
     const policyId = posture[category];
     if (!policyId) continue;
@@ -30,8 +54,14 @@ export function applyCategoryPosture(
         : repo.getCategoryAction(category) !== undefined;
       if (chosen) continue;
     }
-    repo.upsertCategoryAction(category, builtinPolicyToAction(policyId));
+    if (repo.applyCategoryLevel) {
+      const kept = repo.applyCategoryLevel(category, policyId, shippedPackPolicies());
+      for (const name of kept) keptPacks.add(name);
+    } else {
+      repo.upsertCategoryAction(category, builtinPolicyToAction(policyId));
+    }
   }
+  return [...keptPacks];
 }
 
 // What `actionRank` returns for an action outside the ladder.

@@ -4,9 +4,10 @@
 // Why this suite exists separately from the built-hook e2e: on THIS host,
 // "fail open" is not the absence of output but the presence of specific bytes.
 // Claude Code and Codex get every fault path for free — a crash, an unflushed
-// pipe and a truncated write all converge on "said nothing", which those hosts
-// read as no opinion. Antigravity reads all three as a `deny` on the tool call,
-// so each one has to be shown PRODUCING a payload. The built-hook e2e proves
+// pipe and a truncated write all converge on "no opinion". Antigravity before
+// 1.5.25 reads a crash and truncated JSON as a `deny` on the tool call, and an
+// explicit answer does not depend on how a version reads silence. So each one has
+// to be shown PRODUCING a payload. The built-hook e2e proves
 // that for one hook; this proves it for the wrapper the other three share.
 //
 // `runHookFailOpen` ends in `process.exit(0)`, so both process-level seams are
@@ -36,6 +37,8 @@ interface WrapperRun {
   exits: (number | undefined)[];
   /** Every write, fail-open count and exit, in the order the wrapper made them. */
   sequence: ('write' | 'count' | 'exit')[];
+  /** The reason given with each fail-open count, in order. */
+  reasons: string[];
 }
 
 /**
@@ -61,6 +64,7 @@ async function driveWrapper(
   const writes: string[] = [];
   const exits: (number | undefined)[] = [];
   const sequence: WrapperRun['sequence'] = [];
+  const reasons: string[] = [];
 
   // `process.exit` is declared to return `never`, which no stub can satisfy —
   // the cast is to a concrete signature rather than to `any`, so the argument
@@ -85,7 +89,8 @@ async function driveWrapper(
     });
 
   try {
-    await runHookFailOpen(main, failOpen, watchdogMs, () => {
+    await runHookFailOpen(main, 'stop-threw', failOpen, watchdogMs, (reason) => {
+      reasons.push(reason);
       sequence.push('count');
       count();
     });
@@ -94,7 +99,7 @@ async function driveWrapper(
     writeSpy.mockRestore();
     exitSpy.mockRestore();
   }
-  return { writes, exits, sequence };
+  return { writes, exits, sequence, reasons };
 }
 
 /**
@@ -102,7 +107,7 @@ async function driveWrapper(
  * JSON object reached stdout, and the process exited 0.
  *
  * One object rather than "at least one" is the point — two concatenated objects
- * are not valid JSON, so a second write is a deny exactly like silence is.
+ * are not valid JSON, which Antigravity before 1.5.25 reads as a deny.
  */
 function soleDecision(run: WrapperRun): unknown {
   expect(run.writes).toHaveLength(1);
@@ -114,7 +119,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('runHookFailOpen — every path produces bytes, because silence is a deny here', () => {
+describe('runHookFailOpen — every path prints an explicit answer', () => {
   it('emits the fail-open payload when the body throws', async () => {
     const run = await driveWrapper(() => Promise.reject(new Error('boom')), ALLOW);
     expect(soleDecision(run)).toEqual(ALLOW);
@@ -162,7 +167,7 @@ describe('runHookFailOpen — every path produces bytes, because silence is a de
     );
     // Still one object, and still the permissive one: the late decision is
     // dropped rather than appended. Two objects on one stdout would be invalid
-    // JSON, which this host reads as a deny.
+    // JSON, which this host reads as a deny before 1.5.25.
     expect(soleDecision(run)).toEqual(ALLOW);
   });
 
@@ -170,7 +175,8 @@ describe('runHookFailOpen — every path produces bytes, because silence is a de
     // The nastier sibling of the case above. A body that rejects late is the
     // one shape that could reach the host as a deny by a route the wrapper
     // never writes to: an unhandled rejection terminates the process non-zero,
-    // and non-zero is a deny here regardless of what was already printed.
+    // and non-zero is a deny here before 1.5.25, regardless of what was already
+    // printed.
     //
     // It does not, because `Promise.race` leaves a handler attached to the
     // losing promise — settling it later is ignored rather than unhandled. That
@@ -212,12 +218,13 @@ describe('runHookFailOpen — counts a failed body once, between its payload and
   // once the payload has been written, so counting cannot delay the allow, and
   // before the exit, since nothing runs after it. And asking can never cost the
   // exit: anything thrown past `emit` would skip `process.exit(0)` and reject
-  // the entry's top-level await, which exits non-zero, a deny on this host.
+  // the entry's top-level await, which exits non-zero, a deny before 1.5.25.
 
   it('counts a body that throws, after its payload and before its exit', async () => {
     const run = await driveWrapper(() => Promise.reject(new Error('boom')), ALLOW);
     expect(soleDecision(run)).toEqual(ALLOW);
     expect(run.sequence).toEqual(['write', 'count', 'exit']);
+    expect(run.reasons).toEqual(['stop-threw']);
   });
 
   it('counts a body that throws synchronously', async () => {
@@ -226,12 +233,14 @@ describe('runHookFailOpen — counts a failed body once, between its payload and
     }, ALLOW);
     expect(soleDecision(run)).toEqual(ALLOW);
     expect(run.sequence).toEqual(['write', 'count', 'exit']);
+    expect(run.reasons).toEqual(['stop-threw']);
   });
 
   it('counts a body that outruns the watchdog, after its payload and before its exit', async () => {
     const run = await driveWrapper(() => new Promise<never>(() => undefined), ALLOW, 5);
     expect(soleDecision(run)).toEqual(ALLOW);
     expect(run.sequence).toEqual(['write', 'count', 'exit']);
+    expect(run.reasons).toEqual(['stop-threw']);
   });
 
   it('counts once when the body rejects after losing to the watchdog', async () => {
@@ -254,6 +263,7 @@ describe('runHookFailOpen — counts a failed body once, between its payload and
     );
     expect(soleDecision(run)).toEqual(ALLOW);
     expect(run.sequence).toEqual(['write', 'count', 'exit']);
+    expect(run.reasons).toEqual(['stop-threw']);
   });
 
   it('does not count a body that returns its own decision', async () => {
@@ -285,6 +295,7 @@ describe('runHookFailOpen — counts a failed body once, between its payload and
     );
     expect(soleDecision(run)).toEqual(ALLOW);
     expect(run.sequence).toEqual(['write', 'count', 'exit']);
+    expect(run.reasons).toEqual(['stop-threw']);
   });
 });
 
@@ -297,7 +308,8 @@ describe('runHookFailOpen — the limit the guarantee does not cover', () => {
     // proving the timer did not win the race it nominally should have.
     //
     // In production the host's 10s kill lands during such a block and NOTHING
-    // is printed, which Antigravity reads as a deny. That cannot be reproduced
+    // is printed: a deny before Antigravity 1.5.25, a call that runs from 1.5.25
+    // on (test/fixtures/hooks/host-answers.md). That cannot be reproduced
     // here without a real kill; what this pins is the mechanism underneath it.
     const blockMs = 40;
     const decided = { decision: 'deny', reason: 'blocked but still decided' };
@@ -327,7 +339,7 @@ describe('emit — resolves on the FLUSH, not on handing bytes to the stream', (
     // Here the callback is withheld. An `emit` that resolves before it fires is
     // the regression: `process.exit` does not drain a pending pipe write, so a
     // payload past the ~64KB buffer would be truncated, and truncated JSON is
-    // exactly as much a deny on this host as silence.
+    // a deny before Antigravity 1.5.25.
     let release: (() => void) | undefined;
     const writeSpy = vi
       .spyOn(process.stdout, 'write')

@@ -30,6 +30,7 @@ import {
   RESPONSE_SCAN_DEADLINE_MS,
   responseEmitPayload,
   scanResponseFields,
+  withholdsResult,
 } from './scan-response.ts';
 import { baseMetadata, countFailOpen, emit, getString, parseJson, readStdin } from './shared.ts';
 import { captureStamped } from './stamped-capture.ts';
@@ -62,7 +63,7 @@ async function main(): Promise<void> {
   // A symlinked store path redirects the corpus without failing anything;
   // say so once per session (stderr, so the stdout contract is untouched).
   warnIfStoreRedirected(config, getString(input, 'session_id'));
-  const gateway = resolveDataGateway(config);
+  const gateway = resolveDataGateway(config, { readWhileLocked: true });
   // Keyed by the file this response names (a relative path is read against the
   // cwd), else by the session's cwd when it names none; beside the metadata,
   // never inside it. See captureScopeKey. An apply_patch result gets no
@@ -110,14 +111,17 @@ async function main(): Promise<void> {
   } finally {
     await runtime.close();
   }
+  const payload = responseEmitPayload(outcome);
   // Out of time before every field was scanned, or the response bounds cut
   // text out of the fields: what was found is still acted on, and the rest
   // passed through, so count it like any fail-open.
   // A field that was reached but whose bounded scan did not finish is not
   // counted here: the result was withheld, not passed (outcome.tooLargeFields).
-  if (outcome.unscannedFields > 0 || truncated) countFailOpen();
-
-  const payload = responseEmitPayload(outcome);
+  if (outcome.unscannedFields > 0 || truncated) {
+    countFailOpen('response-unscanned');
+  } else if (!withholdsResult(outcome) && runtime.ranWithoutRules()) {
+    countFailOpen('rules-skipped');
+  }
   if (payload !== undefined) await emit(payload);
 }
 
@@ -126,6 +130,6 @@ try {
 } catch {
   // Fail-open: never break the user's session — but count the exit, so
   // `aka status` can say the hooks have been failing open on this machine.
-  countFailOpen();
+  countFailOpen('post-tool-use-threw');
 }
 process.exit(0);

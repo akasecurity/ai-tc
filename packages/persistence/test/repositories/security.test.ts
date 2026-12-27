@@ -1085,8 +1085,8 @@ describe('scanCoverage', () => {
   });
 
   it('pins the codex row: supported at partial (90) coverage', async () => {
-    // Bash and apply_patch calls are scanned before they run and Bash, web and
-    // MCP output after; web and MCP inputs are not.
+    // Bash, apply_patch and MCP calls are scanned before they run and Bash, web
+    // and MCP output after; web inputs are not.
     const res = await security().scanCoverage('30d');
     expect(res.providers.find((p) => p.provider === 'codex')).toEqual({
       provider: 'codex',

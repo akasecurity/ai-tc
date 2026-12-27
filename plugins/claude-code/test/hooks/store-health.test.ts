@@ -39,6 +39,16 @@ function configFor(dataDir: string): PluginConfig {
   };
 }
 
+// An untyped caller can leave the options out; the types rule that out here.
+describe('openGateway without its options', () => {
+  it('answers with the error rather than throwing', () => {
+    const open = openGateway as unknown as (config: PluginConfig) => ReturnType<typeof openGateway>;
+    const result = open(configFor(join(tmpdir(), 'aka-never-opened')));
+    expect(result.gateway).toBeNull();
+    expect('error' in result && result.error).toBeInstanceOf(TypeError);
+  });
+});
+
 describe('the store-health seam', () => {
   const sharedNames = Object.keys(shared.storeHealth).sort();
   const exported = seam as Record<string, unknown>;
@@ -69,7 +79,7 @@ describe('the store-health seam', () => {
 describe('the event each hook names on a locked store', () => {
   it.each([
     ['pre-tool-use-run.ts', 'tool call', 'opened.error'],
-    ['user-prompt-submit.ts', 'prompt', 'opened.error'],
+    ['user-prompt-submit-run.ts', 'prompt', 'opened.error'],
   ])('%s names a %s', (file: string, subject: string, errorArg: string) => {
     const source = readFileSync(new URL(`../../src/hooks/${file}`, import.meta.url), 'utf8');
     expect(source).toContain(`storeDegradedMessage(config.dbPath, ${errorArg}, '${subject}')`);
@@ -97,11 +107,11 @@ describe('openGatewayOrNull — observable store-open failure', () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'aka.db'), 'garbage bytes, definitely not sqlite');
 
-    expect(openGatewayOrNull(configFor(dir))).toBeNull();
+    expect(openGatewayOrNull(configFor(dir), { readWhileLocked: true })).toBeNull();
   });
 
   it('returns a working gateway for a healthy (fresh) data dir', async () => {
-    const gateway = openGatewayOrNull(configFor(dir));
+    const gateway = openGatewayOrNull(configFor(dir), { readWhileLocked: true });
     expect(gateway).not.toBeNull();
     await gateway?.close();
   });
@@ -124,7 +134,7 @@ describe('openGateway — the reason survives the failure', () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'aka.db'), 'garbage bytes, definitely not sqlite');
 
-    const opened = openGateway(configFor(dir));
+    const opened = openGateway(configFor(dir), { readWhileLocked: true });
 
     expect(opened.gateway).toBeNull();
     expect(opened.error).toBeInstanceOf(Error);
@@ -137,7 +147,7 @@ describe('openGateway — the reason survives the failure', () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'aka.db'), 'garbage bytes, definitely not sqlite');
 
-    const local = openGateway(configFor(dir));
+    const local = openGateway(configFor(dir), { readWhileLocked: true });
     const reference = shared.openGateway(configFor(dir));
 
     expect(local.gateway).toBeNull();
@@ -150,7 +160,7 @@ describe('openGateway — the reason survives the failure', () => {
   });
 
   it('reports no error at all when the store opens', async () => {
-    const opened = openGateway(configFor(dir));
+    const opened = openGateway(configFor(dir), { readWhileLocked: true });
 
     expect(opened.gateway).not.toBeNull();
     expect(opened.error).toBeUndefined();
@@ -201,7 +211,7 @@ describe('openGateway — a scoped attachment keeps its governance answer', () =
   }
 
   it('hands the sites a gateway that governs an enrolled repository and no other', async () => {
-    const opened = openGateway(scopedConfig());
+    const opened = openGateway(scopedConfig(), { readWhileLocked: true });
     expect(opened.error).toBeUndefined();
     const { gateway } = opened;
     if (gateway === null) throw new Error('the store did not open');

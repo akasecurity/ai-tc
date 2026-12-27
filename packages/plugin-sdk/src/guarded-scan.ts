@@ -5,6 +5,9 @@ import type { Rule } from '@akasecurity/schema';
 import type { DiagnosticSink } from './diagnostics.ts';
 import { diagnosticWriter } from './diagnostics.ts';
 import type {
+  IsolatedFailure,
+  IsolatedMaskOutcome,
+  IsolatedScanJobOptions,
   IsolatedScanner,
   IsolatedScannerFactory,
   IsolatedScanOptions,
@@ -75,6 +78,13 @@ export interface GuardedScanner {
     bound: BoundedScanRequest,
   ): Promise<IsolatedScanOutcome>;
   /**
+   * {@link scanBounded}'s masking scan: `scanForMasking` with the whole
+   * ruleset over `text`, in the same worker under the same limits, answering
+   * every span to redact rather than one scan's findings. A text whose scan
+   * could not cover it whole answers `unavailable`.
+   */
+  scanBoundedForMasking(text: string, bound: BoundedScanRequest): Promise<IsolatedMaskOutcome>;
+  /**
    * True once isolation has been retired, which means every pulled/custom-pack
    * regex rule has been dropped for the rest of THIS scanner's life — the rest
    * of the process for a caller that builds one and exits, the rest of one unit
@@ -83,6 +93,12 @@ export interface GuardedScanner {
    * full ruleset after this flips.
    */
   degraded(): boolean;
+  /**
+   * True once a {@link scan} answered without the pulled/custom-pack regex rules.
+   * Narrower than {@link degraded}: a scan whose retry finished retires isolation
+   * but did use every rule.
+   */
+  ranWithoutRules(): boolean;
   close(): Promise<void>;
 }
 
@@ -172,6 +188,7 @@ export function createGuardedScanner(
   let isolated: IsolatedScanner | undefined =
     unverified.length > 0 ? buildIsolated({ verified, unverified }, opts) : undefined;
   let retired = false;
+  let withoutRules = false;
   // The bounded path's own worker, separate from `isolated` so that neither
   // path's failures change what the other does. Built on first use; each call
   // carries its own budgets through the job options.
@@ -213,7 +230,10 @@ export function createGuardedScanner(
     context: ScanContext | undefined,
   ): Promise<MatchResult[]> {
     const active = isolated;
-    if (!active) return inProcess(text, context);
+    if (!active) {
+      if (retired) withoutRules = true;
+      return inProcess(text, context);
+    }
 
     // `buildIsolated` reports a throw, a rejection or a missing outcome as
     // `unavailable`, so every failure takes the degrade path below.
@@ -275,16 +295,19 @@ export function createGuardedScanner(
     }
 
     await degrade();
+    withoutRules = true;
     return inProcess(text, context);
   }
 
-  async function scanBounded(
-    text: string,
-    context: ScanContext | undefined,
+  async function runBounded<T extends { status: 'ok' }>(
     bound: BoundedScanRequest,
-  ): Promise<IsolatedScanOutcome> {
+    run: (
+      scanner: IsolatedScanner,
+      jobOpts: IsolatedScanJobOptions,
+    ) => Promise<T | IsolatedFailure>,
+  ): Promise<T | IsolatedFailure> {
     const remainingMs = bound.remainingMs;
-    let outcome: IsolatedScanOutcome;
+    let outcome: T | IsolatedFailure;
     if (closed) {
       outcome = { status: 'unavailable', reason: 'the scan worker is closed' };
     } else if (remainingMs !== undefined && !(remainingMs > 0)) {
@@ -293,7 +316,7 @@ export function createGuardedScanner(
     } else {
       bounded ??= buildIsolated({ verified, unverified }, opts);
       const deadlineAt = remainingMs === undefined ? undefined : performance.now() + remainingMs;
-      outcome = await bounded.scan(text, context, {
+      outcome = await run(bounded, {
         budgetMs: bound.budgetMs,
         startBudgetMs: bound.startBudgetMs,
         deadlineAt,
@@ -313,10 +336,27 @@ export function createGuardedScanner(
     return outcome;
   }
 
+  function scanBounded(
+    text: string,
+    context: ScanContext | undefined,
+    bound: BoundedScanRequest,
+  ): Promise<IsolatedScanOutcome> {
+    return runBounded(bound, (scanner, jobOpts) => scanner.scan(text, context, jobOpts));
+  }
+
+  function scanBoundedForMasking(
+    text: string,
+    bound: BoundedScanRequest,
+  ): Promise<IsolatedMaskOutcome> {
+    return runBounded(bound, (scanner, jobOpts) => scanner.scanForMasking(text, jobOpts));
+  }
+
   return {
     scan: guardedScan,
     scanBounded,
+    scanBoundedForMasking,
     degraded: () => retired,
+    ranWithoutRules: () => withoutRules,
     async close() {
       closed = true;
       const live = bounded;

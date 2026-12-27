@@ -13,6 +13,7 @@ import {
   schemaObjectExists,
 } from './db/migrations/introspection.ts';
 import { inspectionDefinitionId, sourceProjectId } from './ids.ts';
+import { isBusy, waitBriefly } from './internal/busy-timeout.ts';
 import { bindParams } from './internal/rows.ts';
 import { backupPath, reapStalePartials, snapshotStore } from './internal/snapshot.ts';
 import { withTransaction } from './internal/transactions.ts';
@@ -28,6 +29,12 @@ export interface ApplyMigrationsOptions {
    * which is what these tests and any direct caller get.
    */
   skipTags?: ReadonlySet<string> | undefined;
+  /**
+   * Go on when another connection holds the write lock past the busy timeout and
+   * the schema needs nothing written. The pass then answers `true` and leaves its
+   * remaining work to a later open. See `OpenLocalDatabaseOptions.readWhileLocked`.
+   */
+  readWhileLocked?: boolean | undefined;
 }
 
 // --- migration-DDL introspection --------------------------------------------
@@ -93,7 +100,7 @@ export function applyMigrations(
   db: DatabaseSync,
   file?: string,
   options: ApplyMigrationsOptions = {},
-): void {
+): boolean {
   const legacyCount = (db.prepare('PRAGMA user_version').get() as { user_version: number })
     .user_version;
   db.exec(
@@ -230,13 +237,16 @@ export function applyMigrations(
   // silently absent. Every other plugin-local object has an idempotent
   // installer for exactly this case; the one object that is a security control
   // must not be the exception. Runs unconditionally; no-op when present.
-  ensureWriteGateTrigger(db);
+  const wentOnLocked = ensureWriteGateTrigger(db, options.readWhileLocked === true);
   // Belt-and-suspenders for the token-usage generated columns: the canonical
   // migration above adds them on fresh stores, but a store whose `user_version`
   // already counted past the meta migration (an early-adopter SQLite file) would
   // otherwise never gain them. Guarded by table_xinfo so it is a no-op when they
   // already exist.
   ensureTokenUsageColumns(db);
+  // What follows rewrites or removes rows, and takes a copy of the store before it
+  // drops tables. None of it starts without the lock.
+  if (wentOnLocked) return true;
   reconcileSourceProjectIds(db);
   // Copies whatever the retired events/findings pair still holds onto the
   // generalized audit_events/inspection_definitions/inspection_findings trio —
@@ -256,6 +266,7 @@ export function applyMigrations(
     // resumes the copy and re-evaluates the drop from there.
     if (drained) applyLegacyDropMigration(db, file);
   }
+  return false;
 }
 
 // What the legacy tables hold right now: whether the drop would destroy a row,
@@ -1628,13 +1639,26 @@ function ensureHistorySyncTable(db: DatabaseSync): void {
 // and seed row on ANY store shape — including stores whose migration tag was
 // adopted via the evidence probe (which cannot see triggers or rows) without
 // the trigger ever executing.
-function ensureWriteGateTrigger(db: DatabaseSync): void {
+//
+// The seed statement takes the write lock even when the row is there, so it is where
+// an open meets a writer that holds on past the busy timeout. With `readWhileLocked`
+// that ends the wait and not the open, provided the row is there, and the answer is
+// `true`. A store that cannot be written at all is refused here in either case.
+function ensureWriteGateTrigger(db: DatabaseSync, readWhileLocked: boolean): boolean {
+  let wentOnLocked = false;
   db.exec(`CREATE TABLE IF NOT EXISTS \`_pack_write_gate\` (
 	\`id\` integer PRIMARY KEY NOT NULL,
 	\`open\` integer DEFAULT 0 NOT NULL,
 	CONSTRAINT "ck_pack_write_gate_single_row" CHECK("_pack_write_gate"."id" = 1)
 )`);
-  db.exec('INSERT OR IGNORE INTO _pack_write_gate (id, open) VALUES (1, 0)');
+  try {
+    db.exec('INSERT OR IGNORE INTO _pack_write_gate (id, open) VALUES (1, 0)');
+  } catch (error) {
+    if (!readWhileLocked || !isBusy(error)) throw error;
+    if (db.prepare('SELECT 1 FROM _pack_write_gate WHERE id = 1').get() === undefined) throw error;
+    waitBriefly(db);
+    wentOnLocked = true;
+  }
   // The trigger's BODY targets installed_packs — its own IF NOT EXISTS guards
   // the trigger/table/row, not that table, so probe it exists first (the
   // same table-existence idiom as ensureSyncedAtColumn/ensureTokenUsageColumns
@@ -1642,11 +1666,12 @@ function ensureWriteGateTrigger(db: DatabaseSync): void {
   // but a CREATE TRIGGER … ON installed_packs would throw outright if it
   // ever were, and self-healing a security control must not depend on that
   // never happening.
-  if (!schemaObjectExists(db, 'table', 'installed_packs')) return;
+  if (!schemaObjectExists(db, 'table', 'installed_packs')) return wentOnLocked;
   db.exec(`CREATE TRIGGER IF NOT EXISTS trg_installed_packs_write_gate
 BEFORE UPDATE OF version, name, rules_json ON installed_packs
 WHEN (SELECT open FROM _pack_write_gate WHERE id = 1) IS NOT 1
 BEGIN SELECT RAISE(IGNORE); END`);
+  return wentOnLocked;
 }
 
 // Just-blocked detection bookkeeping for the exception approve flow: when an

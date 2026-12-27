@@ -14,7 +14,7 @@ The fence is required: it is space-aligned monospace that Markdown would otherwi
 collapse.
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/filescan.js" --dir "${PWD}"
+node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/filescan.js" --dir "${PWD}"
 ```
 
 This scans all source files (`.ts`, `.js`, `.py`, `.java`, `.rb`, `.cs`, `.go`,
@@ -46,13 +46,13 @@ To scan **all git repositories** found under the current directory (up to 4
 directory levels deep), use the `--discover` flag:
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/filescan.js" --discover
+node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/filescan.js" --discover
 ```
 
 To search from a different directory, pass `--root` (and optionally `--depth`):
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/filescan.js" --discover --root ~/projects --depth 3
+node "${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/filescan.js" --discover --root ~/projects --depth 3
 ```
 
 Discovery walks the filesystem from the search root looking for `.git`

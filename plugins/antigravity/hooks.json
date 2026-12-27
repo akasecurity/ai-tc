@@ -2,13 +2,9 @@
   "aka-antigravity": {
     "PreInvocation": [
       {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/pre-invocation.js\" \"${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/plugin.json\"",
-            "timeout": 10
-          }
-        ]
+        "type": "command",
+        "command": "node \"${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/pre-invocation.js\" \"${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/plugin.json\"",
+        "timeout": 10
       }
     ],
     "PreToolUse": [
@@ -37,13 +33,9 @@
     ],
     "Stop": [
       {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/stop.js\"",
-            "timeout": 10
-          }
-        ]
+        "type": "command",
+        "command": "node \"${PLUGIN_ROOT:-$HOME/.gemini/config/plugins/aka-antigravity}/scripts/stop.js\"",
+        "timeout": 10
       }
     ]
   }

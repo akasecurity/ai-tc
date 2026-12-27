@@ -3,5 +3,6 @@
   "agent-egress/object-storage-file-upload": "Object storage file upload",
   "agent-egress/agent-probe-host": "Agent probe host",
   "agent-egress/unshare-user-namespace": "User namespace unshare",
-  "agent-egress/oast-c2-host": "Webhook-catcher host"
+  "agent-egress/oast-c2-host": "Webhook-catcher host",
+  "agent-egress/chat-webhook-or-file-drop": "Chat webhook or file drop"
 }

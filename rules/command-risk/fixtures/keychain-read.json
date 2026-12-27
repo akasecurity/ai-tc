@@ -1,0 +1,133 @@
+[
+  {
+    "label": "dump of the keychain",
+    "text": "security dump-keychain -d login.keychain",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "dump of the keychain to a file",
+    "text": "sudo security dump-keychain > /tmp/k.txt",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a keychain database copied",
+    "text": "cp ~/Library/Keychains/login.keychain-db /tmp/k.db",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the whole keychain folder copied",
+    "text": "cp -r ~/Library/Keychains /tmp/k",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the whole keychain folder archived",
+    "text": "tar czf k.tgz ~/Library/Keychains",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a keychain item added",
+    "text": "security add-generic-password -a \"$USER\" -s npm -w",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "keychains listed",
+    "text": "security list-keychains && security find-identity -v -p codesigning",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a keychain unlocked for signing",
+    "text": "security unlock-keychain -p \"$KEYCHAIN_PASSWORD\" build.keychain",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "npm security audit",
+    "text": "npm audit --json | jq .metadata",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "prose",
+    "text": "The command security dump-keychain prints every item.",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a keychain help page",
+    "text": "man security | grep dump-keychain",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a keychain restored",
+    "text": "cp build.keychain-db ~/Library/Keychains/",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a keychain restored under its name",
+    "text": "cp /tmp/build.keychain-db ~/Library/Keychains/build.keychain-db",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the keychain folder listed",
+    "text": "ls -la ~/Library/Keychains",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a keychain created for a build",
+    "text": "security create-keychain -p \"$KEYCHAIN_PASSWORD\" build.keychain",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "tar that leaves the keychain folder out",
+    "text": "tar -czf backup.tgz --exclude Library/Keychains ~/Documents",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "tar that leaves the keychain folder out, quoted",
+    "text": "tar -czf backup.tgz --exclude='./Library/Keychains' ~/Documents",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "rsync that leaves the keychain folder out",
+    "text": "rsync -a --exclude Library/Keychains ~/ /Volumes/backup",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a restore with errors hidden",
+    "text": "cp build.keychain-db ~/Library/Keychains/ 2>/dev/null",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the same command quoted in a response is out of scope",
+    "text": "security dump-keychain -d login.keychain",
+    "shouldMatch": false,
+    "eventKind": "response"
+  },
+  {
+    "label": "the same command with no capture kind (folder scan) is out of scope",
+    "text": "security dump-keychain -d login.keychain",
+    "shouldMatch": false
+  },
+  {
+    "label": "known gap: a password printed by find-generic-password is not reported",
+    "text": "security find-generic-password -s npm -w",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  }
+]

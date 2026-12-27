@@ -212,12 +212,27 @@ describe('readClaudeLogin', () => {
     writeFileSync(configPath(), '{"oauthAccount": {');
     expect(readClaudeLogin(configPath()).status).toBe('unreadable');
     machine.writeConfig(workConfig(randomUUID(), machine.email));
+    utimesSync(configPath(), new Date(T0), new Date(T0));
     const first = readClaudeLogin(configPath());
     expect(first.status).toBe('ok');
     expect(readClaudeLogin(configPath())).toBe(first);
     machine.writeConfig(workConfig(randomUUID(), machine.email));
     utimesSync(configPath(), new Date(T0 + 60_000), new Date(T0 + 60_000));
     expect(readClaudeLogin(configPath())).not.toBe(first);
+  });
+
+  it('reads a login again when it was replaced at the same size within one clock tick', () => {
+    // Ahead of the clock, so the file stays recent however slowly this runs.
+    const tick = new Date(Date.now() + 60_000);
+    const [before, after] = [randomUUID(), randomUUID()];
+    const orgRead = (org: string): string | undefined => {
+      machine.writeConfig(workConfig(org, machine.email));
+      utimesSync(configPath(), tick, tick);
+      const read = readClaudeLogin(configPath());
+      return read.status === 'ok' ? read.login.org : read.status;
+    };
+    expect(orgRead(before)).toBe(before);
+    expect(orgRead(after)).toBe(after);
   });
 });
 

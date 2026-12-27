@@ -26,20 +26,32 @@ export {
 
 /**
  * Open the data gateway, fail-open: any store-open failure (corrupt aka.db,
- * bad permissions, a held lock, a store written by a NEWER AKA build) yields a
- * null gateway instead of a throw, so the caller can both keep the session
- * alive AND know that detection is off — a silent catch at the hook entry
- * can't tell those apart.
+ * bad permissions, a lock that keeps the rules from being read, a store
+ * written by a NEWER AKA build) yields a null gateway instead of a throw, so
+ * the caller can both keep the session alive AND know that detection is off —
+ * a silent catch at the hook entry can't tell those apart.
  *
  * The reason is carried out rather than swallowed, because it decides what the
  * user is told: see `storeDegradedMessage`. A bare catch made every cause read
  * as the same one, and the advice that generic message gives is wrong — and
  * destructive — for the newer-store case.
+ *
+ * Every caller says what it wants under another connection's lock. `true` is for
+ * a hook, which has to answer: it gets a gateway whose writes hardly wait, and
+ * which must be closed when that hook is done, by the process exit or by
+ * `closingGateways`. `false` is for a caller that keeps its gateway longer, or
+ * that can leave the call to another hook: if the open meets a lock that lasts, it
+ * gets no gateway. While `reuseGateways` is on, every caller
+ * gets the held gateway, which is opened with `true` whatever the caller says.
  */
-export function openGateway(config: PluginConfig): GatewayOpen {
+export function openGateway(
+  config: PluginConfig,
+  options: { readWhileLocked: boolean },
+): GatewayOpen {
   try {
+    const { readWhileLocked } = options;
     if (reuseGateway) return { gateway: heldGatewayFor(config) };
-    const gateway = resolveDataGateway(config);
+    const gateway = resolveDataGateway(config, { readWhileLocked });
     openedGateways?.push(gateway);
     return { gateway };
   } catch (error) {
@@ -55,7 +67,8 @@ let openedGateways: DataGateway[] | null = null;
 /**
  * Runs `work`, then closes every gateway `openGateway` opened during it. For a
  * caller that outlives one hook; it must run one `work` at a time. A gateway
- * held for reuse (see `reuseGateways`) is not closed here.
+ * held for reuse (see `reuseGateways`) is not closed here, unless it opened past
+ * a held lock: its writes hardly wait, so the next hook opens a new one.
  */
 export async function closingGateways<T>(work: () => Promise<T>): Promise<T> {
   const mine: DataGateway[] = [];
@@ -64,6 +77,7 @@ export async function closingGateways<T>(work: () => Promise<T>): Promise<T> {
     return await work();
   } finally {
     openedGateways = null;
+    if (heldGateway?.gateway.openedWhileLocked === true) await dropHeldGateway();
     for (const gateway of mine) {
       try {
         await gateway.close();
@@ -105,7 +119,7 @@ function heldGatewayFor(config: PluginConfig): DataGateway {
     }
     void dropHeldGateway();
   }
-  const real = resolveDataGateway(config);
+  const real = resolveDataGateway(config, { readWhileLocked: true });
   // The runtime a hook creates closes the gateway it is given when the hook is
   // done. What is handed out ignores that close, and the held one is closed by
   // `dropHeldGateway`.
@@ -149,6 +163,9 @@ export async function dropHeldGateway(): Promise<void> {
  * A caller that WARNS wants `openGateway` — it cannot say anything true about
  * the failure from a null alone.
  */
-export function openGatewayOrNull(config: PluginConfig): DataGateway | null {
-  return openGateway(config).gateway;
+export function openGatewayOrNull(
+  config: PluginConfig,
+  options: { readWhileLocked: boolean },
+): DataGateway | null {
+  return openGateway(config, options).gateway;
 }

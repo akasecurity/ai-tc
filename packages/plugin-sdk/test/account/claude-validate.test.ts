@@ -465,6 +465,19 @@ describe('the verdict memo', () => {
     expect(hook(scoped(), T0 + 11 * SECOND)).toEqual(loginChanged);
   });
 
+  it('runs in full when a fresh login file is replaced within one clock tick', () => {
+    const anywhere = machine.context({ inScope: () => true });
+    // Ahead of the real clock, so the login read itself is not kept either.
+    const tick = Date.now() + 60 * SECOND;
+    pinConfigTime(tick);
+    expect(hook(anywhere, tick)).toEqual(fullRunValidated());
+    const size = statSync(configPath()).size;
+    machine.writeConfig(workConfig(randomUUID(), machine.email));
+    pinConfigTime(tick);
+    expect(statSync(configPath()).size).toBe(size);
+    expect(hook(anywhere, tick + SECOND)).toEqual(loginChanged);
+  });
+
   it('runs in full when the env now agrees with the login file', () => {
     expect(hook(scoped())).toEqual(fullRunValidated());
     vi.stubEnv('CLAUDE_CODE_USER_EMAIL', machine.email);

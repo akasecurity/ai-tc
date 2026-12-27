@@ -4,4 +4,4 @@
 import { runPostToolUse } from './post-tool-use-run.ts';
 import { runHookEntry } from './shared.ts';
 
-await runHookEntry(runPostToolUse);
+await runHookEntry(runPostToolUse, 'post-tool-use-threw');

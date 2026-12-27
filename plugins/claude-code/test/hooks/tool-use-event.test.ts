@@ -98,7 +98,7 @@ function withPinnedPolicy(real: DataGateway, bundle: PolicyBundle): DataGateway 
 /** The real gateway over a temp data dir, or a hard failure — a null here
  * means the store never opened and the test would be asserting nothing. */
 function openStore(dir: string): DataGateway {
-  const gateway = openGatewayOrNull(configFor(dir));
+  const gateway = openGatewayOrNull(configFor(dir), { readWhileLocked: true });
   if (gateway === null) throw new Error('expected a healthy temp store');
   return gateway;
 }

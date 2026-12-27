@@ -34,10 +34,13 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
-# The one spelling of the manifest path in this file. It was written out at every
-# site that needed the package name or the version, so moving the plugin was as
-# many edits as there were copies and a missed one failed at release time only.
 env:
+  # Marks every bundle this workflow builds as a release. A build without it is a
+  # development build, which refuses to open the live store under the account's home.
+  AKA_RELEASE_BUILD: '1'
+  # The one spelling of the manifest path in this file. It was written out at every
+  # site that needed the package name or the version, so moving the plugin was as
+  # many edits as there were copies and a missed one failed at release time only.
   PLUGIN_MANIFEST: plugins/codex/package.json
 
 jobs:
@@ -57,7 +60,7 @@ jobs:
         with:
           version: 10.30.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -96,7 +99,7 @@ jobs:
         with:
           version: 10.30.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -186,7 +189,7 @@ jobs:
       - name: Create GitHub Release
         id: draft
         if: github.event_name == 'push'
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           draft: true
           files: ${{ runner.temp }}/*.tgz
@@ -221,7 +224,7 @@ jobs:
 
       - name: Publish GitHub Release
         if: github.event_name == 'push'
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           draft: false
           prerelease: ${{ startsWith(github.ref_name, 'plugin-codex-v0.') }}
@@ -254,7 +257,7 @@ jobs:
         with:
           version: 10.30.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm

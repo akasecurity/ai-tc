@@ -46,6 +46,15 @@ describe('CoworkGrantsSummary', () => {
     }
   });
 
+  it('renders the plugins it was granted, and None for none', () => {
+    const html = render(grants({ plugins: ['notion-sync', 'slack-tools'] }));
+    expect(html).toContain('Plugins');
+    expect(html).toContain('notion-sync');
+    expect(html).toContain('slack-tools');
+    const none = render(grants({ plugins: [] }));
+    expect(none).toMatch(/Plugins<\/[^>]+>(?:<[^>]+>)*None/);
+  });
+
   it('renders user data as plain text, never as links', () => {
     expect(render(grants())).not.toContain('<a ');
   });

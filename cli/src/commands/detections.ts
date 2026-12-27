@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import { cliRecordedBy } from '@akasecurity/local-ops';
 import type { LocalDatabase } from '@akasecurity/persistence';
 import { openLocalDatabase } from '@akasecurity/persistence';
-import { bundledDetections, dataDir } from '@akasecurity/plugin-sdk';
+import { bundledDetections, dataDir, shippedRegexMatchers } from '@akasecurity/plugin-sdk';
 import type { DetectionListItem } from '@akasecurity/schema';
 import { policyDisplayName, splitDetectionId } from '@akasecurity/schema';
 
@@ -48,7 +48,7 @@ export async function runDetections(argv: string[]): Promise<void> {
   }
   const home = homeBase(values.home);
 
-  const db = openLocalDatabase(dataDir(home));
+  const db = openLocalDatabase(dataDir(home), { shippedRegexMatchers: shippedRegexMatchers() });
   try {
     // Refresh the available mirror from THIS binary's inventory before reading
     // it — `aka detections` reports freshness relative to the running CLI, so

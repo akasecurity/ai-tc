@@ -1,22 +1,24 @@
 // Drives the REAL built pre-tool-use hook as a child process.
 //
 // The headline invariant here is Antigravity-specific and is the reason this
-// suite exists at all: THE HOST FAILS CLOSED. Antigravity reads a non-zero exit
-// — or stdout that its schema rejects, including empty stdout — as a `deny` on
-// the tool call, and surfaces it as "Tool call denied by <hook>". So on this
-// host "fail-open" cannot mean "say nothing and exit 0" the way it does for
-// Claude Code and Codex: every path must print an explicit
-// {"decision":"allow"}. A regression that merely stopped printing would be
-// invisible to a unit test of the decision module and would block every tool
-// call the user makes.
+// suite exists at all: THE HOST CAN FAIL CLOSED. Before 1.5.25 Antigravity reads a
+// non-zero exit, or stdout that is not valid JSON, as a `deny` on the tool call,
+// and surfaces it as "Tool call denied by <hook>". An empty stdout with exit 0 ran
+// the call on the versions tried (test/fixtures/hooks/host-answers.md), which
+// is an observation and not a promise. So "fail-open" does not mean "say nothing
+// and exit 0" here the way it does for Claude Code and Codex: every path must print
+// an explicit {"decision":"allow"}, which does not depend on how a version reads silence. A
+// regression that merely stopped printing would be invisible to a unit test of the
+// decision module.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { outOfTimeMessage } from '../../src/exception-guidance.ts';
 import { denyPointerMessage } from '../../src/hooks/pre-tool-use-decision.ts';
 import { withTempHome } from '../helpers/run-hook.ts';
 
@@ -36,10 +38,10 @@ interface HookRun {
 // Drive the real built hook against a throwaway ~/.aka home, feeding an
 // Antigravity PreToolUse payload on stdin. process.execPath is an absolute node
 // path, so the child needs no host PATH and inherits no ambient environment.
-function runHook(home: string, payload: unknown): HookRun {
+function runHook(home: string, payload: unknown, nodeOptions = ''): HookRun {
   try {
     const stdout = execFileSync(process.execPath, [HOOK_SCRIPT], {
-      env: { HOME: home, USERPROFILE: home },
+      env: { HOME: home, USERPROFILE: home, NODE_OPTIONS: nodeOptions },
       input: JSON.stringify(payload),
       encoding: 'utf8',
       maxBuffer: 16 * 1024 * 1024,
@@ -105,8 +107,8 @@ describe('pre-tool-use built hook — the pointer deny precedes the store open',
   });
 
   it('emits an EXPLICIT allow on a clean command over the same corrupt store', () => {
-    // The fail-closed regression: an earlier design exited 0 with no stdout on
-    // this path, which Antigravity reads as a deny. Asserting the literal
+    // An earlier design exited 0 with no stdout on this path, which leaves the
+    // answer to how a version of the host reads silence. Asserting the literal
     // `allow` (not merely the absence of "deny") is the only form that catches
     // it — empty stdout satisfies every not.toContain.
     withTempHome((home) => {
@@ -190,6 +192,22 @@ function capturedRows(home: string): CapturedRow[] {
   }
 }
 
+/** The file path each file write was recorded with. */
+function capturedPaths(home: string): (string | null)[] {
+  const db = new DatabaseSync(join(home, '.aka', 'data', 'aka.db'), { readOnly: true });
+  try {
+    const rows = db
+      .prepare(
+        `SELECT file_path AS path FROM audit_events
+         WHERE event_type = 'code_change'`,
+      )
+      .all() as unknown as { path: string | null }[];
+    return rows.map((row) => row.path);
+  } finally {
+    db.close();
+  }
+}
+
 // At least one row, and every row carries `expected`. The count is the positive
 // control: with no row the key assertion would pass vacuously.
 function expectEveryCapture(home: string, expected: CapturedRow): void {
@@ -209,6 +227,89 @@ function writeTo(home: string, workspacePaths: readonly string[], targetFile: st
     workspacePaths,
   });
 }
+
+// The file tools of current Antigravity. Each write must be scanned and recorded
+// under the file it names, through the built hook.
+describe('pre-tool-use built hook: write_file and edit_file', () => {
+  it.each([
+    ['write_file', 1, { Content: 'export const answer = 42;\n' }],
+    ['edit_file', 1, { Target: 'a', Replacement: 'export const answer = 42;' }],
+    [
+      'edit_file with a list',
+      2,
+      {
+        Edits: [
+          { Target: 'a', Replacement: 'export const answer = 42;' },
+          { Target: 'b', Replacement: 'export const question = 6;' },
+        ],
+      },
+    ],
+  ])('records every text %s writes (%i), keyed by the file it names', (label, count, args) => {
+    withTempHome((home) => {
+      const work = checkout(home, 'work', WORK_REMOTE);
+      const run = runHook(home, {
+        toolCall: {
+          name: label.split(' ')[0],
+          args: { ...args, Path: join(work, 'src', 'index.ts') },
+        },
+        stepIdx: 0,
+        conversationId: 'conv-file-tools',
+        // No root holds the file, so only its own path can give the key.
+        workspacePaths: [join(home, 'elsewhere')],
+      });
+      expect(decisionOf(run).decision).toBe('allow');
+      expect(capturedRows(home)).toEqual(
+        Array.from({ length: count }, () => ({ kind: 'code_change', scopeKey: WORK_KEY })),
+      );
+      expect(new Set(capturedPaths(home))).toEqual(new Set([join(work, 'src', 'index.ts')]));
+    }, 'aka-antigravity-ptu-file-tools-');
+  });
+
+  // Without a deadline over the whole list the hook scans on for as long as it
+  // takes and then allows the call. That the deadline lies inside the watchdog is
+  // checked in large-input.test.ts.
+  it('refuses an Edits list too long to scan in time', () => {
+    withTempHome((home) => {
+      const run = runHook(home, {
+        toolCall: {
+          name: 'edit_file',
+          args: {
+            Path: join(home, 'notes.md'),
+            Edits: Array.from({ length: 200_000 }, (_, i) => ({
+              Target: 'a',
+              Replacement: `line ${String(i)}`,
+            })),
+          },
+        },
+        stepIdx: 0,
+        conversationId: 'conv-long-list',
+        workspacePaths: [home],
+      });
+      expect(decisionOf(run)).toEqual({
+        decision: 'deny',
+        reason: expect.stringContaining(
+          'too large for AKA to scan within the time limit',
+        ) as string,
+      });
+    }, 'aka-antigravity-ptu-long-list-');
+  });
+
+  it('records no path for a file: URL that names none, and no key', () => {
+    withTempHome((home) => {
+      const work = checkout(home, 'work', WORK_REMOTE);
+      const url = pathToFileURL(join(work, 'a-b.txt')).href.replace('a-b.txt', 'a%2Fb.txt');
+      const run = runHook(home, {
+        toolCall: { name: 'write_file', args: { Path: url, Content: 'export const answer = 42;' } },
+        stepIdx: 0,
+        conversationId: 'conv-url',
+        workspacePaths: [work],
+      });
+      expect(decisionOf(run).decision).toBe('allow');
+      expectEveryCapture(home, { kind: 'code_change', scopeKey: null });
+      expect(capturedPaths(home)).toEqual([null]);
+    }, 'aka-antigravity-ptu-url-');
+  });
+});
 
 describe('pre-tool-use built hook: the scope key follows the target, not a root', () => {
   it('keys a write inside the SECOND root by that root', () => {
@@ -291,5 +392,38 @@ describe('pre-tool-use built hook: the scope key follows the target, not a root'
       expect(decisionOf(run).decision).toBe('allow');
       expectEveryCapture(home, { kind: 'code_change', scopeKey: null });
     }, 'aka-antigravity-ptu-scope-mixed-');
+  });
+});
+
+// Loaded into the hook ahead of its own code: each reading of the clock is ten
+// seconds after the one before, so the scan deadline has passed by the second text,
+// however fast the machine is.
+const LATE_CLOCK = `--import=data:text/javascript,${encodeURIComponent(`
+  const read = performance.now.bind(performance);
+  let readings = 0;
+  performance.now = () => read() + (readings += 1) * 10_000;
+`)}`;
+
+describe('pre-tool-use built hook — the scan deadline passes with small texts left', () => {
+  it('refuses the call for the time, and lets it through when there is time', () => {
+    withTempHome((home) => {
+      const payload = {
+        toolCall: {
+          name: 'edit_file',
+          args: {
+            TargetFile: '/tmp/a.ts',
+            Edits: [{ Replacement: 'one' }, { Replacement: 'two' }],
+          },
+        },
+        stepIdx: 0,
+        conversationId: 'conv-out-of-time',
+        workspacePaths: ['/tmp'],
+      };
+      expect(decisionOf(runHook(home, payload)).decision).toBe('allow');
+      expect(decisionOf(runHook(home, payload, LATE_CLOCK))).toEqual({
+        decision: 'deny',
+        reason: outOfTimeMessage('edit_file call'),
+      });
+    }, 'aka-antigravity-ptu-out-of-time-');
   });
 });

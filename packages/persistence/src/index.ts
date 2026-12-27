@@ -176,6 +176,12 @@ export {
   toolCallId,
 } from './ids.ts';
 export {
+  ALLOW_LIVE_STORE_ENV,
+  isReleaseBuild,
+  liveStoreRefusal,
+  LiveStoreRefusedError,
+} from './live-store-guard.ts';
+export {
   dataDir,
   dbPath,
   defaultDataDir,

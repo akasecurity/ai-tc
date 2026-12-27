@@ -22,7 +22,7 @@ import { hookLargeInputBound } from './large-input.ts';
 import { readPayloadEvent, readSessionId, str } from './payload.ts';
 import { promptDecision } from './prompt-decision.ts';
 import type { HookHandler } from './shared.ts';
-import { baseMetadata, captureScopeKey, parseJson, writeNotice } from './shared.ts';
+import { baseMetadata, captureScopeKey, countFailOpen, parseJson, writeNotice } from './shared.ts';
 import {
   claimStoreDegradedWarning,
   openGateway,
@@ -73,6 +73,9 @@ export const runBeforeSubmitPrompt: HookHandler = async (event, stdin, options =
   }
 
   const decision = promptDecision(result);
+  if (decision.output === null && runtime.ranWithoutRules()) {
+    countFailOpen('rules-skipped', options.countFailOpen);
+  }
   if (decision.notice !== undefined) writeNotice(decision.notice);
   return decision.output ?? undefined;
 };

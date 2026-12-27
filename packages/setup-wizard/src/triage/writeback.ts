@@ -289,6 +289,22 @@ export interface CategoryPolicyWriter {
   // choice and the floor's fill-gaps step skips it (see applyCategoryPosture).
   // db.policies provides it; a wrapper around that repo must pass it through.
   isCategoryChosen?(category: DetectionCategory): boolean;
+  // Declared for the same reason: without it a pack that ships with its own
+  // policy stays below a stronger posture (see applyCategoryPosture).
+  applyCategoryLevel?(
+    category: DetectionCategory,
+    level: BuiltinPolicyId,
+    shipped: ReadonlyMap<string, BuiltinPolicyId>,
+  ): string[];
+}
+
+// The sentence for packs a posture does not reach, or '' when it reaches all.
+export function keptPacksNote(names: readonly string[]): string {
+  if (names.length === 0) return '';
+  return (
+    `! Still at a lower level of their own: ${names.join(', ')}. ` +
+    'Change that on the Detections page of `aka dashboard`.'
+  );
 }
 
 export interface TriageWritebackWriters {
@@ -320,17 +336,25 @@ export async function performTriageWriteback(
     // and only the plan's own posture is written (the pure-plan tests do this).
     floor?: Partial<Record<DetectionCategory, BuiltinPolicyId>>;
   },
-): Promise<{ written: number; skippedDuplicate: number; categoriesWritten: number }> {
+): Promise<{
+  written: number;
+  skippedDuplicate: number;
+  categoriesWritten: number;
+  // Packs that keep a weaker policy of their own than the posture asks for.
+  keptPacks: string[];
+}> {
+  let keptPacks: string[] = [];
   const applyBoth = async (): Promise<{ written: number; skippedDuplicate: number }> => {
     // The reviewed, drift-gated evidence posture: overwrite the surviving
     // categories the user saw in the gate.
-    applyCategoryPosture(plan.posture, writers.policies, 'overwrite');
+    keptPacks = applyCategoryPosture(plan.posture, writers.policies, 'overwrite');
     // The cold-start floor for the remaining packs, when supplied: fill-gaps
     // ONLY. A pack the user already hardened out-of-band (not in the evidence, so
     // never reviewed or drift-checked) is left untouched — the floor establishes
     // a posture only where none exists, never a downgrade (mirrors onboard.ts's
     // --floor semantics).
-    if (opts.floor) applyCategoryPosture(opts.floor, writers.policies, 'fill-gaps');
+    if (opts.floor)
+      keptPacks.push(...applyCategoryPosture(opts.floor, writers.policies, 'fill-gaps'));
     return applySetupTriageSuppressions(plan.entries, writers.exceptions, {
       createdBy: opts.createdBy,
       now: opts.now,
@@ -343,5 +367,10 @@ export async function performTriageWriteback(
   // floor packs (8 when the floor is supplied), so the tuned count is honest.
   const tuned = new Set<DetectionCategory>(Object.keys(plan.posture) as DetectionCategory[]);
   if (opts.floor) for (const c of Object.keys(opts.floor) as DetectionCategory[]) tuned.add(c);
-  return { written, skippedDuplicate, categoriesWritten: tuned.size };
+  return {
+    written,
+    skippedDuplicate,
+    categoriesWritten: tuned.size,
+    keptPacks: [...new Set(keptPacks)],
+  };
 }

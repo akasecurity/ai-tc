@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   blockMessage,
   exceptionPointer,
+  outOfTimeMessage,
   tooLargeToolText,
   tooLargeToScanMessage,
   withheldBanner,
@@ -201,5 +202,13 @@ describe('tooLargeToolText', () => {
     expect(text).toMatch(/^\[AKA SECURITY\] Bash output withheld — too large to scan/);
     expect(text).toContain('never write this notice back to a file');
     expect(text).not.toContain('aka exception');
+  });
+});
+
+describe('outOfTimeMessage', () => {
+  it('says that the scan did not finish in time, and names another run and smaller parts', () => {
+    expect(outOfTimeMessage('mcp__echo__say call')).toBe(
+      'AKA did not finish scanning this mcp__echo__say call in time, so it was blocked. Running it again may work; if it does not, send it in smaller parts.',
+    );
   });
 });

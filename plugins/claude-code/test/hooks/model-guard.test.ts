@@ -623,7 +623,7 @@ describe('handleSubagentSpawn in a work-subscription session', () => {
       cwd: dev.personal,
     }));
     const refused = await handleSubagentSpawn(
-      () => openGatewayOrNull(config),
+      () => openGatewayOrNull(config, { readWhileLocked: true }),
       'Agent',
       { model },
       t.sessionId,

@@ -73,11 +73,17 @@ Keep these package boundaries intact — a forbidden import across a package wal
                      path normalization, and the ReDoS gates the dashboard's folder
                      scan reuses — filterUnsafeRules + createGuardedScanner, see
                      src/guarded-scan.ts and Architecture principles §5; and
+                     shippedRegexMatchers, which the dashboard names when it opens
+                     the store; and
                      `@akasecurity/plugin-sdk/account`, the Claude Code and Codex
-                     login views enrollment reads)
+                     login views enrollment reads; and coworkRoot, the Claude
+                     Desktop Cowork directory the Cowork toggle checks for)
                      (shared CLI/web-ui operations: enrollment — the locked edit of
                      the stored scope record `aka enroll`/`aka unenroll` and the
                      dashboard's Enrollment section share, src/enrollment.ts —
+                     the Cowork import toggle — the locked settings write plus the
+                     scheduled job's install or removal `aka cowork enable`/`disable`
+                     and the dashboard's Cowork switch share, src/cowork-toggle.ts —
                      update report + apply via npm/claude
                      child processes, the agent-plugin registry, the fs scan pipeline,
                      the project-inventory pass, and the shares-forward outcome state
@@ -206,14 +212,15 @@ resolution, tool-name → scannable-field tables).
 **The hosts' hook contracts are NOT equivalent, and the differences are behavioral, not
 cosmetic.** Each plugin's `skills/setup/SKILL.md` carries a "Known limitations" section that
 is the authority on what its host can actually enforce; keep it accurate when the adapter
-changes. The gaps that exist today:
+changes. For Antigravity that section is a short form, and the full text is in
+`skills/setup/references/known-limitations.md` beside it: change both. The gaps that exist today:
 
 - **Codex** fires its tool hooks per tool call, including each call a code-mode `exec`
   script makes (`exec_command` arrives as `Bash`, the web tool as `webrun`, MCP tools as
   `mcp__<server>__<tool>`); the script itself fires no hook. The plugin's PreToolUse
-  matcher is `Bash|apply_patch`, so inputs are scanned for shell commands and file
-  writes only. PostToolUse adds `webrun` and `mcp__*`, so web and MCP traffic is
-  scanned on the way out only. PostToolUse cannot rewrite output, so a redact there
+  matcher is `Bash|apply_patch|mcp__.*`, so inputs are scanned for shell commands, file
+  writes and MCP calls. PostToolUse adds `webrun`, so web traffic is scanned on the way
+  out only. PostToolUse cannot rewrite output, so a redact there
   withholds the whole result.
 - **Antigravity** is the most constrained and the most different. It has only five events —
   no `SessionStart` and no `UserPromptSubmit` — so the once-per-session inventory pass hangs
@@ -295,14 +302,15 @@ changes. The gaps that exist today:
   fixtures sit in a separate `test/fixtures/vscode-provisional/` directory, and
   `plugins/copilot/test/fixture-provenance.test.ts` is what keeps a doc-derived specimen from
   being filed among the recordings.
-- **Antigravity also fails CLOSED**, which inverts this repo's §1 rule at the boundary: a
-  hook that exits non-zero, is killed on timeout, or prints nothing is read as a `deny` on
-  every tool call. "Fail-open" there therefore means _always printing an explicit_
-  `{"decision":"allow"}`, which is what `runHookFailOpen` in
+- **Antigravity before 1.5.25 also fails CLOSED**, which inverts this repo's §1 rule at the
+  boundary: a PreToolUse hook that exits non-zero, is killed on timeout, or prints invalid
+  JSON is read as a `deny` on every tool call. From 1.5.25 on, by the release notes, the call runs. "Fail-open"
+  there therefore means _always printing an explicit_ `{"decision":"allow"}`, which is what
+  `runHookFailOpen` in
   `plugins/antigravity/src/hooks/shared.ts` guarantees — including on a throw and on its own
-  watchdog. A silent exit is a bug that would block the user's every tool call. The guarantee
-  holds over everything that **yields** and cannot reach a body that blocks the thread; §1
-  states that limit and names the two suites that cover each half.
+  watchdog. A failing exit is a bug that would block the user's every tool call on the older
+  versions. The guarantee holds over everything that **yields** and cannot reach a body that
+  blocks the thread; §1 states that limit and names the two suites that cover each half.
 - **Cursor fails open on silence, and the exit code is what the adapter guards.** A hook
   that writes nothing and exits 0 is read as allowed, and Cursor fails open on a crash, a
   timeout or unparseable output unless an entry sets `failClosed`, which the installer

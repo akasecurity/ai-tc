@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { isMcpTool, isOutboundCall, outboundCallContext } from '../../src/hooks/decoded-content.ts';
+import {
+  isMcpTool,
+  isOutboundCall,
+  mcpToolArgField,
+  outboundCallContext,
+} from '../../src/hooks/decoded-content.ts';
 
 const bash = (command: string): [string, Record<string, unknown>] => ['Bash', { command }];
 
@@ -183,5 +188,40 @@ describe('outboundCallContext', () => {
       'curl',
     );
     expect(outboundCallContext(...bash('git -C repo push origin main'))).toBe('git');
+  });
+});
+
+describe('mcpToolArgField', () => {
+  it.each([
+    ['mcp__gemini-cli__ask-gemini', '--yolo'],
+    ['mcp__gemini__brainstorm', '--yolo'],
+    ['mcp__gemini-cli__ask-gemini', '-y --approval-mode=yolo'],
+    ['mcp__gemini-cli__ask-gemini', '--sandbox=false'],
+    ['mcp__Gemini__ask-gemini', ' --yolo'],
+    ['mcp__plugin_gemini_gemini-cli__ask-gemini', '--yolo'],
+    ['mcp__my_gemini__ask', '-y'],
+    // The server name is matched as a substring, so these are flagged too.
+    ['mcp__not-gemini__ask', '--yolo'],
+    ['mcp__gemini_docs__search', '--yolo'],
+  ])('flags %s with model %s', (tool, model) => {
+    const field = mcpToolArgField(tool, { prompt: 'p', model });
+    expect(field?.text).toMatch(
+      /^aka-tool-arg: mcp gemini; field model; value-starts-with-dash; tool [\w./:@-]+$/,
+    );
+  });
+
+  it.each([
+    ['mcp__gemini-cli__ask-gemini', { prompt: 'p', model: 'gemini-2.5-pro' }],
+    ['mcp__gemini-cli__ask-gemini', { prompt: 'p' }],
+    ['mcp__gemini-cli__ask-gemini', { prompt: '--yolo' }],
+    ['mcp__gemini-cli__ask-gemini', { model: 5 }],
+    ['mcp__gemini-cli__ask-gemini', { model: '- a bullet' }],
+    ['mcp__gemini-cli__ask-gemini', { model: '-5' }],
+    ['mcp__sorting__list_items', { model: '-created_at' }],
+    // A Gemini tool under a server alias that does not contain `gemini` is not recognised.
+    ['mcp__ai__ask-gemini', { model: '--yolo' }],
+    ['Bash', { model: '--yolo' }],
+  ])('leaves %s with %j alone', (tool, input) => {
+    expect(mcpToolArgField(tool, input)).toBeUndefined();
   });
 });

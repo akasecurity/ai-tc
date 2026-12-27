@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ActivitySession } from '../../src/zod/activity.ts';
-import { COWORK_GRANTS_ATTRIBUTE, CoworkGrants } from '../../src/zod/cowork.ts';
+import { COWORK_GRANTS_ATTRIBUTE, CoworkGrants, CoworkLastRun } from '../../src/zod/cowork.ts';
 import { WorkspaceSettings } from '../../src/zod/local.ts';
 
 const grants = {
@@ -74,5 +74,33 @@ describe('ActivitySession.coworkGrants', () => {
     expect(ActivitySession.shape.coworkGrants.safeParse(undefined).success).toBe(true);
     expect(ActivitySession.shape.coworkGrants.safeParse(grants).success).toBe(true);
     expect(ActivitySession.shape.coworkGrants.safeParse({ ...grants, x: 1 }).success).toBe(false);
+  });
+});
+
+describe('CoworkLastRun', () => {
+  const at = '2026-12-08T10:00:00.000Z';
+
+  it('accepts an imported run with its counts and a skipped run with its reason', () => {
+    expect(CoworkLastRun.parse({ status: 'imported', at, sessions: 3, findings: 1 })).toEqual({
+      status: 'imported',
+      at,
+      sessions: 3,
+      findings: 1,
+    });
+    expect(CoworkLastRun.parse({ status: 'skipped', at, reason: 'locked' }).status).toBe('skipped');
+    expect(
+      CoworkLastRun.parse({ status: 'skipped', at, reason: 'disabled', jobRemovalFailed: true }),
+    ).toMatchObject({ jobRemovalFailed: true });
+  });
+
+  it.each([
+    { status: 'imported', at, sessions: -1, findings: 0 },
+    { status: 'imported', at, findings: 0 },
+    { status: 'skipped', at, reason: 'unknown' },
+    { status: 'skipped', at: 'yesterday', reason: 'error' },
+    { status: 'failed', at },
+    { status: 'skipped', at, reason: 'disabled', jobRemovalFailed: false },
+  ])('rejects %j', (value) => {
+    expect(CoworkLastRun.safeParse(value).success).toBe(false);
   });
 });

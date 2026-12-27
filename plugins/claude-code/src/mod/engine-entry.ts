@@ -39,8 +39,8 @@ export function registerBundledPacks(): void {
 
 /**
  * The action a fresh install enforces for a bundled rule, resolved at build time
- * by the same resolver the hooks use. A rule this build does not know is only
- * ever logged.
+ * by the same resolver the hooks use. The data lists no rule whose action is
+ * 'log', and a rule this build does not know is only ever logged.
  */
 export function bundledActionFor(ruleId: string): ActionTaken {
   return PARSED_DATA.actions[ruleId] ?? 'log';

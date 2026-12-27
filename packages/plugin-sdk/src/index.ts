@@ -68,10 +68,11 @@ export { HANDOFF_KEPT_FILES, handoffFilePath, writeHandoffFile } from './handoff
 export { gitTopLevel, readHandoffGitState } from './handoff/git.ts';
 export type { HandoffLaunchPlan } from './handoff/launch.ts';
 export { handoffPrompt, planHandoffLaunch } from './handoff/launch.ts';
-export type { HookFailOpens } from './hook-fail-opens.ts';
+export type { HookFailOpenCounts, HookFailOpenReason, HookFailOpens } from './hook-fail-opens.ts';
 export {
   HOOK_FAIL_OPENS_FILENAME,
   hookFailOpensPath,
+  parseHookFailOpenReason,
   readHookFailOpens,
   recordHookFailOpen,
 } from './hook-fail-opens.ts';
@@ -149,7 +150,7 @@ export {
 } from './model-governance.ts';
 export { claimOnboardingNudge, claimSessionStart } from './nudge.ts';
 export type { NonGitProject } from './paths.ts';
-export { resolveNonGitProject, toPosix } from './paths.ts';
+export { coworkRoot, resolveNonGitProject, toPosix } from './paths.ts';
 export type { ShieldedSpan, ShieldedText } from './pointer-shield.ts';
 export { dropShieldedFindings, shieldPointers } from './pointer-shield.ts';
 export type { PolicyResolver } from './policy-resolver.ts';
@@ -246,6 +247,8 @@ export {
   SOURCE_EXTENSIONS,
 } from './scan-files.ts';
 export { scopeKeyMemo, sessionRootScopeKey, toolCallScopeKey } from './scope-key.ts';
+export type { HookState, ScreenMarkStep } from './screen-marks.ts';
+export { leaveScreenMark, screenCommand, screenHookState, sessionArg } from './screen-marks.ts';
 export type { SecretSightings } from './secret-sightings.ts';
 export { secretSightingsOf } from './secret-sightings.ts';
 export type { SecretSpan, SecretSpanScanner } from './secret-spans.ts';
@@ -272,7 +275,7 @@ export {
   tokenizeValue,
 } from './tokenize.ts';
 export { toolUseIdOf } from './tool-use-id.ts';
-export { truncateTarget } from './truncate-target.ts';
+export { TARGET_SCAN_MAX_CHARS, truncateTarget } from './truncate-target.ts';
 export type {
   AkaPluginAdapter,
   BlockedDetectionRef,

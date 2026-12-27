@@ -22,12 +22,10 @@ import { PROJECT_WALK_BOUNDS, resolveProjectFiles } from '../../src/project-file
 // The SessionStart project walk against the adversarial corpus.
 //
 // WHAT THIS TIER ASSERTS, AND WHAT IT DELIBERATELY DOES NOT. The walk is
-// synchronous and runs inside the hosts' 10 s hook timeout. On Claude Code and
-// Codex a hook killed at that timeout fails OPEN — the session loses its
-// inventory. On Antigravity the same hook is read as a DENY, and the pass hangs
-// off `PreInvocation` rather than a session event, so a walk that outruns the
-// host blocks the user's tool call; `runHookFailOpen`'s watchdog cannot preempt
-// it, because a synchronous body never yields the thread. So "does this walk
+// synchronous and runs inside the hosts' 10 s hook timeout. A hook killed at that
+// timeout fails OPEN — the session loses its inventory after the user has waited
+// it out. On Antigravity the pass hangs off `PreInvocation` rather than a session
+// event, and `runHookFailOpen`'s watchdog cannot preempt it, because a synchronous body never yields the thread. So "does this walk
 // TERMINATE, on every tree an attacker can author" is the property that matters,
 // and every case below asserts termination, shape, or fail-safety rather than a
 // duration. The durations live in `bench/project-files.bench.ts`, which is
@@ -300,9 +298,8 @@ describe('traversal is bounded, and every omission says so', () => {
   // The bound exists because `MAX_FILES` never fires on the shape that costs the
   // most: 400 nested directories each carrying a .gitignore, over 5,000 leaf
   // files, measured 13.0 s and 645 MB — past the hosts' 10 s hook timeout on a
-  // tree of 5,400 files. On Antigravity that is a DENY of the user's tool call,
-  // not a lost inventory, and a synchronous walk yields nothing for a watchdog
-  // to preempt.
+  // tree of 5,400 files. That is a lost inventory after a 10 s wait, and a
+  // synchronous walk yields nothing for a watchdog to preempt.
   //
   // Every case here drives SMALL bounds against a small tree and pins the
   // SHIPPED ones separately, because the alternative is a fixture big enough to

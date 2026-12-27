@@ -26,8 +26,7 @@
  *   the harness build version lands in the inventory bag.
  * stdout: {} — no steps injected.
  *
- * Fail-open on a fail-closed host: `runHookFailOpen` always writes `{}` and
- * exits 0 — see shared.ts.
+ * Fail-open: `runHookFailOpen` always writes `{}` and exits 0 — see shared.ts.
  */
 import { readFileSync } from 'node:fs';
 
@@ -126,4 +125,5 @@ async function main(): Promise<unknown> {
   return CARRY_ON;
 }
 
-await runHookFailOpen(main, CARRY_ON);
+// Counted as a session start, the event this one stands in for.
+await runHookFailOpen(main, 'session-start-threw', CARRY_ON);

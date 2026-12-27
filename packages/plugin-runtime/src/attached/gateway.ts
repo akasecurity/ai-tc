@@ -323,6 +323,10 @@ export class AttachedDataGateway
 
   private readonly encoder: OutboundEncoder;
 
+  get openedWhileLocked(): boolean {
+    return this.deps.local.openedWhileLocked === true;
+  }
+
   constructor(private readonly deps: AttachedDataGatewayDeps) {
     this.encoder =
       deps.encoder ??
@@ -330,6 +334,9 @@ export class AttachedDataGateway
         loadRules: async () => (await this.getPolicyBundle()).rules ?? [],
         // Asked per capture, so a change of the sharing answer applies to the next send.
         readSharing: () => readSightingSharing(dirname(deps.dataDir)).sharing,
+        // A lock that held up the store's open is likely to hold up the vault's too,
+        // and this gateway serves one hook, which answers only after encoding.
+        rememberFailedVaultOpen: deps.local.openedWhileLocked === true,
         ...(deps.scanBound === undefined ? {} : { scanBound: deps.scanBound }),
       });
   }

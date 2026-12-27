@@ -11,7 +11,7 @@ import {
   maskMatch,
   matchFeatures,
   redact,
-  scan,
+  scanForMasking,
   withVariableNames,
 } from '@akasecurity/detections';
 import type {
@@ -24,7 +24,6 @@ import type {
 } from '@akasecurity/schema';
 
 import { createFindingLocator, evidenceLookup } from './finding-context.ts';
-import { dropShieldedFindings, shieldPointers } from './pointer-shield.ts';
 import { registerBundledPacks } from './rule-packs.ts';
 
 // registerPack is keyed by pack id, so re-registering just overwrites (idempotent);
@@ -110,7 +109,14 @@ export interface LocatedScanFinding extends ScanFinding {
 // `locate` builds each finding's location and excerpt, which costs a bounded
 // re-scan per finding; only a caller that stores the excerpt asks for it.
 // `features` adds each finding's content-free features (`matchFeatures`), with
-// the path of the scanned file when the caller knows it.
+// the path of the scanned file when the caller knows it. `scanLimit` scans only
+// the first `scanLimit` characters: `masked` is then that prefix, masked, and a
+// value cut by the limit is neither reported nor certain to be masked, so a
+// caller keeps only a prefix well short of it.
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
 export function scanText(
   text: string,
   ruleVersions?: Record<string, string>,
@@ -118,28 +124,51 @@ export function scanText(
 export function scanText(
   text: string,
   ruleVersions: Record<string, string> | undefined,
-  options: { locate: true; features?: { filePath?: string } },
+  options: { locate: true; features?: { filePath?: string }; scanLimit?: number },
 ): { masked: string; findings: LocatedScanFinding[] };
 export function scanText(
   text: string,
+  ruleVersions: Record<string, string> | undefined,
+  options: { locate?: false; features?: { filePath?: string }; scanLimit?: number },
+): { masked: string; findings: ScanFinding[] };
+export function scanText(
+  text: string,
   ruleVersions?: Record<string, string>,
-  options: { locate?: boolean; features?: { filePath?: string } } = {},
+  options: ScanTextOptions = {},
+): { masked: string; findings: ScanFinding[] } {
+  const limit = options.scanLimit;
+  if (limit === undefined || text.length <= limit) return scanWhole(text, ruleVersions, options);
+  const end = isHighSurrogate(text.charCodeAt(limit - 1)) ? limit - 1 : limit;
+  const prefix = scanWhole(text.slice(0, end), ruleVersions, options);
+  return { masked: prefix.masked, findings: prefix.findings.filter((f) => f.span.end < end) };
+}
+
+interface ScanTextOptions {
+  locate?: boolean;
+  features?: { filePath?: string };
+  scanLimit?: number;
+}
+
+function scanWhole(
+  text: string,
+  ruleVersions: Record<string, string> | undefined,
+  options: ScanTextOptions,
 ): { masked: string; findings: ScanFinding[] } {
   // Packs unusable (a malformed bundled pack) → fail-secure without re-paying the parse.
   if (!ensureBundledPacks()) return { masked: '[REDACTED]', findings: [] };
   try {
     const rules = getLoadedRules();
-    // Vault pointers are blanked before the scan so no rule can match inside
-    // one — a pointer must never be re-detected as a secret (same-length
-    // filler keeps every other offset valid against the original text).
-    const shielded = shieldPointers(text);
-    const unshielded = dropShieldedFindings(scan(shielded.text, rules), shielded.spans);
-    if (unshielded.length === 0) return { masked: text, findings: [] };
+    // Pointers are kept out of the scan and out of every span; a text too dense
+    // for a rule's match ceiling is masked whole.
+    const scanned = scanForMasking(text, rules);
+    if (scanned === null) return { masked: '[REDACTED]', findings: [] };
+    if (scanned.redactions.length === 0) return { masked: text, findings: [] };
     const matches =
-      options.locate === true ? withVariableNames(unshielded, shielded.text) : unshielded;
+      options.locate === true
+        ? withVariableNames(scanned.findings, scanned.shieldedText)
+        : scanned.findings;
 
     const byId = new Map(rules.map((r) => [r.id, r]));
-    // Spans are offsets into `text`: the shield keeps every offset valid.
     const locate =
       options.locate === true
         ? createFindingLocator({
@@ -167,7 +196,7 @@ export function scanText(
           ? {}
           : {
               features: matchFeatures(m, rule, {
-                text: shielded.text,
+                text: scanned.shieldedText,
                 ...(options.features.filePath === undefined
                   ? {}
                   : { filePath: options.features.filePath }),
@@ -175,7 +204,7 @@ export function scanText(
             }),
       };
     });
-    return { masked: redact(text, matches), findings };
+    return { masked: redact(text, scanned.redactions), findings };
   } catch {
     return { masked: '[REDACTED]', findings: [] };
   }

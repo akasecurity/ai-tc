@@ -28,11 +28,17 @@ import {
   createPluginRuntime,
   LARGE_INPUT_THRESHOLD_CHARS,
   loadConfig,
+  ruleProbeKey,
 } from '@akasecurity/plugin-sdk';
 import type { BuiltinPolicyId } from '@akasecurity/schema';
 import { SOURCE_TOOL } from '@akasecurity/schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  CUSTOM_PACK,
+  CUSTOM_VALUE,
+  trustCustomRule,
+} from '../../../../test/helpers/custom-pack.ts';
 import { ISSUED_TWILIO_SID } from '../../../../test/helpers/issued-secret.ts';
 import { removeTrees } from '../../../../test/helpers/remove-tree.ts';
 import {
@@ -370,13 +376,13 @@ describe.each(DIALECTS)('runUserPromptSubmit on the $kind dialect', (d) => {
 describe.each(DIALECTS)(
   'runUserPromptSubmit counts an unscanned prompt on the $kind dialect',
   (d) => {
-    async function count(prompt: string, options: { scanWorkerUrl?: URL } = {}): Promise<number> {
-      let calls = 0;
+    async function count(prompt: string, options: { scanWorkerUrl?: URL } = {}): Promise<string[]> {
+      const calls: string[] = [];
       await runUserPromptSubmit(d.event, JSON.stringify(d.payload(prompt, cwd)), {
         akaHome,
         ...options,
-        countFailOpen: () => {
-          calls += 1;
+        countFailOpen: (reason) => {
+          calls.push(reason);
         },
       });
       return calls;
@@ -384,8 +390,8 @@ describe.each(DIALECTS)(
 
     it('counts nothing for a prompt scanned in full, finding or not', async () => {
       seedPolicy('warn');
-      expect(await count(`deploy ${FIXTURE.example}`)).toBe(0);
-      expect(await count('nothing to see here')).toBe(0);
+      expect(await count(`deploy ${FIXTURE.example}`)).toEqual([]);
+      expect(await count('nothing to see here')).toEqual([]);
       // Positive control: both prompts really were scanned and recorded.
       expect(promptRows()).toHaveLength(2);
       expect(findingRows().map((r) => r.rule_id)).toEqual([RULE_ID]);
@@ -399,7 +405,9 @@ describe.each(DIALECTS)(
         Math.ceil(LARGE_INPUT_THRESHOLD_CHARS / 27),
       );
       const absent = pathToFileURL(join(root, 'no-worker-here', 'scan-worker.js'));
-      expect(await count(filler, { scanWorkerUrl: absent })).toBe(d.kind === 'cli' ? 1 : 0);
+      expect(await count(filler, { scanWorkerUrl: absent })).toEqual(
+        d.kind === 'cli' ? ['input-unscanned'] : [],
+      );
       // Positive control: the prompt really was refused rather than scanned.
       const attrs = JSON.parse(String(promptRows()[0]?.attributes)) as Record<string, unknown>;
       expect(['unavailable', 'timeout']).toContain(attrs.scan_incomplete);
@@ -442,5 +450,65 @@ describe('runUserPromptSubmit declines without opening the store', () => {
       await runUserPromptSubmit('userPromptSubmitted', cli('hello'), { akaHome }),
     ).toBeUndefined();
     expect(promptRows()).toHaveLength(1);
+  });
+});
+
+describe.each(DIALECTS)('runUserPromptSubmit without the scan worker on the $kind dialect', (d) => {
+  it('counts a call that ran without a custom rule, once', async () => {
+    const db = openLocalDatabase(join(akaHome, 'data'));
+    try {
+      db.installedPacks.recordInventory([...bundledDetections(), CUSTOM_PACK]);
+      db.installedPacks.setPolicy(CUSTOM_PACK.namespace, CUSTOM_PACK.packId, 'warn');
+    } finally {
+      db.close();
+    }
+    const counted: string[] = [];
+    const drive = (scanWorkerUrl?: URL) =>
+      runUserPromptSubmit(d.event, JSON.stringify(d.payload(`use ${CUSTOM_VALUE}`, cwd)), {
+        akaHome,
+        ...(scanWorkerUrl === undefined ? {} : { scanWorkerUrl }),
+        countFailOpen: (reason) => {
+          counted.push(reason);
+        },
+      });
+    await drive(pathToFileURL(join(root, 'no-worker-here', 'scan-worker.js')));
+    expect(findingRows().map((r) => r.rule_id)).toEqual([]);
+    expect(counted).toEqual(['rules-skipped']);
+
+    // The control: with its worker the rule finds the value, and nothing is counted.
+    const vetted = openLocalDatabase(join(akaHome, 'data'));
+    try {
+      trustCustomRule(vetted, ruleProbeKey);
+    } finally {
+      vetted.close();
+    }
+    await drive();
+    expect(findingRows().map((r) => r.rule_id)).toEqual([CUSTOM_PACK.rules[0]?.id]);
+    expect(counted).toEqual(['rules-skipped']);
+  });
+
+  // Another rule blocks here. Only a hook that can refuse stops the content.
+  it('counts by whether the content went on, not by the policy', async () => {
+    const db = openLocalDatabase(join(akaHome, 'data'));
+    try {
+      db.installedPacks.recordInventory([...bundledDetections(), CUSTOM_PACK]);
+      db.installedPacks.setPolicy(FIXTURE.namespace, FIXTURE.packId, 'block');
+    } finally {
+      db.close();
+    }
+    const counted: string[] = [];
+    await runUserPromptSubmit(
+      d.event,
+      JSON.stringify(d.payload(`use ${CUSTOM_VALUE} ${ISSUED_TWILIO_SID}`, cwd)),
+      {
+        akaHome,
+        scanWorkerUrl: pathToFileURL(join(root, 'no-worker-here', 'scan-worker.js')),
+        countFailOpen: (reason) => {
+          counted.push(reason);
+        },
+      },
+    );
+    expect(findingRows().map((r) => r.rule_id)).toEqual([RULE_ID]);
+    expect(counted).toEqual(d.kind === 'cli' ? ['rules-skipped'] : []);
   });
 });

@@ -13,8 +13,14 @@ that verbatim and do **not** add another code fence, strip the fence, or reforma
 The fence is required: it is space-aligned monospace that Markdown would otherwise
 collapse.
 
+In the commands below, `/<plugin-root>` stands for the absolute path of this plugin's
+folder: the absolute path of this `SKILL.md`, as Codex gave it to you, without
+`/skills/<name>/SKILL.md` at its end. Write that path in place of `/<plugin-root>`;
+this shell has no variable for it. Do not search for the folder: another version of
+the plugin may be installed beside it.
+
 ```bash
-node "${PLUGIN_ROOT}/scripts/filescan.js" --dir "${PWD}"
+node "/<plugin-root>/scripts/filescan.js" --dir "${PWD}"
 ```
 
 This scans all source files (`.ts`, `.js`, `.py`, `.java`, `.rb`, `.cs`, `.go`,
@@ -46,13 +52,13 @@ To scan **all git repositories** found under the current directory (up to 4
 directory levels deep), use the `--discover` flag:
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/filescan.js" --discover
+node "/<plugin-root>/scripts/filescan.js" --discover
 ```
 
 To search from a different directory, pass `--root` (and optionally `--depth`):
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/filescan.js" --discover --root ~/projects --depth 3
+node "/<plugin-root>/scripts/filescan.js" --discover --root ~/projects --depth 3
 ```
 
 Discovery walks the filesystem from the search root looking for `.git`

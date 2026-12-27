@@ -14,9 +14,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { removeTree } from '../../../../test/helpers/remove-tree.ts';
 import { runPreToolUse } from '../../src/hooks/pre-tool-use-run.ts';
+import type { ScanDeadline } from '../../src/hooks/scan-response.ts';
 import type { HookOutput } from '../../src/hooks/shared.ts';
 
-const spent = vi.hoisted(() => ({ value: false }));
 const refusePayloads = vi.hoisted(() => ({ value: false }));
 const captured = vi.hoisted(() => ({ kinds: [] as string[] }));
 
@@ -47,10 +47,8 @@ vi.mock('@akasecurity/plugin-sdk', async (importOriginal) => {
   };
 });
 
-vi.mock('../../src/hooks/large-input.ts', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  callScanBudgetSpent: () => spent.value,
-}));
+// A call deadline already passed on its own clock, whatever performance.now() says.
+const spentDeadline: ScanDeadline = { at: 1_000, now: () => 1_001 };
 
 const pack = bundledDetections().find((p) =>
   p.rules.some((r) => r.id === 'code-flaws/deser-pickle'),
@@ -75,14 +73,13 @@ describe('a Bash command whose payload scan runs out of budget', () => {
   });
 
   afterEach(() => {
-    spent.value = false;
     refusePayloads.value = false;
     captured.kinds.length = 0;
     vi.unstubAllEnvs();
     removeTree(home);
   });
 
-  async function denied(command: string): Promise<boolean> {
+  async function denied(command: string, scanDeadline?: ScanDeadline): Promise<boolean> {
     const out: HookOutput[] = [];
     await runPreToolUse(
       { tool_name: 'Bash', tool_input: { command }, session_id: 'budget-test', cwd: home },
@@ -90,7 +87,7 @@ describe('a Bash command whose payload scan runs out of budget', () => {
         out.push(output);
         return Promise.resolve();
       },
-      { mode: 'hook' },
+      { mode: 'hook', ...(scanDeadline === undefined ? {} : { scanDeadline }) },
     );
     return out.some(
       (o) =>
@@ -118,8 +115,7 @@ describe('a Bash command whose payload scan runs out of budget', () => {
   });
 
   it('scans the command with every rule on, and records its findings once, when the payloads were not scanned', async () => {
-    spent.value = true;
-    expect(await denied(command)).toBe(true);
+    expect(await denied(command, spentDeadline)).toBe(true);
     // The payload went unscanned, so the deny comes from the command fallback.
     expect(captured.kinds).not.toContain('code_change');
     const db = openLocalDatabase(join(home, '.aka', 'data'), {
@@ -133,6 +129,13 @@ describe('a Bash command whose payload scan runs out of budget', () => {
     }
   });
 
+  it('stops scanning payloads on the call deadline the large-input bound uses, not on a second clock', async () => {
+    // The process clock is barely past the call's start, so only the deadline
+    // passed in can say the budget is spent.
+    expect(await denied(clean, spentDeadline)).toBe(false);
+    expect(captured.kinds).not.toContain('code_change');
+  });
+
   it('control: with budget left the .py payload is scanned and its finding recorded once', async () => {
     expect(await denied(command)).toBe(true);
     expect(captured.kinds).toContain('code_change');
@@ -144,6 +147,20 @@ describe('a Bash command whose payload scan runs out of budget', () => {
       expect(recent.filter((f) => f.ruleId === 'code-flaws/deser-pickle')).toHaveLength(1);
     } finally {
       db.close();
+    }
+  });
+
+  it('with no deadline passed, scans the payloads in a process that has been up past the scan deadline', async () => {
+    // The process clock reads a minute of uptime and keeps running in real time,
+    // so the default deadline must be measured from this call, not from 0.
+    const realNow = performance.now.bind(performance);
+    const start = realNow();
+    vi.spyOn(performance, 'now').mockImplementation(() => 60_000 + (realNow() - start));
+    try {
+      expect(await denied(clean)).toBe(false);
+      expect(captured.kinds).toContain('code_change');
+    } finally {
+      vi.restoreAllMocks();
     }
   });
 });

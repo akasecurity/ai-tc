@@ -48,6 +48,12 @@ export interface OutboundEncoderDeps {
   /** Opened only for content holding a secret pointer, and closed after it. */
   openVault: () => { vault: PointerFingerprinter; close(): void };
   /**
+   * Do not open a vault again once it has failed to open. A locked store holds the
+   * thread for its full busy timeout on each try. For an encoder that serves one
+   * hook; a long pass tries again for the next pointer.
+   */
+  rememberFailedVaultOpen?: boolean | undefined;
+  /**
    * The machine's effective detection rules beyond the compiled-in packs; its
    * secret-category rules are scanned with the bundled ones. A rejection holds
    * the capture.
@@ -163,6 +169,17 @@ export function createOutboundEncoder(deps: OutboundEncoderDeps): OutboundEncode
   const createScanner = deps.createScanner ?? ((p) => createSecretSpanScanner(p));
   // One scanner, and so at most one worker, for the encoder's whole life.
   let scanner: SecretSpanScanner | undefined;
+  let vaultFailed = false;
+
+  function openVault(): ReturnType<OutboundEncoderDeps['openVault']> | undefined {
+    if (vaultFailed) return undefined;
+    try {
+      return deps.openVault();
+    } catch {
+      vaultFailed = deps.rememberFailedVaultOpen === true;
+      return undefined;
+    }
+  }
 
   async function loadScanner(): Promise<SecretSpanScanner | undefined> {
     try {
@@ -199,7 +216,8 @@ export function createOutboundEncoder(deps: OutboundEncoderDeps): OutboundEncode
         pointer: string,
       ): Promise<{ text: string; sighting?: CaptureSighting }> => {
         if (keys === undefined) return failClosed;
-        opened ??= deps.openVault();
+        opened ??= openVault();
+        if (opened === undefined) return failClosed;
         let aliases: string[] | undefined;
         const result = await opened.vault.fingerprintPointer(pointer, (raw) => {
           const tokens = sightingTokens(keys, raw);
@@ -343,6 +361,7 @@ export function createStoreOutboundEncoder(
     db?: LocalDatabase | undefined;
     scanBound?: BoundedScanRequest | undefined;
     readSharing?: (() => boolean) | undefined;
+    rememberFailedVaultOpen?: boolean | undefined;
   },
 ): OutboundEncoder {
   const { db, scanBound } = opts;
@@ -355,6 +374,7 @@ export function createStoreOutboundEncoder(
     readKeys: () => readSightingKeys(base),
     readSharing: opts.readSharing ?? (() => readSightingSharing(base).sharing),
     readIdKey: () => (idKey ??= loadOrCreateCaptureIdKey(dataDirOf(base))),
+    rememberFailedVaultOpen: opts.rememberFailedVaultOpen,
     openVault: () => {
       if (db !== undefined) return { vault: storeVault(db, base), close: () => undefined };
       const opened = openLocalDatabase(dataDirOf(base));

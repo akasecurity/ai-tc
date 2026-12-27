@@ -9,9 +9,11 @@ import {
   openLocalDatabase,
   packEnablementRefusal,
   POLICY_CACHE_FILENAME,
+  readModPolicySnapshot,
   SETTINGS_FILENAME,
   settingsDir,
 } from '@akasecurity/persistence';
+import { bundledDetections } from '@akasecurity/plugin-sdk';
 import type { ActionTaken, InstalledPackInput, Policy, PolicyBundle } from '@akasecurity/schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -328,5 +330,20 @@ describe('setDetectionEnabled when the refusal arrives from another copy of the 
     });
     const result = await expectNoRejection(() => setDetectionEnabled(DETECTION_ID, false));
     expect(result).toEqual({ ok: false, error: DETECTION_WRITE_ERROR });
+  });
+});
+
+describe('the mod policy snapshot', () => {
+  it('carries every regex rule of a pack again after it was switched off and on', async () => {
+    const pack = bundledDetections().find(({ packId }) => packId === 'secrets');
+    if (pack === undefined) throw new Error('the secrets pack is not bundled');
+    const id = `${pack.namespace}/${pack.packId}`;
+    db().installedPacks.recordInventory([pack]);
+
+    expect(await setDetectionEnabled(id, false)).toMatchObject({ ok: true });
+    expect(await setDetectionEnabled(id, true)).toMatchObject({ ok: true });
+
+    const written = readModPolicySnapshot(dataDir(base))?.rules ?? [];
+    expect(written.map((rule) => rule.id).sort()).toEqual(pack.rules.map((rule) => rule.id).sort());
   });
 });

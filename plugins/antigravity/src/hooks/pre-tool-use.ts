@@ -11,31 +11,30 @@
  * There is no `updatedInput` equivalent, so a redact policy DENIES rather than
  * masking in place — see pre-tool-use-decision.ts.
  *
- * FAIL-OPEN ON A FAIL-CLOSED HOST: Antigravity reads a non-zero exit, a killed
- * hook, or an unparseable payload as a `deny` on every tool call. Exiting
- * quietly is therefore not fail-open here the way it is on Claude Code and
- * Codex — `runHookFailOpen` writes an explicit {"decision":"allow"} on every
- * error path, including a throw and the watchdog.
+ * FAIL-OPEN ON A HOST THAT CAN FAIL CLOSED: Antigravity before 1.5.25 reads a
+ * non-zero exit, a killed hook, or an unparseable payload as a `deny` on every
+ * tool call; from 1.5.25 on the call runs. A failing hook is therefore not
+ * fail-open here the way it is on Claude Code and Codex — `runHookFailOpen`
+ * writes an explicit {"decision":"allow"} on every error path, including a throw
+ * and the watchdog.
  */
 import { createPluginRuntime, loadConfig } from '@akasecurity/plugin-sdk';
 import { SOURCE_TOOL } from '@akasecurity/schema';
 
+import { screenMarker } from '../hook-notice.ts';
 import { HOOK_SCAN_DEADLINE_MS, largeInputBound } from './large-input.ts';
-import type { ScannedField } from './pre-tool-use-decision.ts';
+import { ALLOW, decideInputPointerDeny, SCANNABLE_FIELDS } from './pre-tool-use-decision.ts';
+import { inputTexts, scanCall } from './scan-input.ts';
 import {
-  ALLOW,
-  decideInputPointerDeny,
-  decidePreToolUse,
-  SCANNABLE_FIELDS,
-} from './pre-tool-use-decision.ts';
-import {
-  baseMetadata,
+  callMetadata,
   captureScopeKey,
   getString,
   parseJson,
   readStdin,
   readToolCall,
   runHookFailOpen,
+  spawnFailOpenCount,
+  targetPathOf,
 } from './shared.ts';
 import {
   claimStoreDegradedWarning,
@@ -67,6 +66,9 @@ async function main(): Promise<unknown> {
   if (pointerDeny) return pointerDeny;
 
   const config = loadConfig();
+  // The health and setup screens report whether this hook is on, and it is their
+  // own command that shows it (see ../hook-notice.ts).
+  const markAnswered = screenMarker(config.dataDir, getString(input, 'conversationId'), call);
   // A symlinked store path redirects the corpus without failing anything;
   // say so once per session (stderr, so the stdout contract is untouched).
   warnIfStoreRedirected(config, getString(input, 'conversationId'));
@@ -88,7 +90,8 @@ async function main(): Promise<unknown> {
   const gateway = opened.gateway;
   // A field at or above the large-input threshold is scanned under a deadline
   // shared by every field of this call, and refused if that scan does not
-  // finish (see large-input.ts).
+  // finish (see large-input.ts). The loop over the texts has limits of its own
+  // (see scan-input.ts).
   const runtime = createPluginRuntime(gateway, config.settings, {
     dataDir: config.dataDir,
     largeInput: largeInputBound(HOOK_SCAN_DEADLINE_MS),
@@ -102,12 +105,8 @@ async function main(): Promise<unknown> {
   // the enforcement decisions that are the point of the kind. Same split as
   // Claude Code's Write/Edit vs Bash.
   const kind = call.name === 'run_command' ? 'tool_use' : 'code_change';
-  const metadata = baseMetadata(input) ?? {};
-  metadata.toolName = call.name;
-  // Both file-writing tools name their target the same way, so the finding
-  // carries the path it was written to. Absent on run_command.
-  const targetFile = getString(call.args, 'TargetFile');
-  if (targetFile) metadata.filePath = targetFile;
+  const targetFile = targetPathOf(call.args);
+  const metadata = callMetadata(input, call.name, targetFile);
   // A target is keyed by the checkout that holds it, whatever root it sits under
   // or none, never by the first root the slug above comes from; a relative one
   // is read against the one root there is, and with several roots it has no key.
@@ -116,36 +115,14 @@ async function main(): Promise<unknown> {
   // attribute and the metadata is a wire shape.
   const scopeKey = captureScopeKey(input, targetFile);
 
-  const scanned: ScannedField[] = [];
-  try {
-    for (const spec of fields) {
-      const value = call.args[spec.field];
-      if (typeof value !== 'string' || value === '') continue;
-
-      const result = await runtime.capture(
-        { kind, sourceTool: SOURCE_TOOL.Antigravity, text: value, metadata, scopeKey },
-        {
-          ...(kind === 'tool_use' ? { persist: 'with-findings' as const } : {}),
-          // This host's PreToolUse has no `updatedInput`, so NO argument can be
-          // masked in place — the whole call is unrewritable, not just the
-          // fields that execute. A resolved redact therefore degrades to the
-          // configured `redactFallback` inside the runtime, which is the one
-          // place the emitted decision, the recorded action and the ledger all
-          // read. This hook used to escalate it to a deny itself and record it
-          // as `redact`, which described a masking that never happened.
-          rewritable: false,
-        },
-      );
-      scanned.push({ spec, result });
-      // A refused field denies the whole call (decidePreToolUse), so scanning
-      // the rest would only spend the time the deadline is there to protect.
-      if (result.scanIncomplete !== undefined) break;
-    }
-  } finally {
-    await runtime.close();
-  }
-
-  return decidePreToolUse(call.name, scanned);
+  const output = await scanCall(
+    runtime,
+    { kind, sourceTool: SOURCE_TOOL.Antigravity, metadata, scopeKey },
+    { name: call.name, texts: inputTexts(call.args, fields) },
+  );
+  if (output.decision !== 'deny' && runtime.ranWithoutRules()) spawnFailOpenCount('rules-skipped');
+  markAnswered(output);
+  return output;
 }
 
-await runHookFailOpen(main, ALLOW);
+await runHookFailOpen(main, 'pre-tool-use-threw', ALLOW);

@@ -2,6 +2,7 @@ import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 
 import type {
   ActivitySession,
+  ActivitySessionSparkline,
   ActivitySessionSummary,
   AuditEvent,
   AuditEventKind,
@@ -16,6 +17,8 @@ import type {
   TokenRollup,
 } from '@akasecurity/schema';
 import {
+  ACTIVITY_SPARKLINE_BUCKETS,
+  ACTIVITY_SPARKLINE_MAX_SESSIONS,
   ActivityLink,
   buildTokenReports,
   COWORK_GRANTS_ATTRIBUTE,
@@ -235,6 +238,13 @@ function resolveLifecycle(
   }
   return { status: 'completed', endedAtMs: lastActivityMs };
 }
+
+// A session root's stored title: its `content`, else the title of the Cowork
+// session it was imported from, which stays in the grants and is never copied
+// onto the root's own attributes.
+const SESSION_TITLE = `coalesce(nullif(content, ''),
+  CASE WHEN json_type(attributes, '$.${COWORK_GRANTS_ATTRIBUTE}.title') = 'text'
+       THEN json_extract(attributes, '$.${COWORK_GRANTS_ATTRIBUTE}.title') END)`;
 
 // A never-blank session title: the stored `content`, else the project, else the
 // repo, else a short session-id stub — so a session root written without a title
@@ -508,11 +518,12 @@ const SESSION_ROOT = `event_type = 'session'`;
 // own capture status on every load whether or not the user ever typed anything
 // — so none of the three alone makes a session worth listing. Correlates on
 // the outer `audit_events` row; served by idx_audit_session (root_session_id,
-// started_at).
+// started_at). The stats counters judge "active" and "live" by the same kinds.
+const BOOKKEEPING_KINDS = `('hook', 'config_scan', 'capture_status')`;
 const HAS_ACTIVITY = `EXISTS (
   SELECT 1 FROM audit_events c
   WHERE c.root_session_id = audit_events.id
-    AND c.event_type NOT IN ('hook', 'config_scan', 'capture_status'))`;
+    AND c.event_type NOT IN ${BOOKKEEPING_KINDS})`;
 
 /**
  * Activity read views over the local `audit_events` store. Runs the
@@ -532,15 +543,31 @@ export class SqliteActivityRepository implements ActivityReadPort {
     const window = todayWindow(tz ?? defaultTimeZone(), this.now());
     const { startMs, endMs } = window;
 
-    // Only sessions with real activity — background `claude` launches record a
-    // root (plus hook/config-scan bookkeeping) and nothing else, and would
-    // otherwise dominate the count on stores where they outnumber real work.
+    // Sessions active today: started today, or with a non-bookkeeping event
+    // that started or ended today, so a session running since yesterday counts,
+    // and so does one whose only work today is a tool call that crossed
+    // midnight. The arms match liveNow's, so a live session is always active. Only sessions with real
+    // activity — background `claude` launches record a root (plus
+    // hook/config-scan bookkeeping) and nothing else, and would otherwise
+    // dominate the count on stores where they outnumber real work. The roots
+    // are sought by primary key from today's rows, as liveNow's are below.
     const sessionsToday = countScalar(
       this.db,
-      `SELECT count(*) AS n FROM audit_events
-           WHERE ${SESSION_ROOT} AND started_at >= ? AND started_at < ?
+      `SELECT count(*) AS n FROM audit_events INDEXED BY sqlite_autoindex_audit_events_1
+           WHERE ${SESSION_ROOT}
+             AND id IN (
+               SELECT id FROM audit_events
+                WHERE event_type = 'session' AND started_at >= ? AND started_at < ?
+               UNION
+               SELECT root_session_id FROM audit_events INDEXED BY idx_audit_started_at
+                WHERE started_at >= ? AND started_at < ?
+                  AND event_type NOT IN ${BOOKKEEPING_KINDS}
+               UNION
+               SELECT root_session_id FROM audit_events INDEXED BY idx_audit_ended_at
+                WHERE ended_at >= ? AND ended_at < ?
+                  AND event_type NOT IN ${BOOKKEEPING_KINDS})
              AND ${HAS_ACTIVITY}`,
-      [startMs, endMs],
+      [startMs, endMs, startMs, endMs, startMs, endMs],
     );
 
     // liveNow — open sessions still recently active (tz-independent, no day
@@ -576,17 +603,10 @@ export class SqliteActivityRepository implements ActivityReadPort {
     // same name. The indexes named are ones every open store carries, since
     // opening runs the migrations, so the hard requirement `INDEXED BY`
     // introduces is already met; activity-probe-plans.test.ts pins the plan.
-    // The two descendant branches below exclude `capture_status` for the same
-    // reason HAS_ACTIVITY does, and the exclusion has to be made in both or
-    // they disagree about one session: a browser tab relays a status on every
-    // load and again on unload whether or not anyone typed, so the unload
-    // report alone re-armed a thirty-minute "live" window for a session
-    // `listSessions({ excludeEmpty: true })` and `sessionsToday` both leave
-    // out — the Activity page then read "Live now: 1" with no matching row in
-    // the list beneath it. Only this kind, not all three HAS_ACTIVITY names:
-    // `hook` and `config_scan` carry the same asymmetry on `main` and are a
-    // separate question, while capture status is the first of the three that
-    // fires with no user activity at all.
+    // The two descendant branches exclude the bookkeeping kinds, as
+    // sessionsToday's do: otherwise a hook or a tab's capture status alone
+    // keeps a session live that the count beside it and the list beneath it
+    // both leave out.
     const liveThreshold = this.now() - LIVE_ACTIVITY_WINDOW_MS;
     const liveNow = countScalar(
       this.db,
@@ -596,10 +616,10 @@ export class SqliteActivityRepository implements ActivityReadPort {
                SELECT id FROM audit_events WHERE event_type = 'session' AND started_at >= ?
                UNION
                SELECT root_session_id FROM audit_events INDEXED BY idx_audit_started_at
-                WHERE started_at >= ? AND event_type <> 'capture_status'
+                WHERE started_at >= ? AND event_type NOT IN ${BOOKKEEPING_KINDS}
                UNION
                SELECT root_session_id FROM audit_events INDEXED BY idx_audit_ended_at
-                WHERE ended_at >= ? AND event_type <> 'capture_status')`,
+                WHERE ended_at >= ? AND event_type NOT IN ${BOOKKEEPING_KINDS})`,
       [liveThreshold, liveThreshold, liveThreshold],
     );
 
@@ -673,11 +693,14 @@ export class SqliteActivityRepository implements ActivityReadPort {
       // `target`, the masked WebFetch url / Bash command, and no `content`), so
       // a search for a command or a url found nothing while the timeline showed
       // it. A commit or refusal row is searched by the title and detail the
-      // timeline composes for it, and a commit also by its whole sha. The two
+      // timeline composes for it, and a commit also by its whole sha. A Cowork
+      // root with no `content` is searched by the grants title it displays
+      // (see `SESSION_TITLE`). The two
       // expressions have to move together — if one grows a field, so does the
       // other.
       conditions.push(
         `(content LIKE ? ESCAPE '\\'
+          OR json_extract(attributes, '$.${COWORK_GRANTS_ATTRIBUTE}.title') LIKE ? ESCAPE '\\'
           OR json_extract(attributes, '$.project') LIKE ? ESCAPE '\\'
           OR json_extract(attributes, '$.repo') LIKE ? ESCAPE '\\'
           OR json_extract(attributes, '$.branches') LIKE ? ESCAPE '\\'
@@ -697,7 +720,7 @@ export class SqliteActivityRepository implements ActivityReadPort {
                           OR ${recordDetailSql('d')} LIKE ? ESCAPE '\\'
                       END)))`,
       );
-      params.push(...Array<string>(11).fill(pattern));
+      params.push(...Array<string>(12).fill(pattern));
     }
     // Zero-activity sessions matching the filters so far (range/harness/q, no
     // cursor — the count is page-independent). Always reported, so the UI's
@@ -726,7 +749,7 @@ export class SqliteActivityRepository implements ActivityReadPort {
       this.db.prepare(
         `SELECT id,
                 json_extract(attributes, '$.harness') AS harness,
-                content AS title,
+                ${SESSION_TITLE} AS title,
                 json_extract(attributes, '$.project') AS project,
                 json_extract(attributes, '$.repo') AS repo,
                 json_extract(attributes, '$.branches') AS branches,
@@ -775,7 +798,7 @@ export class SqliteActivityRepository implements ActivityReadPort {
       this.db.prepare(
         `SELECT id,
                 json_extract(attributes, '$.harness') AS harness,
-                content AS title,
+                ${SESSION_TITLE} AS title,
                 json_extract(attributes, '$.project') AS project,
                 json_extract(attributes, '$.repo') AS repo,
                 json_extract(attributes, '$.branches') AS branches,
@@ -1006,6 +1029,56 @@ export class SqliteActivityRepository implements ActivityReadPort {
     const seen = new Set<HarnessType>();
     for (const row of rows) seen.add(toHarness(row.harness));
     return Promise.resolve([...seen]);
+  }
+
+  /**
+   * Each session's events counted into `ACTIVITY_SPARKLINE_BUCKETS` equal spans
+   * between its first and last event. One statement for the whole page, all
+   * covering seeks on idx_audit_session: two per session for the span, one per
+   * session for the events.
+   */
+  sessionActivity(
+    sessionIds: readonly string[],
+  ): Promise<Record<string, ActivitySessionSparkline>> {
+    const ids = [...new Set(sessionIds)];
+    if (ids.length > ACTIVITY_SPARKLINE_MAX_SESSIONS) {
+      return Promise.reject(
+        new RangeError(
+          `sessionActivity takes at most ${String(ACTIVITY_SPARKLINE_MAX_SESSIONS)} ids`,
+        ),
+      );
+    }
+    if (ids.length === 0) return Promise.resolve({});
+    const rows = allRows<{ id: string; bucket: number; n: number }>(
+      this.db.prepare(
+        `WITH span AS MATERIALIZED (
+           SELECT ids.value AS id,
+                  (SELECT min(started_at) FROM audit_events WHERE root_session_id = ids.value) AS lo,
+                  (SELECT max(started_at) FROM audit_events WHERE root_session_id = ids.value) AS hi
+           FROM json_each(?) AS ids)
+         SELECT span.id AS id,
+                CASE WHEN span.hi = span.lo THEN 0
+                     ELSE min(${String(ACTIVITY_SPARKLINE_BUCKETS - 1)},
+                              ((e.started_at - span.lo) * ${String(ACTIVITY_SPARKLINE_BUCKETS)}) / (span.hi - span.lo))
+                END AS bucket,
+                count(*) AS n
+         FROM span
+         JOIN audit_events e INDEXED BY idx_audit_session ON e.root_session_id = span.id
+         GROUP BY span.id, bucket`,
+      ),
+      [JSON.stringify(ids)],
+    );
+    // A Map, so an id such as `constructor` never meets an inherited property.
+    const byId = new Map<string, ActivitySessionSparkline>();
+    for (const row of rows) {
+      let entry = byId.get(row.id);
+      if (entry === undefined) {
+        entry = { buckets: Array<number>(ACTIVITY_SPARKLINE_BUCKETS).fill(0) };
+        byId.set(row.id, entry);
+      }
+      entry.buckets[row.bucket] = row.n;
+    }
+    return Promise.resolve(Object.fromEntries(byId));
   }
 
   /**

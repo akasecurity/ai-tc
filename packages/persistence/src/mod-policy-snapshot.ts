@@ -204,10 +204,24 @@ export function modPolicyInputFromStore(
   };
 }
 
-/** Rebuilds the snapshot from the store and writes it. Never throws: a hook path calls this. */
+/** The probe keys of the regex rules the snapshot on disk carries, each vetted when it was written. */
+function vettedKeysOnDisk(dataDir: string): ReadonlySet<string> {
+  const keys = new Set<string>();
+  for (const { matcher } of readModPolicySnapshot(dataDir)?.rules ?? []) {
+    if (matcher.type === 'regex') keys.add(regexProbeKey(matcher));
+  }
+  return keys;
+}
+
+/**
+ * Rebuilds the snapshot from the store and writes it. A regex rule the snapshot
+ * on disk already carries stays in, so a caller that passes no shipped matchers
+ * does not drop it. Never throws: a hook path calls this.
+ */
 export function refreshModPolicySnapshot(dataDir: string, sources: ModPolicySources): void {
   try {
-    writeModPolicySnapshot(dataDir, buildModPolicySnapshot(modPolicyInputFromStore(sources)));
+    const input = modPolicyInputFromStore(sources, vettedKeysOnDisk(dataDir));
+    writeModPolicySnapshot(dataDir, buildModPolicySnapshot(input));
   } catch {
     // Fail-open: a snapshot that cannot be written leaves the mod on its last one.
   }

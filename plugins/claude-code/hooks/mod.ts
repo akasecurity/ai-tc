@@ -1,4 +1,4 @@
-import type { Hook, Register } from 'claude-code';
+import type { Hook, Register, RenderElement } from 'claude-code';
 import { update } from 'claude-code';
 
 import {
@@ -644,6 +644,9 @@ async function noteModRunning($: Dollar): Promise<void> {
 
 type RenderArgs = Parameters<Hook<'ui.render'>>;
 type RenderDollar = RenderArgs[0];
+// One render hook is registered under several matchers, so it is generic in the
+// input it is given: `next` then takes what that registration's `next` takes.
+type RenderNext<E> = (e: E) => ReturnType<RenderArgs[2]>;
 
 // What the screen shows for one complete vault pointer, resolved once by the
 // helper. `badge` is the masked form; null means the pointer is not to be
@@ -901,7 +904,7 @@ function slotsFor(e: RenderArgs[1]): (token: string) => boolean {
   });
 }
 
-async function revealRender($: RenderDollar, e: RenderArgs[1], next: RenderArgs[2]) {
+async function revealRender<E extends RenderArgs[1]>($: RenderDollar, e: E, next: RenderNext<E>) {
   try {
     const props = e.props as { text?: unknown };
     // The cheap exit for nearly every message: no pointer opening, nothing to do.
@@ -955,7 +958,7 @@ type BandDollar = BandArgs[0];
 
 // The band above the prompt: the session's recent findings, one chip each in the
 // severity's colour, with a dismiss button. Anything unexpected draws nothing.
-async function bandRender($: BandDollar, e: BandArgs[1], next: BandArgs[2]) {
+async function bandRender<E extends BandArgs[1]>($: BandDollar, e: E, next: RenderNext<E>) {
   try {
     if ((e.props as { hasSurvey?: boolean }).hasSurvey === true) return next(e);
     // Read for its subscription only: a new version redraws the band.
@@ -991,7 +994,7 @@ async function bandRender($: BandDollar, e: BandArgs[1], next: BandArgs[2]) {
         role: 'dismiss',
         onPress: () => void dismissBand($),
       }),
-    );
+    ) as RenderElement; // `h` is typed wider than what a constructor returns
   } catch {
     return next(e);
   }
@@ -1156,7 +1159,7 @@ function pointerRows(
 
 // The findings pane: the session's findings newest first, a row of severity
 // filters above them. Anything unexpected hands on to the engine's pane.
-async function paneRender($: PaneDollar, e: BandArgs[1], next: BandArgs[2]) {
+async function paneRender<E extends BandArgs[1]>($: PaneDollar, e: E, next: RenderNext<E>) {
   try {
     // Read for their subscriptions only: a new version redraws the pane.
     await $.state.get(findingsVersion);
@@ -1206,7 +1209,7 @@ async function paneRender($: PaneDollar, e: BandArgs[1], next: BandArgs[2]) {
           ...pointerRows(ui, $, f),
         ),
       ),
-    );
+    ) as RenderElement; // `h` is typed wider than what a constructor returns
   } catch {
     return next(e);
   }

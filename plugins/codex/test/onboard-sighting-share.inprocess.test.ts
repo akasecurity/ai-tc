@@ -1,5 +1,5 @@
-// The onboarding writer's credential-sightings flags, run in-process so
-// coverage sees the source the built script is bundled from. The script does
+// The onboarding writer's credential-sightings flags and its posture write, run
+// in-process so coverage sees the source the built script is bundled from. The script does
 // its work at module load, so the module registry is reset before every import,
 // `process.exit` throws to stop it where the script would, and `os.homedir()`
 // points at a throwaway home per case.
@@ -10,9 +10,11 @@ import { join } from 'node:path';
 
 import {
   applyOnboarding,
+  openLocalDatabase,
   settingsDir,
   writeControlPlaneCredential,
 } from '@akasecurity/persistence';
+import { bundledDetections } from '@akasecurity/plugin-sdk';
 import {
   isSightingShareConsentValid,
   SIGHTING_SHARE_PAYLOAD_NOTE,
@@ -135,5 +137,34 @@ describe('onboard credential-sightings flags', () => {
     const result = await onboard(['--sighting-share-consent', 'maybe']);
     expect(result.code).toBe(1);
     expect(result.stdout).toContain('invalid --sighting-share-consent "maybe"');
+  });
+});
+
+describe('onboard --posture over a store that holds the shipped packs', () => {
+  const chooseBlock = async (packPolicy?: string): Promise<string> => {
+    const db = openLocalDatabase(join(base(), 'data'));
+    try {
+      db.installedPacks.recordInventory(bundledDetections());
+      if (packPolicy !== undefined) db.installedPacks.setPolicy('aka', 'secrets', packPolicy);
+    } finally {
+      db.close();
+    }
+    const posture = Object.fromEntries([['secret', 'block']]);
+    const result = await onboard(['--posture', JSON.stringify(posture)]);
+    expect(result.code).toBe(0);
+    return result.stdout;
+  };
+
+  it('confirms the level and names no pack when it reaches them all', async () => {
+    const stdout = await chooseBlock();
+    expect(stdout).toContain('✓ Set all 1 detection categories');
+    expect(stdout).not.toContain('lower level');
+  });
+
+  it('names a pack the user set lower right after the confirmation', async () => {
+    expect(await chooseBlock('monitor')).toContain(
+      '✓ Set all 1 detection categories\n' +
+        '! Still at a lower level of their own: Secrets & Credentials.',
+    );
   });
 });

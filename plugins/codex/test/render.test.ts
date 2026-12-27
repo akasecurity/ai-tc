@@ -499,6 +499,7 @@ describe('renderFirstRun — installed card', () => {
             severity: 'critical',
           }),
         ],
+        hooks: 'running',
         ...over,
       },
       REGISTRY,
@@ -630,6 +631,7 @@ describe('renderFirstRun — installed card', () => {
         findings: 0,
         recommendations: 0,
         topFindings: [],
+        hooks: 'running',
         // worthALook intentionally omitted — nothing surfaced.
       },
       REGISTRY,
@@ -1038,7 +1040,7 @@ describe('read-surface footers name skills this host can actually invoke', () =>
 
   it('the health footer names the recommend skill', () => {
     const findings = [finding(), finding({ category: 'pii', severity: 'low' })];
-    const out = renderHealth(buildHealthReport(summary, findings, []));
+    const out = renderHealth(buildHealthReport(summary, findings, []), 'running');
     expect(out).toContain('Use the aka-recommend skill to review');
     // No slash-command form of any kind reaches this host's transcript.
     expect(out).not.toContain('/aka:');
@@ -1051,7 +1053,7 @@ describe('read-surface footers name skills this host can actually invoke', () =>
     // The footer renders only on the populated path, so an empty build would
     // leave every assertion below holding vacuously.
     expect(recs.length).toBeGreaterThan(0);
-    const out = renderRecommend(recs, status);
+    const out = renderRecommend(recs, status, 'running');
     expect(out).toContain('Use aka-recommend <n> to act on one, or aka-health for the summary.');
     expect(out).not.toContain('/aka:');
     expect(out).not.toContain('/health');
@@ -1062,8 +1064,8 @@ describe('read-surface footers name skills this host can actually invoke', () =>
     // a footer that grows a third skill is checked too. Listing them instead
     // would pass while that third skill was renamed out of existence.
     const findings = [finding(), finding({ category: 'pii', severity: 'low' })];
-    const health = renderHealth(buildHealthReport(summary, findings, []));
-    const recommend = renderRecommend(buildRecommendations(findings), status);
+    const health = renderHealth(buildHealthReport(summary, findings, []), 'running');
+    const recommend = renderRecommend(buildRecommendations(findings), status, 'running');
     const named = [
       ...health.matchAll(/\baka-[a-z-]+/g),
       ...recommend.matchAll(/\baka-[a-z-]+/g),
@@ -1072,6 +1074,74 @@ describe('read-surface footers name skills this host can actually invoke', () =>
     for (const skill of named) expect(REGISTRY).toContain(skill);
   });
 });
+
+// With findings in the store these screens are full, and the notice must not be
+// left to the empty ones.
+describe.each([
+  { hooks: 'missing', footer: 'PreToolUse hook left no mark' },
+  { hooks: 'unknown', footer: 'PreToolUse hook not checked' },
+] as const)('screens with content while the hooks are $hooks', ({ hooks, footer }) => {
+  const status = {
+    score: 100,
+    unreviewed: { critical: 0, high: 0, medium: 0, low: 1 },
+    openFindings: 1,
+  };
+
+  it.each([
+    ['findings', () => renderFindings([finding()], status, undefined, hooks)],
+    ['recommend', () => renderRecommend(buildRecommendations([finding()]), status, hooks)],
+  ])('%s points to /hooks and gives no score', (_name, render) => {
+    const out = render();
+    expect(out).toContain('/hooks');
+    expect(out).toContain(footer);
+    expect(out).not.toContain('/100');
+  });
+
+  it('the setup summary points to /hooks, gives no score and does not say all set', () => {
+    const out = renderFirstRun(
+      {
+        calibration: 'scan',
+        health: 100,
+        findings: 3,
+        recommendations: 1,
+        worthALook: 1,
+        topFindings: [finding()],
+        hooks,
+      },
+      readRegisteredSkills(),
+    );
+    expect(out).toContain('/hooks');
+    expect(out).toContain('3 detections');
+    expect(out).not.toContain('/100');
+    expect(out).not.toContain("You're all set");
+  });
+
+  it('the setup summary does not call an empty store clean', () => {
+    const out = renderFirstRun(
+      { calibration: 'floor', health: 100, findings: 0, recommendations: 0, hooks },
+      readRegisteredSkills(),
+    );
+    expect(out).toContain('/hooks');
+    expect(out).toContain('No findings recorded yet.');
+    expect(out).not.toContain('Nothing needs your attention');
+    expect(out).not.toContain('starting clean');
+  });
+});
+
+it.each(['running', 'missing', 'unknown'] as const)(
+  'an empty findings screen names the level it was filtered to, hooks %s',
+  (hooks) => {
+    const status = {
+      score: 72,
+      unreviewed: { critical: 1, high: 0, medium: 0, low: 0 },
+      openFindings: 1,
+    };
+    const out = renderFindings([], status, 'low', hooks);
+    expect(out).toContain('No low findings recorded yet');
+    expect(out.includes('/hooks')).toBe(hooks !== 'running');
+    expect(out).not.toContain('/100');
+  },
+);
 
 describe('renderFindings — variable name', () => {
   it('shows the variable a secret was assigned to beside its masked match', () => {
@@ -1084,5 +1154,52 @@ describe('renderFindings — variable name', () => {
     const name = ['STRIPE', 'SECRET', 'KEY'].join('_');
     const out = renderFindings([finding({ variableName: name })], status).replace(ansi, '');
     expect(out).toContain(`${name} = AKIA…MPLE`);
+  });
+});
+
+// The card cannot see whether a settings write succeeded.
+it.each(['missing', 'unknown'] as const)(
+  'the first-run card does not say the settings were saved while the hook is %s',
+  (hooks) => {
+    const out = renderFirstRun(
+      { calibration: 'floor', health: 100, findings: 0, recommendations: 0, hooks },
+      readRegisteredSkills(),
+    );
+    expect(out).not.toContain('settings are saved');
+    expect(out.startsWith('! ')).toBe(true);
+  },
+);
+
+it('the first-run card does not take the hooks to be running when no state is given', () => {
+  const out = renderFirstRun(
+    { calibration: 'floor', health: 100, findings: 0, recommendations: 0 },
+    readRegisteredSkills(),
+  );
+  expect(out).toContain('Could not check whether Codex runs');
+  expect(out).not.toContain("You're all set");
+});
+
+describe('a screen told nothing about the hook', () => {
+  const status = {
+    score: 72,
+    unreviewed: { critical: 0, high: 0, medium: 0, low: 1 },
+    openFindings: 1,
+  };
+  const summary: HealthSummary = {
+    findings: 1,
+    byAction: { block: 0, redact: 0, warn: 0, allow: 0, log: 1 },
+    bySeverity: { critical: 0, high: 0, medium: 0, low: 1 },
+    coverage: 1,
+  };
+
+  it.each([
+    ['findings', () => renderFindings([finding()], status)],
+    ['empty findings', () => renderFindings([], status)],
+    ['recommend', () => renderRecommend(buildRecommendations([finding()]), status)],
+    ['health', () => renderHealth(buildHealthReport(summary, [finding()], []))],
+  ])('%s gives no score', (_name, render) => {
+    const out = render();
+    expect(out).toContain('PreToolUse hook');
+    expect(out).not.toContain('/100');
   });
 });

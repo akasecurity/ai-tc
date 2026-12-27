@@ -20,6 +20,7 @@ import {
   claudeConfigPath,
   claudeSettingsPaths,
   claudeSettingsVeto,
+  loginSettled,
   readClaudeLogin,
 } from './claude-login.ts';
 import type { ResolvedAnchor, SessionAnchor, TranscriptScanCache } from './claude-session.ts';
@@ -206,7 +207,8 @@ function memoHit(
  * One hook's account check: the login view first, recorded in the session log;
  * then, for a work view, the transcript's anchor and the full validation. A
  * memo from an earlier hook stands in for the full run only when nothing it
- * covers has changed and the key is already in scope.
+ * covers has changed and the key is already in scope. None is left while the
+ * login file is so fresh that a second write could keep its mtime.
  */
 export function checkClaudeHook(input: ClaudeHookInput): ClaudeHookResult {
   try {
@@ -233,7 +235,7 @@ export function checkClaudeHook(input: ClaudeHookInput): ClaudeHookResult {
         ? validateClaudeSession({ anchor: resolved.anchor, login, env, settingsVeto, ctx })
         : { key: hit, basis: isManual(ctx, hit) ? 'manual' : 'remembered' };
     const memo =
-      isAccountMatch(check) && login.status === 'ok'
+      isAccountMatch(check) && login.status === 'ok' && loginSettled(login.mtimeMs, now)
         ? {
             bd: ctx.bindingHash,
             h: sessionAccountHash(check.key),

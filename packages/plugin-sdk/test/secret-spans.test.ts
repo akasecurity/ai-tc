@@ -204,3 +204,110 @@ describe('secret rules beyond the bundled packs', () => {
     expect(DEFAULT_SECRET_SCAN_BOUND.budgetMs).toBe(ISOLATED_SCAN_BUDGET_MS);
   });
 });
+
+describe('secret spans for forwarding, beside a pointer and past the engine window', () => {
+  const pointer = `[[aka:secret:ABCDEFG.${'A'.repeat(26)}.${'B'.repeat(16)}]]`;
+  const password = ['Tr0ub4dor', '3xKq9ZvLm'].join('');
+  const filler = (n: number): string =>
+    'lorem ipsum dolor sit amet. '.repeat(Math.ceil(n / 28)).slice(0, n);
+  const covers = (
+    spans: { start: number; end: number }[],
+    text: string,
+    value: string,
+  ): boolean => {
+    const at = text.indexOf(value);
+    return spans.some((s) => s.start <= at && s.end >= at + value.length);
+  };
+
+  it('covers a connection-string password that ends in a pointer, and not the pointer', () => {
+    const text = `postgres://admin:${password}${pointer}@db.internal:5432/app`;
+    const spans = findSecretSpans(text);
+    expect(covers(spans, text, password)).toBe(true);
+    const at = text.indexOf(pointer);
+    for (const s of spans) expect(s.end <= at || s.start >= at + pointer.length).toBe(true);
+  });
+
+  it('covers a token past character 200,000', () => {
+    const value = patShaped(11);
+    const text = `${filler(216_000)} ${value}`;
+    expect(covers(findSecretSpans(text), text, value)).toBe(true);
+  });
+
+  it('covers a token past character 200,000 through the bundled-only scanner', async () => {
+    const value = patShaped(13);
+    const text = `${filler(216_000)} ${value}`;
+    const scanner = createSecretSpanScanner(secretRulePartition([]));
+    try {
+      expect(covers(await scanner.find(text), text, value)).toBe(true);
+    } finally {
+      await scanner.close();
+    }
+  });
+
+  describe('with an unverified regex rule installed', () => {
+    const installed: Rule = {
+      specVersion: 1,
+      id: 'acme/internal-regex',
+      name: 'Internal token by pattern',
+      category: 'secret',
+      severity: 'high',
+      matcher: { type: 'regex', pattern: `${['ACME', 'TOK'].join('')}[0-9]{10}`, flags: 'g' },
+    };
+    const partition = secretRulePartition([installed]);
+
+    it('takes the bounded path', () => {
+      expect(partition.unverified.map((r) => r.id)).toEqual(['acme/internal-regex']);
+    });
+
+    it('covers a token past character 200,000', async () => {
+      const value = patShaped(17);
+      const text = `${filler(216_000)} ${value}`;
+      const scanner = createSecretSpanScanner(partition);
+      try {
+        const spans = await scanner.find(text);
+        expect(covers(spans, text, value)).toBe(true);
+        expect(spans.find((s) => s.value === value)?.ruleId).toBe('secrets/github-pat');
+      } finally {
+        await scanner.close();
+      }
+    });
+
+    it('covers a connection-string password that ends in a pointer, and not the pointer', async () => {
+      const text = `postgres://admin:${password}${pointer}@db.internal:5432/app`;
+      const scanner = createSecretSpanScanner(partition);
+      try {
+        const spans = await scanner.find(text);
+        expect(covers(spans, text, password)).toBe(true);
+        const at = text.indexOf(pointer);
+        for (const s of spans) expect(s.end <= at || s.start >= at + pointer.length).toBe(true);
+      } finally {
+        await scanner.close();
+      }
+    });
+
+    it('names no value for a match a pointer cuts short', async () => {
+      const text = `postgres://admin:${password}${pointer}@db.internal:5432/app`;
+      const scanner = createSecretSpanScanner(partition);
+      try {
+        const spans = await scanner.find(text);
+        expect(spans.find((s) => covers([s], text, password))?.value).toBeUndefined();
+      } finally {
+        await scanner.close();
+      }
+    });
+  });
+});
+
+describe('secret spans for a match a pointer splits', () => {
+  const pointer = `[[aka:secret:ABCDEFG.${'A'.repeat(26)}.${'B'.repeat(16)}]]`;
+
+  it.each([
+    `postgres://${pointer}:pw9x@db.internal:5432/app`,
+    `"auth": "${pointer}"`,
+    `Authorization: Basic ${pointer}`,
+  ])('masks the pieces of %j without naming a value', (text) => {
+    const spans = findSecretSpans(text);
+    expect(spans.length).toBeGreaterThan(0);
+    for (const s of spans) expect(s.value).toBeUndefined();
+  });
+});

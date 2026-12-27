@@ -58,6 +58,19 @@ interface Probe {
 
 const STATS_PROBES: readonly Probe[] = [
   {
+    name: 'sessionsToday',
+    statement: (sql) => sql.includes('UNION') && sql.includes('started_at < ?'),
+    // Each root sought by primary key from the ids today's rows name, every
+    // arm ranged on today, never a walk of every session root in the store.
+    mustUse: [
+      /SEARCH audit_events USING INDEX sqlite_autoindex_audit_events_1 \(id=\?\)/,
+      /SEARCH audit_events USING INDEX idx_audit_type_t \(event_type=\? AND started_at>\? AND started_at<\?\)/,
+      /SEARCH audit_events USING INDEX idx_audit_started_at \(started_at>\? AND started_at<\?\)/,
+      /SEARCH audit_events USING INDEX idx_audit_ended_at \(ended_at>\? AND ended_at<\?\)/,
+    ],
+    mustNotUse: [/\bSCAN\b/, /CORRELATED SCALAR SUBQUERY/],
+  },
+  {
     name: 'liveNow',
     statement: (sql) => sql.includes('ended_at IS NULL') && sql.includes('count(*)'),
     // The three arms through their ranges, AND the outer driven from the list
@@ -168,6 +181,27 @@ const DETAIL_PROBES: readonly Probe[] = [
   },
 ];
 
+const SPARKLINE_PROBES: readonly Probe[] = [
+  {
+    // The span is two covering seeks per session and the events one covering
+    // seek per session, all on idx_audit_session.
+    name: 'sessionActivity',
+    statement: (sql) => sql.includes('json_each') && sql.includes('AS bucket'),
+    mustUse: [
+      /SEARCH audit_events USING COVERING INDEX idx_audit_session \(root_session_id=\?\)/,
+      /SEARCH e USING COVERING INDEX idx_audit_session \(root_session_id=\?\)/,
+    ],
+    mustNotUse: [
+      /USING INDEX idx_audit_session \(/,
+      /inspection_findings/,
+      /SCAN (e|audit_events)\b/,
+      /^SEARCH \w+$/m,
+      /AUTOMATIC/,
+      /idx_audit_(type_t|events_sync)/,
+    ],
+  },
+];
+
 function planOf(db: DatabaseSync, q: RecordedQuery): string {
   return (
     db.prepare(`EXPLAIN QUERY PLAN ${q.sql}`).all(...(q.args as SQLInputValue[])) as {
@@ -184,6 +218,7 @@ describe('the activity page probes are served by their own indexes', () => {
   let statsStatements: RecordedQuery[];
   let listStatements: RecordedQuery[];
   let detailStatements: RecordedQuery[];
+  let sparklineStatements: RecordedQuery[];
 
   beforeAll(() => {
     store = createTempStore('aka-activity-probe-plans-', { migrated: true });
@@ -197,7 +232,7 @@ describe('the activity page probes are served by their own indexes', () => {
     void activity.stats('UTC');
     statsStatements = [...recorded];
     recorded.length = 0;
-    void activity.listSessions({
+    const list = activity.listSessions({
       from: new Date(corpus.endsAt - 7 * DAY_MS).toISOString(),
       excludeEmpty: true,
       limit: 100,
@@ -206,6 +241,11 @@ describe('the activity page probes are served by their own indexes', () => {
     recorded.length = 0;
     void activity.getSession(corpus.largestSessionId);
     detailStatements = [...recorded];
+    recorded.length = 0;
+    return list.then(async ({ items }) => {
+      await activity.sessionActivity(items.map((item) => item.id));
+      sparklineStatements = [...recorded];
+    });
   });
 
   afterAll(() => {
@@ -216,7 +256,12 @@ describe('the activity page probes are served by their own indexes', () => {
     ['stats', STATS_PROBES, () => statsStatements],
     ['listSessions', LIST_PROBES, () => listStatements],
     ['getSession', DETAIL_PROBES, () => detailStatements],
+    ['sessionActivity', SPARKLINE_PROBES, () => sparklineStatements],
   ];
+
+  it('sessionActivity reads a page of sessions in one statement', () => {
+    expect(sparklineStatements).toHaveLength(1);
+  });
 
   for (const [read, probes, statements] of cases) {
     for (const probe of probes) {

@@ -41,6 +41,7 @@ import { deletePlanFile, readPlanFile, writePlanFile } from './plan-file.ts';
 import { deriveSurfacedSecretFindings } from './surfaced-secrets.ts';
 import {
   type CategoryPolicyWriter,
+  keptPacksNote,
   parseTriageStream,
   performTriageWriteback,
   planTriageWriteback,
@@ -505,9 +506,9 @@ async function runConfirm(deps: AdapterDeps, planIO: PlanFileIO): Promise<number
       // The applying confirmation — the tuned-category and routine-dismissed
       // counts threaded from the real writeback result, never a literal; the
       // Ready line's curated set validated against the installed command registry.
-      deps.stdout(
-        deps.present.show(deps.present.renderApplied(res.categoriesWritten, res.written)),
-      );
+      const applied = deps.present.renderApplied(res.categoriesWritten, res.written);
+      const note = keptPacksNote(res.keptPacks);
+      deps.stdout(deps.present.show(note === '' ? applied : `${applied}\n${note}`));
     } catch {
       // Reporting failed but the write did not — still a success.
     }

@@ -15,6 +15,7 @@ import { importCoworkSession } from './import-session.ts';
 import type { HeldCoworkLock } from './lock.ts';
 import { acquireCoworkLock, releaseCoworkLock } from './lock.ts';
 import { coworkRoot } from './paths.ts';
+import type { CoworkSessionMeta } from './session-meta.ts';
 import { readCoworkSessionMeta } from './session-meta.ts';
 
 /**
@@ -71,10 +72,10 @@ export type CoworkImportResult =
  * session created before onboarding is imported only under full historical
  * access (the administrator's value when set) and only within the look-back
  * window. A lock file and a throttle marker in `dataDir` keep runs from
- * overlapping or repeating. Never throws: a failure of the run as a whole (the
- * store cannot be opened, the data directory or lock cannot be written) returns
- * `{ status: 'skipped', reason: 'error' }`; a failure of one session counts as
- * one skipped session.
+ * overlapping or repeating; a throttled call takes no lock. Never throws: a
+ * failure of the run as a whole (the store cannot be opened, the data directory
+ * or lock cannot be written) returns `{ status: 'skipped', reason: 'error' }`;
+ * a failure of one session counts as one skipped session.
  */
 export async function importCowork(opts: CoworkImportOptions): Promise<CoworkImportResult> {
   const now = opts.now ?? Date.now;
@@ -87,14 +88,16 @@ export async function importCowork(opts: CoworkImportOptions): Promise<CoworkImp
     const root = coworkRoot(opts.home);
     if (!isDirectory(root)) return { status: 'skipped', reason: 'no-cowork' };
 
+    // The throttle is read before the lock, so a throttled call writes nothing,
+    // and again under it, since a run may have finished in between.
+    const throttleMs = opts.throttleMs ?? COWORK_IMPORT_THROTTLE_MS;
+    const throttled = (): boolean => throttleMs > 0 && isThrottled(opts.dataDir, now(), throttleMs);
+    if (throttled()) return { status: 'skipped', reason: 'throttled' };
+
     lock = acquireCoworkLock(opts.dataDir, now());
     if (lock === undefined) return { status: 'skipped', reason: 'locked' };
 
-    const throttleMs = opts.throttleMs ?? COWORK_IMPORT_THROTTLE_MS;
-    if (throttleMs > 0 && isThrottled(opts.dataDir, now(), throttleMs)) {
-      return { status: 'skipped', reason: 'throttled' };
-    }
-    writeMarker(opts.dataDir, now());
+    if (throttled()) return { status: 'skipped', reason: 'throttled' };
 
     return await runImport(opts, root, now, lock.renew, (g) => {
       gateway = g;
@@ -124,6 +127,9 @@ async function runImport(
   const gateway = resolveDataGateway(pluginConfig(opts), { pluginBuild: opts.pluginBuild });
   hold(gateway);
   const runtime = createPluginRuntime(gateway, opts.settings, { dataDir: opts.dataDir });
+  // The throttle window starts once the store is open, so a run that could not
+  // open it does not hold off the next one.
+  writeMarker(opts.dataDir, now());
   try {
     const deps = {
       gateway,
@@ -146,7 +152,8 @@ async function runImport(
     for (const files of found.sessions) {
       // The lock is restamped before each session, so a long run stays live.
       renew(now());
-      if (!eligible(files, access, onboardedAt, windowStart)) {
+      const meta = files.meta ?? readCoworkSessionMeta(files.metaPath);
+      if (meta === undefined || !eligible(meta, access, onboardedAt, windowStart)) {
         total.skipped += 1;
         continue;
       }
@@ -159,7 +166,7 @@ async function runImport(
           total.unchanged += 1;
           continue;
         }
-        const result = await importCoworkSession(deps, files);
+        const result = await importCoworkSession(deps, files, meta);
         if (result.failed) {
           total.skipped += 1;
           continue;
@@ -191,13 +198,11 @@ async function runImport(
 // Whether a session may be imported: one created after onboarding always; one
 // created before only under full access and inside the look-back window.
 function eligible(
-  files: CoworkSessionFiles,
+  meta: CoworkSessionMeta,
   access: 'full' | 'session-only',
   onboardedAt: number | undefined,
   windowStart: number,
 ): boolean {
-  const meta = readCoworkSessionMeta(files.metaPath);
-  if (meta === undefined) return false;
   const at = meta.createdAt ?? meta.lastActivityAt;
   if (at === undefined) return false;
   const afterOnboarding =

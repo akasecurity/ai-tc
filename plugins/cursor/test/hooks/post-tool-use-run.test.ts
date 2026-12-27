@@ -2,8 +2,18 @@
  * The tool-result handler, driven in-process against a real temp home. It
  * records and reports; it never writes to stdout.
  */
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { openLocalDatabase } from '@akasecurity/persistence';
+import { ruleProbeKey } from '@akasecurity/plugin-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  CUSTOM_PACK,
+  CUSTOM_VALUE,
+  trustCustomRule,
+} from '../../../../test/helpers/custom-pack.ts';
 import { runPostToolUse } from '../../src/hooks/post-tool-use-run.ts';
 import { expectNoEchoOf } from '../helpers/no-echo.ts';
 import type { StderrCapture } from '../helpers/stderr-capture.ts';
@@ -59,11 +69,94 @@ describe('runPostToolUse', () => {
     expect(stderr.filtered()).toBe('');
   });
 
+  it('counts output past the walk bounds as unscanned, and output scanned in full not at all', async () => {
+    store.seedPolicy('block');
+    const counted: string[] = [];
+    const options = {
+      akaHome: store.akaHome,
+      countFailOpen: (reason: string) => {
+        counted.push(reason);
+      },
+    };
+    await runPostToolUse('postToolUse', result('total 0'), options);
+    expect(counted).toEqual([]);
+
+    const deep = { a: { b: { c: { d: { e: { f: { g: 'past the depth bound' } } } } } } };
+    await runPostToolUse('postToolUse', result(deep), options);
+    expect(counted).toEqual(['response-unscanned']);
+  });
+
   it('returns before the store opens for an empty result or another event', async () => {
     expect(await run(result(''))).toBeUndefined();
     expect(
       await runPostToolUse('preToolUse', result(FIXTURE.example), { akaHome: store.akaHome }),
     ).toBeUndefined();
     expect(stderr.filtered()).toBe('');
+  });
+});
+
+describe('runPostToolUse without the scan worker', () => {
+  it('counts a call that ran without a custom rule, once', async () => {
+    store.seedCustomPack();
+    const counted: string[] = [];
+    const drive = (scanWorkerUrl?: URL) =>
+      runPostToolUse('postToolUse', result(`value ${CUSTOM_VALUE}`), {
+        akaHome: store.akaHome,
+        ...(scanWorkerUrl === undefined ? {} : { scanWorkerUrl }),
+        countFailOpen: (reason) => {
+          counted.push(reason);
+        },
+      });
+    const absent = pathToFileURL(join(store.root, 'no-worker-here', 'scan-worker.js'));
+    expect(await drive(absent)).toBeUndefined();
+    expect(store.findingRules()).toEqual([]);
+    expect(counted).toEqual(['rules-skipped']);
+
+    // The control: with its worker the rule finds the value, and nothing is counted.
+    const vetted = openLocalDatabase(join(store.akaHome, 'data'));
+    try {
+      trustCustomRule(vetted, ruleProbeKey);
+    } finally {
+      vetted.close();
+    }
+    await drive();
+    expect(store.findingRules()).toEqual([CUSTOM_PACK.rules[0]?.id]);
+    expect(counted).toEqual(['rules-skipped']);
+  });
+
+  it('counts a result that another rule flagged, which still reaches the model', async () => {
+    store.seedCustomPack();
+    const counted: string[] = [];
+    const output = await runPostToolUse(
+      'postToolUse',
+      result(`value ${CUSTOM_VALUE} ${FIXTURE.example}`),
+      {
+        akaHome: store.akaHome,
+        scanWorkerUrl: pathToFileURL(join(store.root, 'no-worker-here', 'scan-worker.js')),
+        countFailOpen: (reason) => {
+          counted.push(reason);
+        },
+      },
+    );
+    expect(output).toBeUndefined();
+    expect(store.findingRules()).toEqual([RULE_ID]);
+    expect(counted).toEqual(['rules-skipped']);
+  });
+
+  it('counts a result that is also past the walk bounds only once', async () => {
+    store.seedCustomPack();
+    const counted: string[] = [];
+    const deep = {
+      v: CUSTOM_VALUE,
+      a: { b: { c: { d: { e: { f: { g: 'past the depth bound' } } } } } },
+    };
+    await runPostToolUse('postToolUse', result(deep), {
+      akaHome: store.akaHome,
+      scanWorkerUrl: pathToFileURL(join(store.root, 'no-worker-here', 'scan-worker.js')),
+      countFailOpen: (reason) => {
+        counted.push(reason);
+      },
+    });
+    expect(counted).toEqual(['response-unscanned']);
   });
 });

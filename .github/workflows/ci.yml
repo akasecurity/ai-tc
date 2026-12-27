@@ -131,7 +131,7 @@ jobs:
         with:
           version: 10.30.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -244,7 +244,15 @@ jobs:
       # is load-bearing: `pnpm test -- --concurrency=2` forwards the flag to each
       # TASK's command (`vitest run --concurrency=2`), not to turbo — the same
       # trap the no-network job documents for `--force`.
+      # The claude-code suite compares the native hook client with the shell
+      # client it stands in for. AKA_NATIVE_CLIENT_TEST=1 makes a missing binary
+      # fail that suite instead of skipping the comparison.
+      - name: Build the native hook client
+        run: cargo build --locked --release --manifest-path native/hook-client/Cargo.toml
+
       - name: Test
+        env:
+          AKA_NATIVE_CLIENT_TEST: '1'
         run: pnpm turbo run test --concurrency=2
 
       # Coverage is written by the step above, not by this one: every package's
@@ -300,6 +308,40 @@ jobs:
           path: .turbo/cache
           key: turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
 
+  # The native hook client (native/hook-client): a std-only Rust crate, so the
+  # toolchain on the hosted runners is all it needs. Linux also builds the static
+  # musl binary the plugin release ships. Deliberately unconditional, like `ci`:
+  # it is the only leg that runs the crate's own checks, so every pull request
+  # runs it.
+  native-hook-client:
+    name: Native hook client · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    defaults:
+      run:
+        working-directory: native/hook-client
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build the static Linux binary
+        if: runner.os == 'Linux'
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --locked --release --target x86_64-unknown-linux-musl
+
   # No-network leg: the product's headline claim is that nothing leaves the
   # machine. The lint ban (@akasecurity/eslint-config) stops a network primitive
   # being WRITTEN; test/setup/no-network.ts refuses one being CALLED from inside
@@ -339,7 +381,7 @@ jobs:
         with:
           version: 10.30.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -409,7 +451,7 @@ jobs:
         with:
           version: 10.30.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -518,7 +560,7 @@ jobs:
         with:
           version: 10.30.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -539,10 +581,17 @@ jobs:
             turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
             turbo-${{ runner.os }}-
 
+      # The claude-code suite compares the native hook client with the shell
+      # client it stands in for; see the same step in the lint job.
+      - name: Build the native hook client
+        run: cargo build --locked --release --manifest-path native/hook-client/Cargo.toml
+
       - name: Test
         # --concurrency: see the Test step in the lint job. This leg runs the
         # whole workspace fan-out on a hosted macOS runner and was one of the two
         # that failed on rotating unrelated files.
+        env:
+          AKA_NATIVE_CLIENT_TEST: '1'
         run: pnpm turbo run test --continue --concurrency=2
 
       - name: Save Turbo cache
@@ -810,7 +859,7 @@ jobs:
         with:
           version: 10.30.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -1278,7 +1327,7 @@ jobs:
         with:
           version: 10.30.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -1295,7 +1344,8 @@ jobs:
   # Claude Code mod runtime: the redaction mod ships as hooks/mod.ts plus a
   # bundled engine, and only Claude Code itself can say whether it loads and
   # rewrites a prompt. `claude plugin test` runs the fixture plugin that
-  # test/mod-runtime/prepare.mjs stages from the BUILT plugin.
+  # test/mod-runtime/prepare.mjs stages from the BUILT plugin. The same script then
+  # runs `claude plugin validate --strict`, which type-checks hooks/mod.ts.
   #
   # The CLI is pinned exactly: a mod-runtime contract that moves under us would
   # turn this red for a reason no commit here caused. Bump it deliberately.
@@ -1322,7 +1372,7 @@ jobs:
         with:
           version: 10.30.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -1331,13 +1381,16 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code@2.1.294
+        run: npm install -g @anthropic-ai/claude-code@2.1.357
 
       - name: Build plugin
         run: pnpm --filter @akasecurity/ai-tc-claude-code build
 
       # An empty config dir, so nothing on the runner can leak into the run.
       - name: Mod runtime tests
+        env:
+          # The CLI is installed here, so its absence fails instead of skipping.
+          AKA_MOD_VALIDATE_TEST: '1'
         run: |
           CLAUDE_CONFIG_DIR="$(mktemp -d)"
           export CLAUDE_CONFIG_DIR

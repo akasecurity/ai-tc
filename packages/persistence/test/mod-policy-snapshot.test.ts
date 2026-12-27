@@ -395,10 +395,41 @@ describe('only rules safe to run unguarded reach the snapshot', () => {
     expect(ids()).toEqual(['aka/shipped']);
   });
 
+  it('keeps a shipped regex when a caller that names no shipped set writes next', () => {
+    const plugin = store.open({ shippedRegexMatchers: [SAFE] });
+    record(plugin);
+    plugin.installedPacks.setPolicy('aka', 'shipped', 'redact');
+    expect(ids()).toEqual(['aka/shipped']);
+
+    store.open().policies.upsertCategoryAction('pii', 'redact');
+
+    expect(readModPolicySnapshot(store.dataDir)?.categoryActions.pii).toBe('redact');
+    expect(ids()).toEqual(['aka/shipped']);
+  });
+
+  it('does not keep a rule whose pattern changed since the earlier snapshot', () => {
+    const db = store.open();
+    writeModPolicySnapshot(
+      store.dataDir,
+      buildModPolicySnapshot({
+        rules: [regexRule('acme/ticket', SAFE)],
+        policies: [],
+        exceptionRuleIds: [],
+      }),
+    );
+    expect(ids()).toEqual(['acme/ticket']);
+    installCustom([regexRule('acme/ticket', CATASTROPHIC)]);
+
+    db.policies.upsertCategoryAction('pii', 'redact');
+
+    expect(readModPolicySnapshot(store.dataDir)?.categoryActions.pii).toBe('redact');
+    expect(ids()).toEqual([]);
+  });
+
   it('does not take a regex for shipped because available_packs holds it', () => {
     // The mirror is a table any binary or legacy writer can fill, so what is in
     // it proves nothing about what this build ships; with no shipped set passed
-    // in (the CLI, the web-ui) only a cached safe verdict admits a regex.
+    // in, only a cached safe verdict or an earlier snapshot admits a regex.
     const db = store.open();
     record(db);
 

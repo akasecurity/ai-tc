@@ -293,7 +293,7 @@ function ExcerptLines({ context, markedLine }: { context: FindingContext; marked
       {context.lines.map((text, i) => {
         const line = context.firstLine + i;
         const marked = line === markedLine;
-        const match = context.match !== null && context.match.line === line ? context.match : null;
+        const match = context.match?.line === line ? context.match : null;
         return (
           <div
             key={line}

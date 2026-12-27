@@ -50,6 +50,8 @@ import { deploymentNameForTerminal } from './status.ts';
 export interface GatewayMeta {
   recordedBy?: string;
   pluginBuild?: PluginBuildInfo | undefined;
+  /** See `OpenLocalDatabaseOptions.readWhileLocked`. Hooks that decide on a call set it. */
+  readWhileLocked?: boolean | undefined;
 }
 
 /**

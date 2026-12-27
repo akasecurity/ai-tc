@@ -4,14 +4,17 @@
  * `worker.terminate()` reaches V8's execution terminator, which interrupts a
  * spinning regex mid-exec where nothing on the calling thread can.
  *
- * Two kinds of job cross the wire, and both are unbounded calls that a hostile
- * pattern can hang:
+ * Three kinds of job cross the wire, and each is an unbounded call that a
+ * hostile pattern can hang:
  *
  *   - `probe` runs the adversarial timing battery against ONE rule. The battery
  *     works by driving the rule's own pattern into backtracking, so measuring a
  *     rule is itself a way to hang on it — which is exactly why the measurement
  *     belongs on this side of the thread boundary.
  *   - `scan` runs the ruleset that arrived over `workerData` against one field.
+ *   - `mask` runs `scanForMasking` with that whole ruleset over one text, so
+ *     every chunk and window of it is scanned by one `scan()` call over all
+ *     the rules.
  *
  * A `scan` job normally makes ONE `scan()` call over the whole ruleset. With
  * `attribute` set it first scans each `unverified` rule ALONE, posting the
@@ -45,7 +48,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
 
 import type { ScanContext } from '@akasecurity/detections';
-import { checkRuleTiming, scan } from '@akasecurity/detections';
+import { checkRuleTiming, scan, scanForMasking } from '@akasecurity/detections';
 import type { Rule } from '@akasecurity/schema';
 import { EventKind } from '@akasecurity/schema';
 
@@ -101,6 +104,20 @@ port.on('message', (job: ScanWorkerJob) => {
       // thread's too — see `work-clock.ts`.
       const { verdict, worstMs, corroboratedMs } = checkRuleTiming(job.rule, workClockMs);
       post({ kind: 'probed', id: job.id, verdict, worstMs, corroboratedMs });
+      return;
+    }
+    if (job.kind === 'mask') {
+      const masked = scanForMasking(job.text, ruleset);
+      if (masked === null) {
+        post({ kind: 'failed', id: job.id, message: 'the scan could not cover the whole text' });
+        return;
+      }
+      post({
+        kind: 'masked',
+        id: job.id,
+        redactions: masked.redactions,
+        findings: masked.findings,
+      });
       return;
     }
     // The wire is plain data, so the type on `ScanJob.eventKind` holds only for

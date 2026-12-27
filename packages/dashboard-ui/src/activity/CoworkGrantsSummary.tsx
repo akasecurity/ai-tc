@@ -1,5 +1,5 @@
 // What a Claude Desktop Cowork session was granted: folders, connectors, egress
-// domains, tools and MCP servers, plus its model and permission mode. Every
+// domains, tools and MCP servers, plugins, plus its model and permission mode. Every
 // value is user data and renders as plain text, truncated with the full string
 // on hover.
 import type { CoworkGrants } from '@akasecurity/schema';
@@ -47,7 +47,7 @@ export function CoworkGrantsSummary({ grants, locale }: { grants: CoworkGrants; 
       aria-label="Cowork grants"
       className="shrink-0 border-b border-border bg-surface-2 px-5 py-3"
     >
-      <div className="grid grid-cols-2 gap-x-4 gap-y-3 2xl:grid-cols-4 [&>*]:min-w-0">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-3 2xl:grid-cols-5 [&>*]:min-w-0">
         <Section label="Folders">
           <Entries items={grants.folders} />
         </Section>
@@ -59,6 +59,9 @@ export function CoworkGrantsSummary({ grants, locale }: { grants: CoworkGrants; 
         </Section>
         <Section label="Tools & MCP servers">
           <Entries items={toolsAndServers} />
+        </Section>
+        <Section label="Plugins">
+          <Entries items={grants.plugins} />
         </Section>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-3">

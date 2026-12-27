@@ -380,28 +380,37 @@ function base64Segments(text: string, out: Collector): void {
   }
 }
 
+// Each run is decoded from its first digit and again from its second, so a
+// value whose encoding starts at an odd digit of the run is decoded too.
 function hexRunSegments(text: string, out: Collector): void {
   for (const match of text.matchAll(HEX_RUN)) {
     const run = match[0];
     const base = match.index;
-    let high = -1;
-    let highAt = 0;
-    let count = 0;
-    for (let i = 0; i < run.length; i++) {
-      const value = hexValue(run.charCodeAt(i));
-      if (value < 0) continue;
-      if (high < 0) {
-        high = value;
-        highAt = base + i;
-      } else {
-        DECODE_BYTES[count] = (high << 4) | value;
-        DECODE_STARTS[count] = highAt;
-        DECODE_ENDS[count] = base + i + 1;
-        count++;
-        high = -1;
+    for (let skip = 0; skip < 2; skip++) {
+      let skipped = 0;
+      let high = -1;
+      let highAt = 0;
+      let count = 0;
+      for (let i = 0; i < run.length; i++) {
+        const value = hexValue(run.charCodeAt(i));
+        if (value < 0) continue;
+        if (skipped < skip) {
+          skipped++;
+          continue;
+        }
+        if (high < 0) {
+          high = value;
+          highAt = base + i;
+        } else {
+          DECODE_BYTES[count] = (high << 4) | value;
+          DECODE_STARTS[count] = highAt;
+          DECODE_ENDS[count] = base + i + 1;
+          count++;
+          high = -1;
+        }
       }
+      out.add(SCRATCH_RUN, count);
     }
-    out.add(SCRATCH_RUN, count);
   }
 }
 

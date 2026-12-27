@@ -84,14 +84,23 @@ export function locateSessionTranscript(
     if (ctx === undefined || !accountGateOpen(ctx, CLAUDE_ACCOUNT_PREFIX)) return undefined;
     return findSessionTranscript(sessionId);
   } catch {
-    countFailOpen();
+    countFailOpen('account-check');
     return undefined;
   }
 }
 
 // One check per gateway and session: a hook that asks twice (a turn's refusal,
 // then its capture) records one login view.
-const checked = new WeakMap<object, Map<string, HookAccount>>();
+let checked = new WeakMap<object, Map<string, HookAccount>>();
+
+/**
+ * Forgets every session checked so far. The hook server keeps one gateway open
+ * across calls, so it starts each call with this to check the session again, as
+ * a one-shot hook does.
+ */
+export function forgetAccountChecks(): void {
+  checked = new WeakMap();
+}
 
 /**
  * The account the events of this hook are stamped for, on `gateway`.
@@ -115,7 +124,7 @@ export function resolveHookAccount(gateway: object, input: HookAccountInput): Ho
     bySession.set(input.sessionId, account);
     return account;
   } catch {
-    countFailOpen();
+    countFailOpen('account-check');
     return NO_ACCOUNT;
   }
 }
@@ -134,7 +143,7 @@ function checkSession(gateway: object, sessionId: string, input: HookAccountInpu
       ctx,
       now: input.now,
     });
-    if (result.threw) countFailOpen();
+    if (result.threw) countFailOpen('account-check');
     const { check } = result;
     if (!isAccountMatch(check)) return { ...NO_ACCOUNT, view: check };
     // The write re-checks the record inside its lock, so it can refuse a key the
@@ -154,7 +163,7 @@ function checkSession(gateway: object, sessionId: string, input: HookAccountInpu
       admitWith: result.mayAdmit ? scope.bindingHash : undefined,
     };
   } catch {
-    countFailOpen();
+    countFailOpen('account-check');
     return NO_ACCOUNT;
   }
 }
@@ -177,7 +186,7 @@ export function stampFor(
     if (account.admitWith !== undefined) scope.admit(account.accountKey, account.admitWith);
     return scope.stamp(repoKey, account.accountKey);
   } catch {
-    countFailOpen();
+    countFailOpen('account-check');
     return repoStamp(repoKey);
   }
 }
@@ -237,7 +246,7 @@ export function recordSessionStartAccount(input: SessionStartAccountInput): Sess
   try {
     pruneSessionAccountState(input.config.dataDir, nowMs);
   } catch {
-    countFailOpen();
+    countFailOpen('account-check');
   }
   return account;
 }
@@ -261,7 +270,7 @@ function sessionStartAccount(input: SessionStartAccountInput, nowMs: number): Se
         now: () => nowMs,
         source,
       });
-      if (started.threw) countFailOpen();
+      if (started.threw) countFailOpen('account-check');
     }
     if (!accountGateOpen(ctx, CLAUDE_ACCOUNT_PREFIX)) return SESSION_START_NONE;
     const view = claudeLoginCheck({ ctx, cwd }).check;
@@ -277,7 +286,7 @@ function sessionStartAccount(input: SessionStartAccountInput, nowMs: number): Se
       undetermined: view.none === 'unreadable' || view.none === 'plan-unconfirmed',
     };
   } catch {
-    countFailOpen();
+    countFailOpen('account-check');
     return SESSION_START_NONE;
   }
 }
@@ -301,8 +310,8 @@ export function recordStopObservation(
       ctx: storeFreeContext(config),
       now,
     });
-    if (result.threw) countFailOpen();
+    if (result.threw) countFailOpen('account-check');
   } catch {
-    countFailOpen();
+    countFailOpen('account-check');
   }
 }

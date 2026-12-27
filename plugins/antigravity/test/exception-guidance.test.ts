@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   blockMessage,
   exceptionPointer,
+  outOfTimeMessage,
   tooLargeToScanMessage,
   withheldBanner,
   withheldToolText,
@@ -190,5 +191,13 @@ describe('tooLargeToScanMessage', () => {
       'This run_command call is too large for AKA to scan within the time limit, so it was blocked. Shorten it or send it in smaller parts.',
     );
     expect(tooLargeToScanMessage('run_command call')).not.toContain('aka exception');
+  });
+});
+
+describe('outOfTimeMessage', () => {
+  it('says that the scan did not finish in time, and names another run and smaller parts', () => {
+    expect(outOfTimeMessage('edit_file call')).toBe(
+      'AKA did not finish scanning this edit_file call in time, so it was blocked. Running it again may work; if it does not, send it in smaller parts.',
+    );
   });
 });

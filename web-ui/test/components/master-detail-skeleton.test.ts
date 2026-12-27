@@ -71,11 +71,17 @@ function rootClasses(source: string): string {
 }
 
 /** What `loading.tsx` claims: the width token, and whether it gates on `lg`. */
-function skeletonClaim(source: string): { width: string; stacks: boolean } {
+function skeletonClaim(source: string): {
+  width: string;
+  stacks: boolean;
+  stacksNarrow: boolean;
+} {
   const call = source.slice(source.indexOf('<MasterDetailSkeleton'));
+  const props = call.slice(0, call.indexOf('/>'));
   return {
     width: /listWidth="([^"]+)"/.exec(call)?.[1] ?? 'w-85',
-    stacks: call.slice(0, call.indexOf('/>')).includes('stacksBelowLg'),
+    stacks: props.includes('stacksBelowLg'),
+    stacksNarrow: props.includes('stacksBelowNarrow'),
   };
 }
 
@@ -106,6 +112,12 @@ describe('MasterDetailSkeleton describes the layout each route actually reveals'
         expect(claim.stacks).toBe(realStacks);
       });
 
+      it('matches the client on whether the columns exist below 820px', () => {
+        const realStacksNarrow =
+          /(^|\s)flex-col(\s|$)/.test(real) && real.includes('min-[820px]:flex-row');
+        expect(claim.stacksNarrow).toBe(realStacksNarrow);
+      });
+
       it('names a width the skeleton actually emits a rule for', () => {
         // `listWidth` is a union, so a typo is a compile error rather than a
         // column that silently collapses to its content. This is the runtime
@@ -120,9 +132,13 @@ describe('MasterDetailSkeleton describes the layout each route actually reveals'
         const fromGrid = /grid-cols-\[(\d+)px_1fr\]/.exec(real)?.[1];
         const fromCard = fromGrid
           ? undefined
-          : /w-(\d+) shrink-0 flex-col/.exec(
-              readFileSync(repo(layout.width ?? layout.root), 'utf8'),
-            )?.[1];
+          : (() => {
+              const source = readFileSync(repo(layout.width ?? layout.root), 'utf8');
+              return (
+                /w-(\d+) shrink-0 flex-col/.exec(source)?.[1] ??
+                /shrink-0 flex-col[^"]*min-\[820px\]:w-(\d+)/.exec(source)?.[1]
+              );
+            })();
         const realPx = fromGrid ? Number(fromGrid) : Number(fromCard) * SPACING_PX;
 
         expect(realPx, 'could not read the real list width').toBeGreaterThan(0);

@@ -56,6 +56,11 @@ const RESIDUAL_PREFIXES = ['known false positive:', 'known gap:'] as const;
  * the documented behaviour quietly stops being pinned.
  */
 const DOCUMENTED_RESIDUALS: Record<string, readonly string[]> = {
+  'agent-harness-tamper/harness-config-write': [
+    'known gap: an MCP server entry that runs the loader with a wrapper as the command is not matched',
+    'known gap: the loader run after an assignment with a space in a quoted value is not matched',
+    'known gap: a package.json script with a camel case name around description that runs the loader is not matched',
+  ],
   'code-flaws/sql-inject-concat': [
     'known false positive: a literal opening "where <word> between" satisfies the WHERE..BETWEEN arm',
     'known false positive: a literal opening "where <word> in (" satisfies the WHERE..IN arm',
@@ -118,8 +123,47 @@ const DOCUMENTED_RESIDUALS: Record<string, readonly string[]> = {
     'known gap: tuple SET is not matched (line-start form)',
     'known gap: two bare PHP variables after WHERE are not matched (line-start form)',
   ],
+  'command-risk/browser-store-read': [
+    'known gap: a copy of a whole profile folder is not reported',
+  ],
+  'command-risk/credential-file-remote-copy': [
+    'known gap: a copy of an env file with another name is not reported',
+    'known gap: an archive written to a file and sent by a later command is not reported',
+  ],
+  'command-risk/credential-file-upload': [
+    'known gap: a file put in a gist is not reported',
+    'known gap: an env file with another name is not reported',
+    'known gap: a file sent with HTTPie is not reported',
+    'known false positive: a deploy template in a project folder named after the cloud',
+  ],
+  'command-risk/curl-pipe-shell': [
+    'known false positive: a quoted search pattern that starts with a space',
+    'known gap: a filter after the closing quote of a wrapped download is not followed',
+  ],
+  'command-risk/keychain-read': [
+    'known gap: a password printed by find-generic-password is not reported',
+  ],
+  'command-risk/reverse-shell-script': [
+    'known false positive: a greeting read before a fixed shell command',
+    'known gap: received text stored and run without a shell is not reported',
+  ],
+  'command-risk/scheduled-download-run': [
+    'known gap: a cron target written after the heredoc marker is not read',
+    'known false positive: a scheduled search whose pattern holds a pipe and a shell name',
+  ],
+  'command-risk/secret-env-into-egress': [
+    'known false positive: a build trigger that takes its token in the query',
+    'known gap: a key with a general name is not reported when the URL has an API path, whoever owns the host',
+    'known gap: a token with a general name is not reported when the URL has a versioned path, whoever owns the host',
+  ],
   'secrets-infra/env-key-value': [
     'KNOWN GAP: bare code identifier on the right still matches; the pattern cannot tell it from a short literal',
+    'KNOWN GAP: bare constant as a default parameter still matches; the pattern cannot tell it from a password',
+    'KNOWN GAP: prose word after a key and its equals sign still matches; the pattern cannot tell it from a password',
+    'KNOWN GAP: prose word and a colon after a key still match; the pattern cannot tell them from a password',
+    'KNOWN GAP: test count out of a total still matches when no other count follows it',
+    'KNOWN GAP: a regular expression literal with a space in it is reported up to the space',
+    'KNOWN GAP: a long sig value after a space goes unreported when a short number and a fail count lead the row',
     'KNOWN GAP: dot-separated id/secret pair (Twilio-style) — same, stays undetected by design',
     'KNOWN GAP: dotted sk.live key — same property-chain indistinguishability, stays undetected by design',
     'KNOWN GAP: pure dotted literal — the pattern cannot tell it from a property chain, so it stays undetected by design',

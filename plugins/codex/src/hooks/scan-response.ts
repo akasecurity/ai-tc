@@ -106,6 +106,15 @@ export async function scanResponseFields(
   return outcome;
 }
 
+/** Whether the whole result is withheld, which one flagged or unfinished field does. */
+export function withholdsResult(outcome: ResponseScanOutcome): boolean {
+  return (
+    outcome.withheldFindings.length > 0 ||
+    outcome.redactedButWithheldFindings.length > 0 ||
+    outcome.tooLargeFields.length > 0
+  );
+}
+
 /**
  * The single JSON object the hook should emit for a scan outcome, or
  * undefined for "no opinion" (nothing flagged). A withhold (block OR an
@@ -122,7 +131,7 @@ export function responseEmitPayload(outcome: ResponseScanOutcome): unknown {
     tooLargeFields,
   } = outcome;
   const allWithheld = [...withheldFindings, ...redactedButWithheldFindings];
-  if (allWithheld.length > 0 || tooLargeFields.length > 0) {
+  if (withholdsResult(outcome)) {
     const withheldRuleIds =
       withheldFindings.length > 0 ? uniqueRuleIds(withheldFindings) : undefined;
     const redactedRuleIds =

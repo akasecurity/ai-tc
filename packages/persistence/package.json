@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./sqlite-free": "./src/sqlite-free.ts"
+    "./sqlite-free": "./src/sqlite-free.ts",
+    "./release-build-define": "./src/release-build-define.ts"
   },
   "scripts": {
     "lint": "eslint src test bench *.config.*",
@@ -18,7 +19,7 @@
   },
   "devDependencies": {
     "@akasecurity/eslint-config": "workspace:*",
-    "@types/node": "^25.9.12",
+    "@types/node": "^25.9.13",
     "@vitest/coverage-v8": "^4.1.12",
     "eslint": "^9.39.5",
     "typescript": "^5.8.0",

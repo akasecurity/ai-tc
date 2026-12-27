@@ -252,8 +252,17 @@ interface Mounted {
 
 const BAND_PROPS = { hasSurvey: false, isWorking: false, maxRows: 5, bodyColumns: 80 };
 
+// Claude Code 2.1.323 and later ask for one row per plugin and name the plugin; a
+// hook that names none hears only its own. Earlier versions name no plugin. The
+// marker answers beneath this plugin's row on both.
 function engineBand(on: Hooks): void {
-  on('ui.render', () => ({ type: 'Box', props: { key: 'engine' }, children: [] }));
+  const marker = () => ({ type: 'Box', props: { key: 'engine' }, children: [] });
+  on('ui.render', { component: 'AbovePrompt', plugin: 'aka' } as never, marker as never);
+  on('ui.render', { component: 'AbovePrompt' }, ((
+    $: unknown,
+    e: { plugin?: string },
+    next: (e: unknown) => unknown,
+  ) => (e.plugin === undefined ? marker() : next(e))) as never);
 }
 
 async function mountBand(

@@ -70,6 +70,8 @@ interface WrapperRun {
   counts: number;
   /** Every write, count and exit, in the order they happened. */
   order: ('write' | 'count' | 'exit')[];
+  /** The reason given with each fail-open count, in order. */
+  reasons: string[];
 }
 
 /**
@@ -97,6 +99,7 @@ async function driveWrapper(
   const exits: (number | undefined)[] = [];
   const order: WrapperRun['order'] = [];
   let counts = 0;
+  const reasons: string[] = [];
 
   // `process.exit` is declared to return `never`, which no stub can satisfy —
   // the cast is to a concrete signature rather than to `any`, so the argument
@@ -126,7 +129,8 @@ async function driveWrapper(
   const listenersBefore = new Set(process.stdout.listeners('error'));
 
   try {
-    await runHookFailOpen(main, failOpen, watchdogMs, () => {
+    await runHookFailOpen(main, 'stop-threw', failOpen, watchdogMs, (reason) => {
+      reasons.push(reason);
       counts += 1;
       order.push('count');
     });
@@ -140,7 +144,7 @@ async function driveWrapper(
       }
     }
   }
-  return { writes, exits, counts, order };
+  return { writes, exits, counts, order, reasons };
 }
 
 /**
@@ -351,6 +355,7 @@ describe('runHookFailOpen — a failure is counted once, after the write and bef
     expect(run.writes).toEqual([]);
     expect(run.counts).toBe(1);
     expect(run.order).toEqual(['count', 'exit']);
+    expect(run.reasons).toEqual(['stop-threw']);
     expect(run.exits).toEqual([0]);
   });
 
@@ -386,6 +391,7 @@ describe('runHookFailOpen — a failure is counted once, after the write and bef
     expect(soleDecision(run)).toEqual(SEAM_PAYLOAD);
     expect(run.counts).toBe(1);
     expect(run.order).toEqual(['write', 'count', 'exit']);
+    expect(run.reasons).toEqual(['stop-threw']);
   });
 
   it('does not count a body that returns its own decision', async () => {
@@ -419,6 +425,7 @@ describe('runHookFailOpen — a failure is counted once, after the write and bef
     await expect(
       runHookFailOpen(
         () => Promise.reject(new Error('boom')),
+        'stop-threw',
         undefined,
         undefined,
         () => {
@@ -754,7 +761,7 @@ describe('runHookFailOpen — VS Code prompt block', () => {
         return true;
       },
     );
-    await runHookFailOpen(main, undefined, watchdogMs, () => undefined);
+    await runHookFailOpen(main, 'user-prompt-submit-threw', undefined, watchdogMs, () => undefined);
     return { stdout, stderr, exits };
   }
 

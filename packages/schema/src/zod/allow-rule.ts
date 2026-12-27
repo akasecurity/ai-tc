@@ -170,11 +170,52 @@ export const FREE_MAIL_DOMAINS: readonly string[] = [
   'zoho.com',
 ];
 
-const DOMAIN_SHAPE = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+// A domain name: one or more labels separated by dots, then an alphabetic TLD,
+// 253 characters at most and 63 per label. Written as a scan, not as the
+// obvious `^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`:
+// the nested quantifiers in that pattern are js/polynomial-redos (CodeQL alert
+// #65). The lookahead bounded the input, so the cost stayed small — 0.07ms at
+// the 253-character ceiling — but the ambiguity was real and is now gone.
+const MAX_DOMAIN_LENGTH = 253;
+const MAX_LABEL_LENGTH = 63;
+const HYPHEN = 0x2d;
+
+function isLowerAlnum(code: number): boolean {
+  return (code >= 0x61 && code <= 0x7a) || (code >= 0x30 && code <= 0x39);
+}
+
+/** One label: alphanumeric at both ends, hyphens only inside, 1-63 long. */
+function isLabelShape(label: string): boolean {
+  if (label.length === 0 || label.length > MAX_LABEL_LENGTH) return false;
+  if (!isLowerAlnum(label.charCodeAt(0))) return false;
+  if (label.length === 1) return true;
+  if (!isLowerAlnum(label.charCodeAt(label.length - 1))) return false;
+  for (let index = 1; index < label.length - 1; index += 1) {
+    const code = label.charCodeAt(index);
+    if (!isLowerAlnum(code) && code !== HYPHEN) return false;
+  }
+  return true;
+}
+
+function isDomainShape(domain: string): boolean {
+  if (domain.length === 0 || domain.length > MAX_DOMAIN_LENGTH) return false;
+  const labels = domain.split('.');
+  const tld = labels[labels.length - 1] ?? '';
+  if (labels.length < 2 || tld.length < 2 || tld.length > MAX_LABEL_LENGTH) return false;
+  for (let index = 0; index < tld.length; index += 1) {
+    const code = tld.charCodeAt(index);
+    if (code < 0x61 || code > 0x7a) return false;
+  }
+  return labels.slice(0, -1).every(isLabelShape);
+}
 
 /** `domain` lowercased and without a leading `@` or trailing dot. */
 export function normalizeEmailDomain(domain: string): string {
-  return domain.trim().toLowerCase().replace(/^@+/, '').replace(/\.+$/, '');
+  const bare = domain.trim().toLowerCase().replace(/^@+/, '');
+  // A scan, not /\.+$/: that regex backtracks quadratically on a run of dots.
+  let end = bare.length;
+  while (end > 0 && bare.charCodeAt(end - 1) === 0x2e) end -= 1;
+  return bare.slice(0, end);
 }
 
 // Providers that run the same mailbox service under many country domains.
@@ -257,7 +298,7 @@ export function allowRuleRefusal(
       if (matcher.domain !== normalizeEmailDomain(matcher.domain)) {
         return 'Write the domain in lowercase, without a leading @.';
       }
-      if (!DOMAIN_SHAPE.test(matcher.domain)) {
+      if (!isDomainShape(matcher.domain)) {
         return `${matcher.domain} is not a domain name.`;
       }
       if (isRegistryDomain(matcher.domain)) {

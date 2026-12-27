@@ -20,7 +20,13 @@ import { HISTORY_SYNC_PAYLOAD_VERSION, isHistorySyncConsentValid } from '@akasec
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { removeTree } from '../../../test/helpers/remove-tree.ts';
-import { parseAttachArgs, runAttach, runDetach, runStatus } from '../../src/commands/attach.ts';
+import {
+  BACKGROUND_SYNC_NOT_SCHEDULED,
+  parseAttachArgs,
+  runAttach,
+  runDetach,
+  runStatus,
+} from '../../src/commands/attach.ts';
 import type { Prompter } from '../../src/lib/prompter.ts';
 import { expectNoEchoOf } from '../helpers/no-echo.ts';
 
@@ -124,7 +130,7 @@ const deps = (io: ReturnType<typeof scriptedPrompter>) => ({
   // runner, which is not a side effect any case in this file should have.
   // Its own behaviour is covered by @akasecurity/local-ops's
   // background-schedule suite.
-  installBackgroundSync: () => undefined,
+  installBackgroundSync: () => true,
   uninstallBackgroundSync: () => undefined,
   exit: (code: number) => exits.push(code),
 });
@@ -331,7 +337,7 @@ describe('the --home flag every other command honours', () => {
       managedSettings: null,
       // See the shared deps() helper above for why these are stubbed rather
       // than left to the real default.
-      installBackgroundSync: () => undefined,
+      installBackgroundSync: () => true,
       uninstallBackgroundSync: () => undefined,
       exit: () => undefined,
     };
@@ -462,7 +468,7 @@ describe('detach', () => {
     runDetach(['--home', base], {
       deviceAttach: notOffered,
       managedSettings: null,
-      installBackgroundSync: () => undefined,
+      installBackgroundSync: () => true,
       uninstallBackgroundSync: (b: string) => {
         seen.push(b);
       },
@@ -481,12 +487,30 @@ describe('detach', () => {
       verify,
       installBackgroundSync: (b: string) => {
         seen.push(b);
+        return true;
       },
       uninstallBackgroundSync: () => undefined,
       prompter: io,
       exit: (code: number) => exits.push(code),
     });
     expect(seen).toEqual([base]);
+  });
+
+  it('says the background sync could not be scheduled when launchd refused it, and still attaches', async () => {
+    const io = scriptedPrompter({ interactive: true, answers: [KEY] });
+    await runAttach(['--url', ENDPOINT, '--machine', '--no-sync-history'], {
+      ...deps(io),
+      installBackgroundSync: () => false,
+    });
+    expect(exits).toEqual([]);
+    expect(io.output()).toContain('Attached');
+    expect(io.errors()).toContain(BACKGROUND_SYNC_NOT_SCHEDULED);
+  });
+
+  it('says nothing about the background sync when it was scheduled', async () => {
+    const io = scriptedPrompter({ interactive: true, answers: [KEY] });
+    await runAttach(['--url', ENDPOINT, '--machine', '--no-sync-history'], deps(io));
+    expect(io.errors()).not.toContain(BACKGROUND_SYNC_NOT_SCHEDULED);
   });
 });
 

@@ -5,12 +5,14 @@
 // Two things differ from the Claude Code / Codex siblings, and both are
 // load-bearing:
 //
-//  1. THE HOST FAILS CLOSED. Claude Code and Codex read "no output, exit 0" as
-//     "no opinion" (allow). Antigravity does not: a PreToolUse hook that exits
-//     non-zero is read as a `deny`, and one that prints a payload the schema
-//     rejects surfaces as "Tool call denied by <hook>" (invalid_args). A hook
-//     that merely crashes therefore BLOCKS EVERY TOOL CALL — the exact opposite
-//     of this repo's fail-open rule. So every entry here runs through
+//  1. THE HOST CAN FAIL CLOSED. Claude Code and Codex read a hook that fails as
+//     "no opinion" (allow). Antigravity before 1.5.25 does not: a PreToolUse hook
+//     that exits non-zero, runs past its timeout or prints an invalid payload is
+//     read as a `deny`. A hook that merely crashes therefore BLOCKS EVERY TOOL
+//     CALL there — the exact opposite of this repo's fail-open rule. By the
+//     release notes the call runs in those cases from 1.5.25 on (tried: 1.5.21 and
+//     1.6.3, test/fixtures/hooks/host-answers.md), so a refusal counts only when it
+//     is printed in time. Every entry here runs through
 //     `runHookFailOpen`, which writes an explicit host-shaped allow payload
 //     before exiting 0 on every path that yields — a throw, an undecided body,
 //     and a body that outruns the watchdog. It cannot cover a body that blocks
@@ -26,14 +28,16 @@ import { spawn } from 'node:child_process';
 import { isAbsolute, join, normalize, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { HookFailOpenReason } from '@akasecurity/plugin-sdk';
 import { resolveRepoAttribution } from '@akasecurity/plugin-sdk';
 import type { EventMetadata } from '@akasecurity/schema';
 
-// The host kills a hook that outruns its `timeout` (SIGTERM) and aborts the
-// turn. Because a killed hook never prints, that reads as a deny too — so the
-// hook races its own watchdog and emits the fail-open payload first. Kept
-// comfortably under the 10s registered in hooks.json. Exported so the
-// large-input deadline (./large-input.ts) can be held inside it.
+// The host kills a hook that outruns its `timeout`, and a killed hook never prints.
+// For PreToolUse that is a deny before Antigravity 1.5.25, and from 1.5.25 on the
+// call runs. So the hook races its own watchdog and emits the fail-open payload
+// first, which makes the answer the same on both. Kept comfortably under the 10s
+// registered in hooks.json. Exported so the large-input deadline
+// (./large-input.ts) can be held inside it.
 export const WATCHDOG_MS = 8_000;
 
 // What the watchdog resolves the race with. A value no body can return, so a
@@ -121,6 +125,26 @@ export function readToolCall(input: Record<string, unknown>): ToolCall | undefin
   };
 }
 
+/** Whether a target is a `file:` URL rather than a path. */
+function isFileUrl(target: string): boolean {
+  return /^file:/i.test(target);
+}
+
+/**
+ * The file a tool call names, as a path: `Path` on write_file and edit_file,
+ * `TargetFile` on the tools of older versions. The host also accepts a `file:`
+ * URL there. One that names no local path is returned as it came.
+ */
+export function targetPathOf(args: Record<string, unknown>): string | undefined {
+  const target = getString(args, 'Path') ?? getString(args, 'TargetFile');
+  if (target === undefined || !isFileUrl(target)) return target;
+  try {
+    return fileURLToPath(target);
+  } catch {
+    return target;
+  }
+}
+
 /**
  * First workspace path, the closest thing Antigravity's payload has to Claude
  * Code's `cwd`. The field is an array (a session can span several roots); repo
@@ -143,13 +167,14 @@ export function primaryWorkspacePath(input: Record<string, unknown>): string | u
 
 // Hook output protocol: write one JSON object to stdout and exit 0.
 //
-// Unlike the Claude Code and Codex adapters, writing NOTHING is not a valid
-// "no opinion" here — see the module header. Callers must always hand `emit` a
-// payload; `runHookFailOpen` guarantees they do.
+// Unlike the Claude Code and Codex adapters, this one never writes NOTHING for "no
+// opinion": an explicit answer does not depend on how a version of the host reads
+// silence. Callers must always hand `emit` a payload; `runHookFailOpen` guarantees
+// they do.
 //
 // The flush must be awaited: hook entries exit right after main(), and exit
 // does not wait for pending pipe writes — anything past the ~64KB pipe buffer
-// is dropped, Antigravity sees invalid JSON, and (fail-closed) denies the call.
+// is dropped, Antigravity sees invalid JSON, and before 1.5.25 denies the call.
 export function emit(output: unknown): Promise<void> {
   return new Promise((resolve) => {
     let settled = false;
@@ -177,7 +202,7 @@ export function emit(output: unknown): Promise<void> {
  * `{}` for the rest — and is written on the three paths where no decision was
  * reached: the body throws, the body declines to decide (returns undefined), or
  * the body outruns the watchdog. This is the fail-open rule (Architecture
- * principles §1) expressed for a host that fails CLOSED.
+ * principles §1) expressed for a host that, before 1.5.25, fails CLOSED.
  *
  * Two of those three are failures, and only those two are counted for
  * `aka status`: a body that threw or outran the watchdog. Declining to decide
@@ -186,33 +211,38 @@ export function emit(output: unknown): Promise<void> {
  * delays the payload — and it is taken by a DETACHED CHILD, so the exit never
  * waits on it either. The tally write is synchronous filesystem work nothing
  * can interrupt; on a wedged home it would hold this process past the host's
- * timeout, which is a deny. Neither a worker thread nor async `fs` would bound
- * that, since exiting waits on both, so the write happens in a process this
- * one does not wait for.
+ * timeout, which is a deny before Antigravity 1.5.25. Neither a worker thread
+ * nor async `fs` would bound that, since exiting waits on both, so the write
+ * happens in a process this one does not wait for.
  *
  * THE BOUND IS WHAT YIELDS, and it is not a detail — a path it does not cover
- * is a denied tool call. The watchdog is a `setTimeout`, so it fires only when
- * the event loop gets a turn, and a body that blocks this thread cannot be
- * preempted from this thread. (`main()` is the first element of the race, so it
+ * ends in the host's timeout: a denied tool call before Antigravity 1.5.25, and
+ * a call that runs without a decision from 1.5.25 on. The watchdog is a
+ * `setTimeout`, so it fires only when the event loop gets a turn, and a body that
+ * blocks this thread cannot be preempted from this thread. (`main()` is the first element of the race, so it
  * is even invoked before the timer is armed: a body that blocks before its
  * first `await` runs with no timer pending at all.) A block that clears inside
- * the host's own 10s (`hooks.json`) still emits and still exits 0 — the denial
- * needs the block to outlast the HOST, not merely the watchdog.
+ * the host's own 10s (`hooks.json`) still emits and still exits 0 — either
+ * outcome needs the block to outlast the HOST, not merely the watchdog.
  *
  * Two blocking stretches sit on the capture path and compose. `openLocalDatabase`
  * is synchronous `node:sqlite`, and its `PRAGMA busy_timeout = 2000` is charged
  * PER contended statement rather than once per open — the migration probe, the
  * repository prepares and every later write each pay it, and the PreToolUse
  * body loops a capture per scannable field, so the reachable total is a
- * multiple of 2s, not 2s. (Three processes share one `aka.db` by design.) §5's
- * fast-path `scan()` is the other: in-process and synchronous whenever the
- * effective ruleset carries no pulled or custom regex rule.
+ * multiple of 2s, not 2s. Only an open that waited out another writer's lock
+ * (`readWhileLocked`) shortens the wait of the statements after it. (Three
+ * processes share one `aka.db` by design.) §5's fast-path `scan()` is the
+ * other: in-process and synchronous whenever the effective ruleset carries no
+ * pulled or custom regex rule.
  *
  * `emit` is outside the race as well, so a full or stalled pipe has no deadline
  * at all — and on that one path the closing `process.exit(0)` is never reached
  * either, since `emit` settles only on stdout's completion callback or its
  * error event. Bounding any of this needs the work moved off the thread — §5's
  * own argument — not a longer timer here.
+ *
+ * `reason` is the name a failure is counted under, and each hook gives its own.
  *
  * `watchdogMs` is a parameter so those timing properties can be driven in
  * milliseconds rather than seconds, and `countFailOpen` so the counting can be
@@ -222,9 +252,10 @@ export function emit(output: unknown): Promise<void> {
  */
 export async function runHookFailOpen(
   main: () => Promise<unknown>,
+  reason: HookFailOpenReason,
   failOpen: unknown,
   watchdogMs: number = WATCHDOG_MS,
-  countFailOpen: () => void = spawnFailOpenCount,
+  countFailOpen: (reason: HookFailOpenReason) => void = spawnFailOpenCount,
 ): Promise<never> {
   let output: unknown = failOpen;
   let failed = false;
@@ -256,9 +287,9 @@ export async function runHookFailOpen(
   if (failed) {
     // Guarded here as well as inside the default: a throw at this point would
     // skip the exit below and reject the entry's top-level await, which exits
-    // non-zero — a deny on this host.
+    // non-zero — a deny before Antigravity 1.5.25.
     try {
-      countFailOpen();
+      countFailOpen(reason);
     } catch {
       // A fail-open that cannot be counted is still a fail-open.
     }
@@ -272,15 +303,16 @@ export async function runHookFailOpen(
  *
  * `detached` + `unref()` is what lets the child outlive a hook that exits on
  * the next line. The child resolves the home and writes the tally itself, so
- * nothing that can stall runs in the hook process.
+ * nothing that can stall runs in the hook process. `reason` is its one argument.
  *
- * NEVER THROWS. It runs between the payload and the exit.
+ * NEVER THROWS. A throw would cost the hook its answer or its exit code.
  */
 export function spawnFailOpenCount(
+  reason: HookFailOpenReason,
   scriptUrl: URL = new URL(FAIL_OPEN_COUNT_SCRIPT_NAME, import.meta.url),
 ): void {
   try {
-    const child = spawn(process.execPath, [fileURLToPath(scriptUrl)], {
+    const child = spawn(process.execPath, [fileURLToPath(scriptUrl), reason], {
       detached: true,
       stdio: 'ignore',
     });
@@ -317,6 +349,22 @@ export function baseMetadata(input: Record<string, unknown>): EventMetadata | un
   const repo = resolveRepoAttribution(primaryWorkspacePath(input) ?? process.cwd()).repo;
   if (repo) metadata.repo = repo;
   return Object.keys(metadata).length > 0 ? metadata : undefined;
+}
+
+/**
+ * The metadata of a tool call: the base, the tool, and the path a file tool
+ * writes to, so the finding carries it. No path is recorded for a `file:` URL
+ * that names no local one: findings are keyed by path, so a URL would never
+ * match another write to the same file.
+ */
+export function callMetadata(
+  input: Record<string, unknown>,
+  toolName: string,
+  target: string | undefined,
+): EventMetadata {
+  const metadata: EventMetadata = { ...baseMetadata(input), toolName };
+  if (target && !isFileUrl(target)) metadata.filePath = target;
+  return metadata;
 }
 
 /**
@@ -369,8 +417,10 @@ function workspaceRoots(input: Record<string, unknown>): string[] {
  *
  * A relative target is never resolved against the hook's own cwd except where
  * the payload names no root at all, and then the cwd stands in as the one root,
- * as it does for the slug. Whether the host sends `TargetFile` absolute is
- * unverified against a live host (see pre-tool-use-decision.ts).
+ * as it does for the slug. Antigravity CLI 1.6.3 refuses a relative path in its
+ * file tools and accepts a `file:` URL (recorded in
+ * test/fixtures/hooks/host-answers.md), which `targetPathOf` turns into a path.
+ * One that names no local path is still a URL here, and gets no key.
  *
  * The walk starts at the target ITSELF, not at its parent. The resolver climbs
  * by name and probes `<start>/.git` before it climbs, so one rule serves every
@@ -406,6 +456,7 @@ export function captureScopeKey(
     if (targetPath !== undefined && isAbsolute(targetPath)) {
       return resolveRepoAttribution(resolvePath(targetPath)).scopeKey;
     }
+    if (targetPath !== undefined && isFileUrl(targetPath)) return undefined;
     const named = workspaceRoots(input);
     const roots = named.length > 0 ? named : [process.cwd()];
     if (targetPath !== undefined && targetPath !== '') {

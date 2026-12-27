@@ -334,7 +334,7 @@ function harness(script: Script) {
     exit: (code) => {
       exits.push(code);
     },
-    installBackgroundSync: () => undefined,
+    installBackgroundSync: () => true,
     uninstallBackgroundSync: () => undefined,
     deviceAttach: async ({ io: deviceIo }) => {
       calls.push('device');

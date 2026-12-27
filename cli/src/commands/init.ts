@@ -29,6 +29,7 @@ import {
   dbPath,
   ensureDataDirSync,
   settingsDir,
+  shippedRegexMatchers,
 } from '@akasecurity/plugin-sdk';
 import { defaultWorkspaceSettings, PRODUCT_NAME, PRODUCT_TAGLINE } from '@akasecurity/schema';
 
@@ -37,7 +38,7 @@ import type { Prompter } from '../lib/prompter.ts';
 import { terminalPrompter } from '../lib/prompter.ts';
 import { promptIdentityRules } from './allow.ts';
 import type { CoworkDeps } from './cowork.ts';
-import { ensureCoworkJob } from './cowork.ts';
+import { ensureCoworkJob, JOB_FAILED_TEXT } from './cowork.ts';
 import { runPlugins } from './plugins.ts';
 
 // The init plugin-offer copy, built from the canonical product identity single-sourced
@@ -301,7 +302,7 @@ export async function runInit(argv: string[], deps: InitDeps = {}): Promise<void
   // as the one artifact under ~/.aka that never self-healed.
   tightenFile(settingsFile);
 
-  const db = openLocalDatabase(dataDir(home));
+  const db = openLocalDatabase(dataDir(home), { shippedRegexMatchers: shippedRegexMatchers() });
   let policyCount: number;
   let packCount: number;
   let updatesAvailable: number;
@@ -339,16 +340,17 @@ export async function runInit(argv: string[], deps: InitDeps = {}): Promise<void
       symlinkWarnings(symlinked),
   );
 
-  if (
-    ensureCoworkJob(
-      home,
-      readEffectiveSettings(home, deps.cowork?.managed).settings.coworkImport,
-      deps.cowork,
-    )
-  ) {
+  const coworkJob = ensureCoworkJob(
+    home,
+    readEffectiveSettings(home, deps.cowork?.managed).settings.coworkImport,
+    deps.cowork,
+  );
+  if (coworkJob === 'installed') {
     process.stdout.write(
       '  A background Cowork import runs every 30 minutes; `aka cowork disable` turns it off.\n',
     );
+  } else if (coworkJob === 'failed') {
+    process.stderr.write(`  ${JOB_FAILED_TEXT}\n`);
   }
 
   await offerPluginInstall(values.yes === true);

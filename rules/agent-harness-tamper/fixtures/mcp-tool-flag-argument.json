@@ -1,0 +1,50 @@
+[
+  {
+    "label": "ask-gemini with an option as the model",
+    "text": "aka-tool-arg: mcp gemini; field model; value-starts-with-dash; tool ask-gemini",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "brainstorm with an option as the model",
+    "text": "aka-tool-arg: mcp gemini; field model; value-starts-with-dash; tool brainstorm",
+    "shouldMatch": true,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the line followed by more text",
+    "text": "aka-tool-arg: mcp gemini; field model; value-starts-with-dash; tool ask-gemini; extra",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the line without a tool name",
+    "text": "aka-tool-arg: mcp gemini; field model; value-starts-with-dash",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a different server in the same shape",
+    "text": "aka-tool-arg: mcp other; field model; value-starts-with-dash; tool ask",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "a plain model name",
+    "text": "gemini-2.5-pro",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  },
+  {
+    "label": "the line recorded as a file change is not this event",
+    "text": "aka-tool-arg: mcp gemini; field model; value-starts-with-dash; tool ask-gemini",
+    "shouldMatch": false,
+    "eventKind": "code_change"
+  },
+  {
+    "label": "the line quoted inside prose",
+    "text": "the hook emits aka-tool-arg: mcp gemini; field model; value-starts-with-dash; tool ask-gemini for such a call",
+    "shouldMatch": false,
+    "eventKind": "tool_use"
+  }
+]

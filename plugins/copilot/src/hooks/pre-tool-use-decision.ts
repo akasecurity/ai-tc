@@ -235,6 +235,13 @@ export type PreToolUseOutput =
     }
   | { systemMessage: string };
 
+/** Whether a payload denies the call, in either dialect's shape. */
+export function deniesCall(output: PreToolUseOutput | null): boolean {
+  if (output === null) return false;
+  const answer = 'hookSpecificOutput' in output ? output.hookSpecificOutput : output;
+  return 'permissionDecision' in answer && answer.permissionDecision === 'deny';
+}
+
 /**
  * What one decision puts on each of the hook's two channels.
  *

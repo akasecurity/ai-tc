@@ -12,15 +12,29 @@ import { join } from 'node:path';
 
 import type { ManagedSettings, WorkspaceSettings } from '@akasecurity/schema';
 import { defaultWorkspaceSettings } from '@akasecurity/schema';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { removeTree } from '../../../../test/helpers/remove-tree.ts';
 import type { GatewayMeta } from '../../src/attached/factory.ts';
 import { readCoworkCursor } from '../../src/cowork/cursor.ts';
 import { COWORK_IMPORT_THROTTLE_MS, importCowork } from '../../src/cowork/import.ts';
 import { coworkRoot } from '../../src/cowork/paths.ts';
+import type * as SessionMeta from '../../src/cowork/session-meta.ts';
 import { setDefaultGatewayFactory, standaloneGatewayFactory } from '../../src/resolve.ts';
 import { migratedStore } from '../helpers/store-templates.ts';
+
+// Counts the session-record reads; the real reader still runs.
+const metaReads = vi.hoisted(() => [] as string[]);
+vi.mock('../../src/cowork/session-meta.ts', async (importActual) => {
+  const actual = await importActual<typeof SessionMeta>();
+  return {
+    ...actual,
+    readCoworkSessionMeta: (path: string) => {
+      metaReads.push(path);
+      return actual.readCoworkSessionMeta(path);
+    },
+  };
+});
 
 const NOW = Date.parse('2026-12-08T12:00:00.000Z');
 const DAY = 24 * 60 * 60 * 1000;
@@ -40,6 +54,7 @@ beforeEach(() => {
 
 afterEach(() => {
   removeTree(home);
+  metaReads.length = 0;
 });
 
 const line = (rec: unknown): string => `${JSON.stringify(rec)}\n`;
@@ -119,6 +134,12 @@ describe('importCowork', () => {
     });
   });
 
+  it('reads each session record once per run', async () => {
+    const { meta } = addSession('local_a', { createdAt: NOW - DAY });
+    expect(await run()).toMatchObject({ status: 'imported', sessions: 1 });
+    expect(metaReads.filter((path) => path === meta)).toHaveLength(1);
+  });
+
   it('returns locked while another run holds the lock, and keeps the lock it did not create', async () => {
     addSession('local_a', { createdAt: NOW - DAY });
     const lock = join(dataDir, 'cowork-import.lock');
@@ -155,6 +176,43 @@ describe('importCowork', () => {
     expect(await run({ throttleMs: 0, now: () => NOW + 62_000 })).toMatchObject({
       status: 'imported',
     });
+  });
+
+  it('creates no lock file on a throttled call, and answers throttled over a held lock', async () => {
+    addSession('local_a', { createdAt: NOW - DAY });
+    expect(await run({ throttleMs: 60_000 })).toMatchObject({ status: 'imported' });
+    const old = new Date(NOW - DAY);
+    utimesSync(dataDir, old, old);
+    expect(await run({ throttleMs: 60_000, now: () => NOW + 1_000 })).toEqual({
+      status: 'skipped',
+      reason: 'throttled',
+    });
+    expect(statSync(dataDir).mtimeMs).toBe(old.getTime());
+
+    const lock = join(dataDir, 'cowork-import.lock');
+    writeFileSync(lock, JSON.stringify({ pid: 1, at: NOW }));
+    expect(await run({ throttleMs: 60_000, now: () => NOW + 2_000 })).toEqual({
+      status: 'skipped',
+      reason: 'throttled',
+    });
+    expect(existsSync(lock)).toBe(true);
+  });
+
+  it('re-checks the throttle once it holds the lock', async () => {
+    addSession('local_a', { createdAt: NOW - DAY });
+    let calls = 0;
+    // The first clock read passes the throttle; a run finishes in between; the
+    // read under the lock sees its marker.
+    const now = (): number => {
+      calls += 1;
+      if (calls === 2) writeFileSync(join(dataDir, 'cowork-import-last'), String(NOW));
+      return NOW + 1_000;
+    };
+    expect(await run({ throttleMs: 60_000, now })).toEqual({
+      status: 'skipped',
+      reason: 'throttled',
+    });
+    expect(existsSync(join(dataDir, 'cowork-import.lock'))).toBe(false);
   });
 
   it('writes the lock and marker under dataDir only', async () => {
@@ -355,6 +413,22 @@ describe('importCowork', () => {
       restore();
     }
     expect(seen).toEqual([{ pluginBuild: build }]);
+  });
+
+  it('does not start the throttle window for a run whose store could not open', async () => {
+    addSession('local_a', { createdAt: NOW - DAY });
+    const restore = setDefaultGatewayFactory(() => {
+      throw new Error('store unavailable');
+    });
+    try {
+      expect(await run({ throttleMs: 60_000 })).toEqual({ status: 'skipped', reason: 'error' });
+    } finally {
+      restore();
+    }
+    expect(existsSync(join(dataDir, 'cowork-import-last'))).toBe(false);
+    expect(await run({ throttleMs: 60_000, now: () => NOW + 1_000 })).toMatchObject({
+      status: 'imported',
+    });
   });
 
   it('never throws and reports an error when the gateway cannot open', async () => {

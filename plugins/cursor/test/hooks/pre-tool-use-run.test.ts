@@ -10,12 +10,19 @@
  */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 
-import { LARGE_INPUT_THRESHOLD_CHARS } from '@akasecurity/plugin-sdk';
+import { openLocalDatabase } from '@akasecurity/persistence';
+import { LARGE_INPUT_THRESHOLD_CHARS, ruleProbeKey } from '@akasecurity/plugin-sdk';
 import { POINTER_TOKEN_ANCHORED } from '@akasecurity/schema';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  CUSTOM_PACK,
+  CUSTOM_VALUE,
+  trustCustomRule,
+} from '../../../../test/helpers/custom-pack.ts';
 import { tooLargeToScanMessage } from '../../src/exception-guidance.ts';
 import { denyPointerMessage } from '../../src/hooks/pre-tool-use-decision.ts';
 import { runPreToolUse } from '../../src/hooks/pre-tool-use-run.ts';
@@ -140,34 +147,54 @@ describe('runPreToolUse', () => {
 
   it('counts MCP arguments past the walk bounds as a fail-open', async () => {
     store.seedPolicy('block');
-    let counted = 0;
+    const counted: string[] = [];
     const deep = { a: { b: { c: { d: { e: { f: { g: 'past the depth bound' } } } } } } };
     const output = await runPreToolUse('preToolUse', call('MCP:deep', deep), {
       akaHome: store.akaHome,
-      countFailOpen: () => {
-        counted += 1;
+      countFailOpen: (reason) => {
+        counted.push(reason);
       },
     });
     expect(output).toBeUndefined();
-    expect(counted).toBe(1);
+    expect(counted).toEqual(['input-unscanned']);
     expect(stderr.filtered()).toContain('was not checked');
+  });
+
+  it('counts nothing for a call it refuses, whose arguments never went through', async () => {
+    const counted: string[] = [];
+    const deep = { a: { b: { c: { d: { e: { f: { g: 'past the depth bound' } } } } } } };
+    const answer = () =>
+      runPreToolUse('preToolUse', call('MCP:deep', { token: FIXTURE.example, ...deep }), {
+        akaHome: store.akaHome,
+        countFailOpen: (reason) => {
+          counted.push(reason);
+        },
+      });
+    store.seedPolicy('block');
+    expect(reasonOf(await answer())).toContain(RULE_ID);
+    expect(counted).toEqual([]);
+
+    // The control: the same call is counted once it is let through.
+    store.seedPolicy('warn');
+    expect(await answer()).toBeUndefined();
+    expect(counted).toEqual(['input-unscanned']);
   });
 
   it('counts nothing for MCP arguments inside the walk bounds', async () => {
     store.seedPolicy('block');
-    let counted = 0;
+    const counted: string[] = [];
     const output = await runPreToolUse(
       'preToolUse',
       call('MCP:send_message', { channel: 'ops', body: { text: 'hello', tags: ['a', 'b'] } }),
       {
         akaHome: store.akaHome,
-        countFailOpen: () => {
-          counted += 1;
+        countFailOpen: (reason) => {
+          counted.push(reason);
         },
       },
     );
     expect(output).toBeUndefined();
-    expect(counted).toBe(0);
+    expect(counted).toEqual([]);
     // The control: the store was opened, so the call was scanned.
     expect(existsSync(join(store.akaHome, 'data', 'aka.db'))).toBe(true);
   });
@@ -255,5 +282,71 @@ describe('runPreToolUse', () => {
     const output = await run(call('Shell', { command: `echo ${FIXTURE.example}` }));
     expect(output).toBeUndefined();
     expect(stderr.filtered()).toContain('could not open its local store');
+  });
+});
+
+describe('runPreToolUse while another connection writes to the store', () => {
+  it('refuses a blocked value, and lets a clean call through without a notice', async () => {
+    store.seedPolicy('block');
+    const holder = new DatabaseSync(join(store.akaHome, 'data', 'aka.db'));
+    holder.exec('BEGIN IMMEDIATE');
+    try {
+      const refused = await run(call('Shell', { command: `echo ${FIXTURE.example}` }));
+      expect(reasonOf(refused)).toContain(RULE_ID);
+      expect(await run(call('Shell', { command: 'ls -la' }))).toBeUndefined();
+      expect(stderr.filtered()).toBe('');
+    } finally {
+      holder.exec('ROLLBACK');
+      holder.close();
+    }
+  }, 30_000);
+});
+
+describe('runPreToolUse without the scan worker', () => {
+  it('counts a call that ran without a custom rule, once', async () => {
+    store.seedCustomPack();
+    const counted: string[] = [];
+    const drive = (scanWorkerUrl?: URL) =>
+      runPreToolUse('preToolUse', call('Shell', { command: `echo ${CUSTOM_VALUE}` }), {
+        akaHome: store.akaHome,
+        ...(scanWorkerUrl === undefined ? {} : { scanWorkerUrl }),
+        countFailOpen: (reason) => {
+          counted.push(reason);
+        },
+      });
+    const absent = pathToFileURL(join(store.root, 'no-worker-here', 'scan-worker.js'));
+    expect(await drive(absent)).toBeUndefined();
+    expect(store.findingRules()).toEqual([]);
+    expect(counted).toEqual(['rules-skipped']);
+
+    // The control: with its worker the rule finds the value, and nothing is counted.
+    const vetted = openLocalDatabase(join(store.akaHome, 'data'));
+    try {
+      trustCustomRule(vetted, ruleProbeKey);
+    } finally {
+      vetted.close();
+    }
+    expect(await drive()).toBeDefined();
+    expect(store.findingRules()).toEqual([CUSTOM_PACK.rules[0]?.id]);
+    expect(counted).toEqual(['rules-skipped']);
+  });
+
+  it('counts nothing when another rule refused the call', async () => {
+    store.seedCustomPack();
+    const counted: string[] = [];
+    const output = await runPreToolUse(
+      'preToolUse',
+      call('Shell', { command: `echo ${CUSTOM_VALUE} ${FIXTURE.example}` }),
+      {
+        akaHome: store.akaHome,
+        scanWorkerUrl: pathToFileURL(join(store.root, 'no-worker-here', 'scan-worker.js')),
+        countFailOpen: (reason) => {
+          counted.push(reason);
+        },
+      },
+    );
+    expect(output).toBeDefined();
+    expect(store.findingRules()).toEqual([RULE_ID]);
+    expect(counted).toEqual([]);
   });
 });

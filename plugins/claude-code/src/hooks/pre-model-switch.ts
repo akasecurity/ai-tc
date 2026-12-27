@@ -44,7 +44,7 @@ async function main(): Promise<void> {
   const config = loadConfig();
   await runPreModelSwitch(toModel, getString(input, 'session_id'), getString(input, 'cwd'), {
     config,
-    openGateway: () => openGatewayOrNull(config),
+    openGateway: () => openGatewayOrNull(config, { readWhileLocked: true }),
     emit,
     warnIfStoreRedirected,
     transcriptPath: getString(input, 'transcript_path'),
@@ -56,6 +56,6 @@ try {
 } catch {
   // Fail-open: never break the user's session — but count the exit, so
   // `aka status` can say the hooks have been failing open on this machine.
-  countFailOpen();
+  countFailOpen('pre-model-switch-threw');
 }
 process.exit(0);

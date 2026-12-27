@@ -22,3 +22,8 @@ export function logPath(home: string): string {
 export function startLockPath(home: string, pluginVersion: string): string {
   return join(runDir(home), `hook-${pluginVersion}.starting`);
 }
+
+/** The link the hook server keeps to the native hook client shipped for this platform. */
+export function nativeClientLinkPath(home: string, pluginVersion: string): string {
+  return join(runDir(home), `hook-client-${pluginVersion}`);
+}

@@ -1,12 +1,15 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type { CoworkSessionMeta } from './session-meta.ts';
 import { readCoworkSessionMeta } from './session-meta.ts';
 
 /** The files that make up one Cowork session on disk. */
 export interface CoworkSessionFiles {
   localId: string;
   metaPath: string;
+  /** The session record as the walk parsed it. */
+  meta?: CoworkSessionMeta | undefined;
   auditPath: string | undefined;
   transcriptPath: string | undefined;
 }
@@ -41,8 +44,9 @@ function findTranscript(sessionDir: string, cliSessionId: string): string | unde
 
 /**
  * Walks `<root>/<org>/<user>/local_*.json` and pairs each session record with
- * its audit log and transcript when present. A record that cannot be parsed
- * is counted in `skipped` and does not stop the walk. Read-only.
+ * its audit log and transcript when present, with the parsed record. A record
+ * that cannot be parsed is counted in `skipped` and does not stop the walk.
+ * Read-only.
  */
 export function discoverCoworkSessions(root: string): {
   sessions: CoworkSessionFiles[];
@@ -68,6 +72,7 @@ export function discoverCoworkSessions(root: string): {
         sessions.push({
           localId,
           metaPath,
+          meta,
           auditPath: exists(sessionDir, 'audit.jsonl')
             ? join(sessionDir, 'audit.jsonl')
             : undefined,

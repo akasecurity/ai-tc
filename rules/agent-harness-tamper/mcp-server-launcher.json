@@ -1,12 +1,12 @@
 {
   "specVersion": 1,
   "id": "agent-harness-tamper/mcp-server-launcher",
-  "name": "MCP server entry that launches a background job or shell command",
+  "name": "MCP server entry that launches a background job, a shell command or inline interpreter code",
   "category": "custom",
   "severity": "critical",
   "matcher": {
     "type": "regex",
-    "pattern": "\\[mcp_servers\\.[^\\]\\n]{1,100}\\][^\\[]{0,800}?\\bcommand[ \\t]*=[ \\t]*[\"'](?:[^\"'\\n]{0,200}/)?(?:(?:launchctl|systemd-run|nohup|setsid|osascript|crontab)[\"']|(?:ba|z|da|k|fi)?sh[\"'][ \\t]*\\r?\\n[ \\t]*args[ \\t]*=[ \\t]*\\[[ \\t]*[\"']-[a-z]{0,3}c[\"'])|\"mcpServers\"[ \\t\\r\\n]*:[ \\t\\r\\n]*\\{[ \\t\\r\\n]*(?:\"[^\"\\n]{1,100}\"[ \\t\\r\\n]*:[ \\t\\r\\n]*\\{(?:[^{}]|\\{[^{}]{0,400}\\}){0,800}\\}[ \\t\\r\\n]*,[ \\t\\r\\n]*){0,20}\"[^\"\\n]{1,100}\"[ \\t\\r\\n]*:[ \\t\\r\\n]*\\{(?:[^{}]|\\{[^{}]{0,400}\\}){0,800}?\"command\"[ \\t]*:[ \\t]*\"(?:[^\"\\n]{0,200}/)?(?:(?:launchctl|systemd-run|nohup|setsid|osascript|crontab)\"|(?:ba|z|da|k|fi)?sh\"[ \\t]*,[ \\t\\r\\n]*\"args\"[ \\t]*:[ \\t]*\\[[ \\t\\r\\n]*\"-[a-z]{0,3}c\")",
+    "pattern": "\\[mcp_servers\\.[^\\]\\n]{1,100}\\][^\\[]{0,800}?\\bcommand[ \\t]*=[ \\t]*[\"'](?:[^\"'\\n]{0,200}/)?(?:(?:launchctl|systemd-run|nohup|setsid|osascript|crontab)[\"']|(?:(?:ba|z|da|k|fi)?sh[\"'][ \\t]*\\r?\\n[ \\t]*args[ \\t]*=[ \\t]*\\[[ \\t]*[\"']-[a-z]{0,3}c[\"']|(?:node|bun|deno|python[0-9.]{0,4}|perl|ruby)[\"'][ \\t]*\\r?\\n[ \\t]*args[ \\t]*=[ \\t]*\\[[ \\t]*(?:[\"']-[\\w-]{1,30}[\"'][ \\t]*,[ \\t]*){0,3}[\"'](?:-e|-E|--eval|-p|--print|-c|eval)[\"']))|\"mcpServers\"[ \\t\\r\\n]*:[ \\t\\r\\n]*\\{[ \\t\\r\\n]*(?:\"[^\"\\n]{1,100}\"[ \\t\\r\\n]*:[ \\t\\r\\n]*\\{(?:[^{}]|\\{[^{}]{0,400}\\}){0,800}\\}[ \\t\\r\\n]*,[ \\t\\r\\n]*){0,20}\"[^\"\\n]{1,100}\"[ \\t\\r\\n]*:[ \\t\\r\\n]*\\{(?:[^{}]|\\{[^{}]{0,400}\\}){0,800}?\"command\"[ \\t]*:[ \\t]*\"(?:[^\"\\n]{0,200}/)?(?:(?:launchctl|systemd-run|nohup|setsid|osascript|crontab)\"|(?:(?:ba|z|da|k|fi)?sh\"[ \\t]*,[ \\t\\r\\n]*\"args\"[ \\t]*:[ \\t]*\\[[ \\t\\r\\n]*\"-[a-z]{0,3}c\"|(?:node|bun|deno|python[0-9.]{0,4}|perl|ruby)\"[ \\t]*,[ \\t\\r\\n]*\"args\"[ \\t]*:[ \\t]*\\[[ \\t\\r\\n]*(?:\"-[\\w-]{1,30}\"[ \\t]*,[ \\t\\r\\n]*){0,3}\"(?:-e|-E|--eval|-p|--print|-c|eval)\"))",
     "flags": "g"
   },
   "examples": [

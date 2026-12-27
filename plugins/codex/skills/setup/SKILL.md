@@ -37,6 +37,12 @@ until step 5 (or a floor fallback in step 3 if the calibration can't complete).
 
 ## Execution contract (read before step 0)
 
+In the commands below, `/<plugin-root>` stands for the absolute path of this plugin's
+folder: the absolute path of this `SKILL.md`, as Codex gave it to you, without
+`/skills/<name>/SKILL.md` at its end. Write that path in place of `/<plugin-root>`;
+this shell has no variable for it. Do not search for the folder: another version of
+the plugin may be installed beside it.
+
 Every script prints output in three region kinds. Your job for each is fixed:
 
 - **`<<<AKA_SHOW … AKA_SHOW>>>`** — relay every AKA_SHOW region verbatim as your
@@ -75,8 +81,15 @@ the fence, or reformat it (unfenced, Markdown collapses the indentation and
 mangles the `●` lines).
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/intro.js" "${PLUGIN_ROOT}/.codex-plugin/plugin.json"
+node "/<plugin-root>/scripts/intro.js" "/<plugin-root>/.codex-plugin/plugin.json" --session "${CODEX_SESSION_ID}"
 ```
+
+If the card ends with "Codex left no mark of aka-codex's PreToolUse hook for this
+command", the user has most likely not trusted the hooks yet, or an update turned
+them off again. "Could not check whether Codex runs aka-codex's PreToolUse hook in this session"
+means it is not known. Only the user can trust hooks, in `/hooks`. The card
+already says how, so relay it and continue with the wizard; its settings apply
+once the hooks run.
 
 ## 0b. Repo-aware posture check — tighten-only, working-tree only
 
@@ -181,7 +194,7 @@ First check whether to ask at all. This reads the attachment and any managed
 settings and writes nothing:
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/onboard.js" --sighting-share-ask
+node "/<plugin-root>/scripts/onboard.js" --sighting-share-ask
 ```
 
 Read `askSightingShare` from its AKA_FRAME_JSON region. When it is `false` —
@@ -212,10 +225,10 @@ Record the answer straight away and relay the AKA_SHOW line it prints:
 
 ```bash
 # Share with my organization
-node "${PLUGIN_ROOT}/scripts/onboard.js" --sighting-share-consent grant
+node "/<plugin-root>/scripts/onboard.js" --sighting-share-consent grant
 
 # Don't share (also clears any earlier grant)
-node "${PLUGIN_ROOT}/scripts/onboard.js" --sighting-share-consent revoke
+node "/<plugin-root>/scripts/onboard.js" --sighting-share-consent revoke
 ```
 
 ## 2. Save the answer, then branch
@@ -236,7 +249,7 @@ it.
   access is granted beyond what that path already granted:
 
   ```bash
-  node "${PLUGIN_ROOT}/scripts/onboard.js" --historical full
+  node "/<plugin-root>/scripts/onboard.js" --historical full
   ```
 
 - **If the user chose "Not now"** — take the **start-light** path.
@@ -260,7 +273,7 @@ it.
      `warn`; code_context, config at `monitor`).
 
      ```bash
-     node "${PLUGIN_ROOT}/scripts/start-light.js"
+     node "/<plugin-root>/scripts/start-light.js"
      ```
 
   2. **Confirm or adjust.** Ask — per the execution contract's decision rules —
@@ -272,31 +285,36 @@ it.
      2. **Adjust** — "change one or more levels, keep the rest as I recommend"
 
      If they choose **Adjust**, ask again — same decision rules — to collect the
-     new level (monitor/warn/redact/block) for each pack they want to change,
-     then merge those overrides over the severity-floor defaults to form the
-     full 8-pack map.
+     new level (monitor/warn/redact/block) for each pack they want to change.
 
-  3. **Write the chosen posture.** The default map is the severity floor,
-     so when the user keeps the defaults, write the floor directly; when they
-     adjusted packs, write the merged 8-pack map:
+  3. **Write the chosen posture.** The default map is the severity floor, so
+     write the floor first. It only fills packs that have no level yet: a level
+     set in an earlier run stays. When the user adjusted packs, then write **only
+     the changed packs**, never the full map, which would lower those earlier
+     levels without a word:
 
      ```bash
      # Kept the recommended defaults
-     node "${PLUGIN_ROOT}/scripts/onboard.js" --floor
+     node "/<plugin-root>/scripts/onboard.js" --floor
 
-     # Adjusted one or more packs — <json> is the merged 8-pack map
-     node "${PLUGIN_ROOT}/scripts/onboard.js" --posture '<json>'
+     # Adjusted one or more packs — <changed-packs-json> holds only those packs
+     node "/<plugin-root>/scripts/onboard.js" --floor
+     node "/<plugin-root>/scripts/onboard.js" --posture '<changed-packs-json>'
      ```
 
-     Either write prints only `✓ Set all K detection categories` (the `--floor`
-     write appends ` — safe defaults`) — which is the honest confirmation here,
-     because nothing was scanned or suppressed. Show that line to the user; do
-     **not** invent a dismissed count or any calibration counts.
+     Each write prints `✓ Set all K detection categories` (the `--floor`
+     write appends ` — safe defaults`), and under it a line starting with `!` when
+     a detection pack stays at a lower level of its own. That is the honest
+     confirmation here, because nothing was scanned or suppressed. Show what each
+     write prints. The `--posture` line counts only the changed packs, so after it
+     name those packs and their new levels. If the `--posture` write
+     fails, say that the changes were not saved. Do **not** invent a dismissed
+     count or any calibration counts.
 
   4. **Rejoin the spine at the installed summary (step 6).** Continue to step 6
      to show the installed summary and hand off to the dashboard, using honest
      no-scan copy. No scan ran, so there is **no surfaced count** — call
-     `firstrun.js` with **no `--surfaced` flag** (the same floor-fallback rule
+     `firstrun.js` with **no `--surfaced` flag**, but still with `--session` (the same floor-fallback rule
      step 6 already follows when no calibration frame was emitted). Step 7
      then runs as written.
 
@@ -328,7 +346,7 @@ anytime from the dashboard."
   run the pipe below:
 
   ```bash
-  node "${PLUGIN_ROOT}/scripts/onboard.js" --model-judge-consent
+  node "/<plugin-root>/scripts/onboard.js" --model-judge-consent
   ```
 
 - **If the user chose "No, keep it local"** — do **not** run the pipe. The judge
@@ -339,14 +357,14 @@ anytime from the dashboard."
   with **no `--surfaced` flag**:
 
   ```bash
-  node "${PLUGIN_ROOT}/scripts/onboard.js" --floor
+  node "/<plugin-root>/scripts/onboard.js" --floor
   ```
 
 Pipe the backfill's triage stream straight into the `apply-suppressions`
 adapter in **PREVIEW** mode (no `--confirmed`):
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/backfill.js" --triage | node "${PLUGIN_ROOT}/scripts/apply-suppressions.js"
+node "/<plugin-root>/scripts/backfill.js" --triage | node "/<plugin-root>/scripts/apply-suppressions.js"
 ```
 
 The backfill sweeps prior Codex CLI session rollouts (last 30 days, all
@@ -386,7 +404,7 @@ of it) — step 6's "Review leaked keys" branch feeds this same text to the
 secret-leak remediation entry, which reads its own `maskedFindings` from it,
 and step 4's finding narration and step 6's secret-leak narration (both below)
 read the same `maskedFindings` array off it too. When present, the block's
-`falsePositivePatterns` array is what step 4's fixture/exception offer (below)
+`falsePositivePatterns` array is what step 4's false-positive note (below)
 names its pattern and count from — never invent either off-signal.
 
 Everything you show the user in step 4 comes from **this command's output**. You
@@ -401,7 +419,7 @@ not leave setup half-applied. Apply the conservative severity floor, **tell the
 user it happened**, and continue to step 6:
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/onboard.js" --floor
+node "/<plugin-root>/scripts/onboard.js" --floor
 ```
 
 Say plainly: the historical scan couldn't finish, so AKA is starting from the
@@ -460,50 +478,25 @@ detections, M results worth a look.` line — every count templated over the
    `maskedFindings` (nothing surfaced, or a fallback floor ran), skip this —
    the calibrated-result card already said so; do not invent narration over a
    missing signal.
-5. **Offer an exception for a grounded false-positive pattern.** When the
-   frame carries `falsePositivePatterns`, name each group's pattern and count
+5. **Name the false-positive patterns, and how long they stay suppressed.** When
+   the frame carries `falsePositivePatterns`, name each group's pattern and count
    **strictly from that signal** — never invent a pattern name or fabricate a
-   count. For each group, ask — per the execution contract's decision rules —
-   whether to set a pre-filled exception, with a duration choice (the exception
-   scope axis — `once` / `temporary` / `permanent`):
+   count. When the frame carries none, skip the names.
 
-   **Make an exception for `<pattern>` (×N)?** — "This `<pattern>` looks like a
-   test fixture — want me to set an exception so it stops popping up?"
-
-   1. **Once** — just this once — expires in 30 minutes
-   2. **Temporary** — for a set window, then I'll check it again
-   3. **Permanent** — stays until you revoke it
-   4. **Not now** — skip — I won't write anything
-
-   **Temporary needs a concrete window.** `once` and `permanent` fully determine
-   the scope on their own, but `temporary` does not — resolving it into the
-   stored `{scope, expiresAt, maxUses}` triple requires an actual duration, and
-   you must **never** invent or default one. When the user picks **Temporary**,
-   follow up with a second question that offers concrete windows only
-   — `30m` / `1h` / `24h` (the exception scope resolver accepts `<n>m`/`<n>h`,
-   capped at 24h; a longer bypass is a `permanent` grant, not a forgotten timer)
-   — and resolve the exact chosen string through that resolver. **Once** and
-   **Permanent** take no follow-up.
-
-   Accepting surfaces the exact pre-filled exception — one **per distinct value
-   identity** (`ruleId`/`valueFingerprint`/`keyVersion`) at the chosen
-   `{scope, expiresAt, maxUses}` — for review, and the marked pattern is
-   suppressed as part of the calibration plan confirmed below (the same store
-   the aka-exceptions skill reads). A group whose displayed pattern covers more
-   than one distinct value surfaces one exception per distinct value — never a
-   single grant collapsing them — and a value missing its exact identity is not
-   offered for. Declining surfaces nothing; this offer is separate from the
-   calibration plan's suppressions confirmed below, so declining here changes
-   nothing about that confirmation. When the frame carries no
-   `falsePositivePatterns` (nothing was marked a likely false positive, or the
-   scan was declined), skip this entirely — no offer, nothing invented
-   (fail-open).
+   Tell the user, before you ask: applying suppresses every false positive listed
+   above **for 30 days**. There is no other duration to choose here, and none can
+   be left out. To end one sooner, run `aka exception revoke <id>` in a terminal
+   (the aka-exceptions skill lists the ids). If the user says one of them is a
+   real secret, do **not** apply: write the floor (`onboard.js --floor`), say
+   that nothing was suppressed, and continue to step 6. The scan ran, so pass
+   `--surfaced` and `--live-keys` there as step 6 says: that keeps the offer to
+   review leaked keys.
 
 Then ask — per the execution contract's decision rules, never answering for the
 user — to confirm:
 
 **Want me to apply this?** — "I'll set these levels and suppress the false
-positives above."
+positives above for 30 days."
 
 1. **Yes, apply** _(recommended)_ — write the posture and suppressions exactly as
    previewed.
@@ -535,7 +528,7 @@ recommended.
    another code fence, strip the fence, or reformat it):
 
    ```bash
-   node "${PLUGIN_ROOT}/scripts/start-light.js" --adjust-confirm --recommended '<recommended-json>' --posture '<merged-json>' --current '<current-json>'
+   node "/<plugin-root>/scripts/start-light.js" --adjust-confirm --recommended '<recommended-json>' --posture '<merged-json>' --current '<current-json>'
    ```
 
    `<recommended-json>` is the calibrated recommended posture the preview printed
@@ -577,7 +570,7 @@ be LOWERED from a stronger existing setting` footer whenever a pick weakens
    rest, so a pack hardened out of band is never downgraded):
 
    ```bash
-   node "${PLUGIN_ROOT}/scripts/apply-suppressions.js" --confirmed --plan <path>
+   node "/<plugin-root>/scripts/apply-suppressions.js" --confirmed --plan <path>
    ```
 
    If that `--confirmed` run exits non-zero (or `--plan` is missing/unreadable),
@@ -589,7 +582,7 @@ be LOWERED from a stronger existing setting` footer whenever a pick weakens
    Then overwrite **only the packs the user changed** with their chosen levels:
 
    ```bash
-   node "${PLUGIN_ROOT}/scripts/onboard.js" --posture '<changed-packs-json>'
+   node "/<plugin-root>/scripts/onboard.js" --posture '<changed-packs-json>'
    ```
 
    `<changed-packs-json>` carries **only** the packs the user adjusted (not the
@@ -608,7 +601,10 @@ be LOWERED from a stronger existing setting` footer whenever a pick weakens
    the store now holds the adjusted posture. The overlay's own smaller
    `✓ Set all N detection categories` line (the count of just the changed packs)
    is bookkeeping — **do not show it**; the applying frame reports the full
-   8-pack posture. Then continue to step 6.
+   8-pack posture. If the spine or the overlay also prints a line starting with
+   `!`, **do show that line**: it names detection packs that stay at a lower level
+   than the one just applied. Leave out the spine's line only when the user just
+   lowered the categories of all the packs it names. Then continue to step 6.
 
    **On "Back to recommended"** — take the **Yes, apply** path instead: continue
    to step 5 and apply the previewed plan verbatim with no override.
@@ -636,12 +632,14 @@ is safe — a non-zero exit means **nothing** persisted, so re-applying the
 conservative floor cannot collide with a partially-written posture.
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/apply-suppressions.js" --confirmed --plan <path>
+node "/<plugin-root>/scripts/apply-suppressions.js" --confirmed --plan <path>
 ```
 
 The script prints the applying confirmation — `✓ Set all K detection categories
 · set aside N routine results · Ready: …` — with both counts threaded from the
-real write. Show that line to the user.
+real write. Show that line to the user. If it also prints a line starting with
+`!`, **do show that line**: it names detection packs that stay at a lower level
+than the one just applied.
 
 If `--plan` is missing or the file is unreadable/invalid, the adapter **fails loud
 (non-zero) and writes nothing** — it never falls back to a re-judge. Treat that
@@ -656,7 +654,7 @@ so setup still finishes.
 
 Run the first-run script and relay its **install-complete summary** AKA_SHOW
 region per the execution contract (live findings/recommendation counts, the
-health score, and the per-category posture just written or floored). The
+health score when the hooks are on, and the per-category posture just written or floored). The
 script wraps that summary in a Markdown code fence; paste it between the
 markers exactly as printed and do **not** add another code fence, strip the
 fence, or reformat it (it is space-aligned monospace that Markdown would
@@ -685,7 +683,7 @@ is additive and machine-only; only the fenced install summary above is
 user-facing.
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/firstrun.js" --surfaced <count> --live-keys <count>
+node "/<plugin-root>/scripts/firstrun.js" --surfaced <count> --live-keys <count> --session "${CODEX_SESSION_ID}"
 ```
 
 **Then hand off to the dashboard.** When the payload carries a positive
@@ -713,7 +711,7 @@ nothing surfaced), skip this handoff question rather than inventing a count.
 (the same text `maskedFindings` came from) on stdin:
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/remediate.js" <<'AKA_FRAME'
+node "/<plugin-root>/scripts/remediate.js" <<'AKA_FRAME'
 <the <<<AKA_FRAME_JSON … AKA_FRAME_JSON>>> block captured in step 3, verbatim>
 AKA_FRAME
 ```
@@ -767,7 +765,7 @@ the chosen posture level, feeding it the SAME calibration frame block again on
 stdin:
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/remediate.js" --option <id> --posture <level> <<'AKA_FRAME'
+node "/<plugin-root>/scripts/remediate.js" --option <id> --posture <level> <<'AKA_FRAME'
 <the same block>
 AKA_FRAME
 ```
@@ -785,7 +783,7 @@ mode with the chosen option's id (the id in parentheses above, e.g. **Leave** �
 `leave`), feeding it the SAME calibration frame block again on stdin:
 
 ```bash
-node "${PLUGIN_ROOT}/scripts/remediate.js" --option <id> <<'AKA_FRAME'
+node "/<plugin-root>/scripts/remediate.js" --option <id> <<'AKA_FRAME'
 <the same block>
 AKA_FRAME
 ```
@@ -837,26 +835,51 @@ declining keeps the plugin fully functional standalone.
 the installer fails for any reason — Node missing, network/registry error, a
 non-zero exit, or the checksum check rejecting a bad download — briefly report
 what happened, show the one-liner so they can retry later, and continue the
-wizard normally. The plugin is already fully set up and works on its own; a
-failed CLI install changes nothing about that.
+wizard normally. The hooks and this setup work without the CLI; the dashboard needs
+it.
 
-**Close the wizard.** The first-run summary already confirmed the saved posture,
-reported the health score, and pointed at the aka-dashboard and aka-scan
-skills. Whichever way the CLI offer went — installed, declined, or a failed
-install you already reported — end with one warm close: "That's it — I'm
+**Close the wizard.** When the first-run summary could read the records, it showed
+the posture and pointed at the aka-dashboard and aka-scan skills. How to close does
+not depend on the CLI offer, whether they installed it, declined, or the install
+failed.
+
+Take the first of these that fits. In each, say that the settings are saved
+only if a write on this run printed its `✓ Set all` line:
+`apply-suppressions.js --confirmed`, `onboard.js --floor` or
+`onboard.js --posture`. If none did, say instead that they were not saved.
+
+If the summary said "I couldn't check my records just now", close with "I could
+not read my records just now; run the aka-health skill later." Begin it with
+"Your settings are saved." if a write on this run printed its `✓ Set all` line,
+and with "Your settings were not saved." if none did. If the summary also carries
+a notice about the PreToolUse hook, do not say that Codex is being watched.
+
+If the summary said "You're all set", end with one warm close: "That's it — I'm
 watching out for Codex going forward."
+
+Otherwise do not say that Codex is being watched. Close with "Type /hooks in
+Codex to see whether the aka-codex hooks are trusted — they check nothing while
+they are not." Begin it with "Your settings are saved." if a write on this run
+printed its `✓ Set all` line, and with "Your settings were not saved." if none
+did.
 
 Before you finish, confirm every AKA_SHOW region on the path you took was
 relayed to the user. If you summarized one instead of pasting it, paste it now.
 
 ## Known limitations
 
-Live scanning covers `Bash` shell calls and `apply_patch` file writes before
-they run, and the output of shell calls, Codex's web tool and MCP tools after
-they return. That includes the calls a code-mode `exec` makes: Codex fires the
-hooks for each tool the script calls (confirmed on codex-cli 0.160.0). The
-script itself fires no hook, so it is seen only through those calls, and web
-and MCP tool **inputs** are not scanned on the way in.
+Live scanning covers `Bash` shell calls, `apply_patch` file writes and the
+arguments of MCP tool calls before they run, and the output of shell calls,
+Codex's web tool and MCP tools after they return. That includes the calls a
+code-mode `exec` makes: Codex fires the hooks for each tool the script calls
+(confirmed on codex-cli 0.160.0). The script itself fires no hook, so it is seen
+only through those calls, and web tool **inputs** are not scanned on the way in.
+
+In an MCP call, some text is not scanned, and nothing says so: arguments nested
+more than six levels deep, strings past the first 2,000, a single string over
+1,000,000 characters, and values past the first 5,000,000 characters. Object keys
+get what the values left of that, and at least about 1,000,000 characters. A call that
+takes too long to scan is blocked.
 
 The full text of every `apply_patch` call is **recorded in the local store**,
 with the values AKA detects masked, whether or not anything was found, the

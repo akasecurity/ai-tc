@@ -41,7 +41,7 @@
     "tailwindcss": "^4.3.5",
     "tsup": "^9.0.0",
     "typescript": "^5.8.0",
-    "typescript-eslint": "^8.76.0",
+    "typescript-eslint": "^8.77.0",
     "vitest": "^4.1.12"
   }
 }
